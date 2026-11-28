@@ -13,7 +13,17 @@ const file = process.argv[2]; if (!file) { console.log('usage: node tools/test/t
 const rep = JSON.parse(fs.readFileSync(file, 'utf8')); const base = rep.store || rep; const NOW = rep.at;
 let bad = 0; const ok = (c, m, more) => { console.log((c ? '✓ ' : '✗ ') + m + (!c && more ? '\n    ' + String(more).slice(0, 500) : '')); if (!c) bad++; };
 const clone = o => JSON.parse(JSON.stringify(o)); const HARD = /^(O|OUT|INJ|SUSP|NA|OFS)$/i;
-const yk = Object.keys(base).find(k => k.startsWith('yr:') && base[k].rows); if (!yk) { console.log('no Yahoo roster (yr:) in this export'); process.exit(1); } const lid = yk.slice(3);
+const leagueArg = process.argv.indexOf('--league');
+const league = leagueArg >= 0 ? process.argv[leagueArg + 1] : base.activeLeague;
+const yk = Object.keys(base).find(k => k.startsWith('yr:') && base[k].rows && (!league || base[k].league === league));
+if (!yk) { console.log('no Yahoo roster (yr:) for the selected league'); process.exit(1); }
+const lid = yk.slice(3);
+base.activeLeague = base[yk].league;
+const latestRoster = store => {
+  const reads = Object.values(store['ylu:' + lid] || {}).map(day => day.ts || 0);
+  store[yk].ts = Math.max(Date.parse(NOW), store[yk].ts, ...reads) + 1;
+  return store[yk].rows;
+};
 const tagOf = r => String(r.inj || '').trim().split(/\s/)[0];
 const luRow = x => ({ name: x.name, slot: x.slot, pid: x.pid, locked: !!x.locked, hasGame: !!x.hasGame, game: x.game || '', inj: x.inj || '', elig: x.elig || [], team: x.team || '' });
 async function run(store, lineupDay) { const r = await render(store, { now: NOW, lineupDay }); const pk = Object.keys(r.writes).find(k => k.startsWith('plan:')); const team = JSDOM.fragment('<div>' + ((r.pages.team || {}).html || '') + '</div>').firstChild;
@@ -41,25 +51,25 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   const healthy = today.start.filter(n => { const r = y0.rows.find(x => x.name === n); return r && !tagOf(r); });
 
   // ---- 3. a healthy starter turns out on Yahoo ----
-  if (healthy.length) { const s = clone(base); const n = healthy[0]; s[yk].rows.find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
+  if (healthy.length) { const s = clone(base); const n = healthy[0]; latestRoster(s).find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
     ok(!starts(b.plan, n).length, `${n} tagged out on Yahoo: no longer planned to start on any day`, starts(b.plan, n).join(','));
     const row = [...b.team.querySelectorAll('.lu .lrow')].find(el => el.textContent.includes(n));
     ok(row && /Out on Yahoo \(O\)/.test(row.textContent), 'the Team page says why: "Out on Yahoo (O)"'); }
 
   // ---- 4. game-time decisions: sit while a healthy player can take the spot, start into a spare one ----
   if (healthy.length >= 3) { const n = healthy[0];
-    { const s = clone(base); s[yk].rows.find(r => r.name === n).inj = 'GTD'; const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
+    { const s = clone(base); latestRoster(s).find(r => r.name === n).inj = 'GTD'; const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
       const spare = (base['ysetp:' + lid].slots.length) > healthy.length; ok(!spare || d.start.includes(n), `${n} GTD with spare spots (${healthy.length} healthy for ${base['ysetp:' + lid].slots.length}): still starts`, JSON.stringify(d.start)); }
     // one spot fewer than healthy players with games: k Util spots, plus a C spot (settings need at least 5 spots) that none of them
     // can play, so only k of them fit
     const canC = healthy.filter(h => ((y0.rows.find(r => r.name === h) || {}).elig || []).includes('C'));
-    if (!canC.length) { const s = clone(base); s[yk].rows.find(r => r.name === n).inj = 'GTD'; const k = healthy.length - 1; s['ysetp:' + lid] = Object.assign({}, s['ysetp:' + lid], { slots: new Array(k).fill('Util').concat(new Array(Math.max(0, 5 - k)).fill('C')) });
+    if (!canC.length) { const s = clone(base); latestRoster(s).find(r => r.name === n).inj = 'GTD'; const k = healthy.length - 1; s['ysetp:' + lid] = Object.assign({}, s['ysetp:' + lid], { slots: new Array(k).fill('Util').concat(new Array(Math.max(0, 5 - k)).fill('C')) });
       const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
       ok(d && !d.start.includes(n) && healthy.filter(x => x !== n).every(x => d.start.includes(x)), `${n} GTD with only ${k} spots for ${healthy.length} healthy players: sits, and the healthy ones start`, d && JSON.stringify(d.start));
       ok(/GTD: sits while a healthy player can start/.test(b.team.textContent), 'the Team page says why he sits'); } }
 
   // ---- 5. a starter you've dropped on Yahoo (Basketball Monster still lists him) ----
-  if (healthy.length) { const s = clone(base); const n = healthy[healthy.length - 1]; s[yk].rows = s[yk].rows.filter(r => r.name !== n); const b = await run(s);
+  if (healthy.length) { const s = clone(base); const n = healthy[healthy.length - 1]; s[yk].rows = latestRoster(s).filter(r => r.name !== n); const b = await run(s);
     ok(!starts(b.plan, n).length, `${n} no longer on your Yahoo roster: never planned to start`, starts(b.plan, n).join(',')); }
 
   // ---- 6. "Set lineups", as Yahoo would apply it ----

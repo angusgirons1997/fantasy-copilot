@@ -184,14 +184,14 @@
     const sides = `<div class="tdl"><div class="tdl-sides"><div class="tds"><span class="lab plus">Get</span><span>${get.map(who).join('')}</span></div><div class="tds"><span class="lab minus">Give</span><span>${give.map(who).join('')}</span></div><div class="sub">${esc(M.teamName(them))} · ${give.length}-for-${get.length}</div></div></div>`;
     const A = M.ana ? M.ana(them, give, get) : { err: 'Trade Monster can only be asked from the add-on on the PC' };
     if (!A || A.pending) return sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
-    if (A.err) return sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>`;
-    if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>`;
+    if (A.err) return sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`;
+    if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
     const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99');
     const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), M.L.teams.length, fm) : null;
     if (rank && !rank.pass) why.push(rank.note);
     let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
-    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is inside forecast noise)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
+    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is below your optional minimum)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
     if (rank && rank.pass && rank.note) h += `<div class="sub">${esc(rank.note)}</div>`;
     h += tradeDetails(A, M.ctx.cats);
     // does what you send fill their needs? (Basketball Monster's team values)
@@ -205,7 +205,7 @@
     const extra = get.concat(give).map(trend).join(''), josh = get.map(id => joshLine(M, id)).join('');
     if (extra || josh) h += `<details class="more"><summary>Season so far and analyst notes</summary>${extra ? `<div class="label lbl2">This season so far (projection in brackets)</div>${extra}` : ''}${josh}</details>`;
     h += get.map(id => periodEvidence(M, id)).join('');
-    return h + `<div class="sub tcf">From Trade Monster's Analyze Trade (${esc(ago(A.ts))}): both teams' Win% change × 99.</div>`; }
+    return h + `<div class="sub tcf">From Trade Monster's Analyze Trade (${esc(ago(A.ts))}): both teams' Win% change × 99.</div>${A.freshness || ''}`; }
 
   // ---- trade card: the deal on Yahoo's screen, whether you're building it or it was offered to you ----
   function tradeCard(M, yp) {
@@ -292,6 +292,7 @@
       h += `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">${A.you >= bar ? 'Clears your pickup bar' : 'Below your pickup bar'}</div>`
         + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> of 99 a week over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${ga != null && gd != null ? ` · Games left this week: ${esc(sur(p.n))} ${ga}, ${nm(ask)} ${gd}` : ''}</div>`
         + '<div class="sub">See Pickups for timing and lineup fit.</div>' + tradeDetails(A, M.ctx.cats, 'Pickup impact'); }
+    if (A && A.freshness) h += A.freshness;
     h += rkL;
     if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} of 99</span></div></div>`).join('');
     if (chosen && ds[0] && ds[0].drop !== chosen) { const c = ds.find(d => d.drop === chosen); if (!c || ds[0].you > c.you) h += `<div class="warn" style="margin-top:8px">You've picked <b>${nm(chosen)}</b>: dropping <b>${nm(ds[0].drop)}</b> instead is ${o99(ds[0].you)} of 99${c ? ` against ${o99(c.you)}` : ''} in Find Free Agents.</div>`; }
@@ -384,19 +385,19 @@
     const vk = r.W >= 0.6 ? 'g' : r.W >= 0.4 ? 'a' : 'r'; const vt = r.W >= 0.6 ? 'Favourite this week' : r.W >= 0.4 ? 'Close week' : 'Underdog this week';
     const yg = lv.me.games && lv.opp.games ? [lv.me.games.remaining, lv.opp.games.remaining] : null; // Yahoo's own count when available, else Matchup Monster's ticked games
     const mml = side => V.bbm.players.filter(x => x.side === side && x.type === 'cur').reduce((a, x) => a + x.games.filter(g => g && g.on && !g.fin && !g.zero).length, 0);
-    let h = `<div class="hero hv-${vk} live"><div class="hero-top"><div class="hero-pct">${Math.round(r.W * 100)}%</div><div class="hero-vs">to win, live against<br><b>${esc(lv.opp.name || y.oppName || 'opponent')}</b></div><div class="score"><b>${now[0]}–${now[1]}${now[2] ? '–' + now[2] : ''}</b><span>right now</span></div></div>
+    let h = `<div class="hero hv-${vk} live"><div class="hero-top"><div class="hero-pct">${Math.round(r.W * 100)}%</div><div class="hero-vs">local estimate against<br><b>${esc(lv.opp.name || y.oppName || 'opponent')}</b></div><div class="score"><b>${now[0]}–${now[1]}${now[2] ? '–' + now[2] : ''}</b><span>right now</span></div></div>
       <div class="hvk" style="margin:4px 0 0"><span class="fk ${vk}">${vt}</span></div>
       <div class="h" style="margin-top:12px"><span>Chance to win each category</span><span class="sub">at the finish</span></div>
       <div class="cgrid">${r.cats.slice().sort((a, b) => b.p - a.p).map(c => `<div class="tile ${c.p > 0.6 ? 'cs-a' : c.p >= 0.4 ? 'cs-c' : 'cs-b'}"><b>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</b><span>${Math.round(c.p * 100)}%</span><i>now ${fmt(c, c.nowMe)} v ${fmt(c, c.nowOpp)}</i></div>`).join('')}</div>
       <div class="sub">Games left: <b>${yg ? yg[0] : mml(0)}</b> for you, <b>${yg ? yg[1] : mml(1)}</b> for them${yg ? ' (Yahoo)' : ' (Matchup Monster)'}. ${(() => { const mins = Math.round((Date.now() - (lv.ts || 0)) / 60000); const when = mins < 2 ? 'just now' : mins < 90 ? mins + ' min ago' : Math.round(mins / 60) + ' h ago'; return mins > 45 ? `<span class="warnt">Yahoo's totals read ${when}: open your matchup on Yahoo to refresh them.</span>` : `Yahoo's totals read ${when}${lv.src === 'tab' ? ' from the open matchup page' : ''}.`; })()}</div>
-      <details class="hwhy" data-k="lwhy"><summary>Why</summary><div class="sub">Now: Yahoo's totals so far. At the end and the chances: Basketball Monster's Matchup Monster (${esc(ago(V.bbm.ts))}).</div><table class="stt2 inv"><thead><tr><th></th><th>You now</th><th>Them now</th><th>You at the end</th><th>Them at the end</th></tr></thead><tbody>${r.cats.slice().sort((a, b) => b.p - a.p).map(c => `<tr><td>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</td><td>${fmt(c, c.nowMe)}</td><td>${fmt(c, c.nowOpp)}</td><td>${fmt(c, c.me)}</td><td>${fmt(c, c.opp)}</td></tr>`).join('')}</tbody></table><div class="sub">${Math.round(r.W * 100)}% chance to win the week.</div></details></div>`;
-    // plain instructions
+      <details class="hwhy" data-k="lwhy"><summary>Why</summary><div class="sub">Now: Yahoo's totals so far. Projected totals and category chances: Matchup Monster (${esc(ago(V.bbm.ts))}). Sixth Man combines category chances as if independent to estimate the week result.</div><table class="stt2 inv"><thead><tr><th></th><th>You now</th><th>Them now</th><th>You at the end</th><th>Them at the end</th></tr></thead><tbody>${r.cats.slice().sort((a, b) => b.p - a.p).map(c => `<tr><td>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</td><td>${fmt(c, c.nowMe)}</td><td>${fmt(c, c.nowOpp)}</td><td>${fmt(c, c.me)}</td><td>${fmt(c, c.opp)}</td></tr>`).join('')}</tbody></table><div class="sub">${Math.round(r.W * 100)}% local estimate for winning the week.</div></details></div>`;
+    // Local grouping for display. Native category chances remain visible above.
     const lines = []; const chase = grp('toss').concat(grp('chase')).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5));
-    if (chase.length) lines.push(['warn', 'Swing categories', chase.map(c => `<b>${esc(c.label)}</b> (${need(c)})`).join(', ') + '. Pick up or start players who help these.']);
-    const safe = grp('safe'); if (safe.length) lines.push(['good', 'Safe', safe.map(c => esc(c.label)).join(', ') + ': no need to chase these.']);
-    const lost = grp('lost'); if (lost.length) lines.push(['', 'Gone', lost.map(c => esc(c.label)).join(', ') + ': ignore them when choosing starters.']);
-    const pctC = r.cats.filter(c => c.unit === 'pct' && c.state !== 'safe' && c.state !== 'lost' && c.gap > 0); if (pctC.length) lines.push(['warn', 'Protect', pctC.map(c => esc(c.label)).join(', ') + ': avoid adding inefficient shooters.']);
-    if (lines.length) h += `<div class="card"><div class="h"><span>What to do this week</span></div>${lines.map(l => `<div class="brow"><i class="dot d-${l[0]}"></i><div><b>${l[1]}</b><div class="sub">${l[2]}</div></div></div>`).join('')}</div>`;
+    if (chase.length) lines.push(['warn', 'Swing categories', chase.map(c => `<b>${esc(c.label)}</b> (${need(c)})`).join(', ')]);
+    const safe = grp('safe'); if (safe.length) lines.push(['good', 'Safe', safe.map(c => esc(c.label)).join(', ')]);
+    const lost = grp('lost'); if (lost.length) lines.push(['', 'Gone', lost.map(c => esc(c.label)).join(', ')]);
+    const pctC = r.cats.filter(c => c.unit === 'pct' && c.state !== 'safe' && c.state !== 'lost' && c.gap > 0); if (pctC.length) lines.push(['warn', 'Protect', pctC.map(c => esc(c.label)).join(', ')]);
+    if (lines.length) h += `<div class="card"><div class="h"><span>Sixth Man’s category labels</span></div>${lines.map(l => `<div class="brow"><i class="dot d-${l[0]}"></i><div><b>${l[1]}</b><div class="sub">${l[2]}</div></div></div>`).join('')}</div>`;
     return h;
   }
   // ---- a week Matchup Monster hasn't opened yet (usually next week), built from the same Basketball Monster data:
@@ -448,7 +449,7 @@
     const strong = r.cats.filter(c => c.p < 0.4).map(c => c.label), weak = r.cats.filter(c => c.p > 0.6).map(c => c.label);
     const streams = !M.ctx.has.next ? [] : M.L.fas.filter(id => M.P[id].next && M.P[id].next.g >= 4).sort((a, b) => (M.P[b].next.lv || 0) * M.P[b].next.g - (M.P[a].next.lv || 0) * M.P[a].next.g).slice(0, 3);
     let h = `<div class="card"><div class="h"><span>Next week vs ${esc(M.teamName(y.next.oppTid))}</span><span class="sub">${esc(y.next.start || '')} to ${esc(y.next.end || '')}</span></div>`;
-    h += `<div class="hl3"><i class="fd ${r.W >= 0.6 ? 'g' : r.W >= 0.4 ? 'a' : 'r'}"></i><span><b>${r.W >= 0.6 ? 'Favourite' : r.W >= 0.4 ? 'Close' : 'Underdog'}</b> (${Math.round(r.W * 100)}% to win) in Basketball Monster's Matchup Monster · <b>${r.games.me}</b> games for you, <b>${r.games.opp}</b> for them</span></div>`;
+    h += `<div class="hl3"><i class="fd ${r.W >= 0.6 ? 'g' : r.W >= 0.4 ? 'a' : 'r'}"></i><span><b>${r.W >= 0.6 ? 'Favourite' : r.W >= 0.4 ? 'Close' : 'Underdog'}</b> (${Math.round(r.W * 100)}% local estimate from Matchup Monster category chances, treated as independent) · <b>${r.games.me}</b> games for you, <b>${r.games.opp}</b> for them</span></div>`;
     // their actual Yahoo results so far (shown as facts; the forecast above comes from BBM projections only)
     const pf = M.prof && M.prof.teams[String(y.next.oppTid)];
     if (pf && pf.weeks) { const lb = c => ((H && H.LBL) || {})[c] || c; const by = M.ctx.cats.filter(c => pf.cat[c] && pf.cat[c].n).map(c => ({ c, r: (pf.cat[c].w + pf.cat[c].t / 2) / pf.cat[c].n }));

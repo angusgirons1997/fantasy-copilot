@@ -466,7 +466,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const hl = leaves.find(x => /^[A-Za-z -]+ - [A-Za-z]+ - .{0,40}$/.test(x)); const hp = hl ? hl.split(' - ') : [];
       const name = (a.textContent || '').trim();
       const text = leaves.filter(x => x.length > 25 && x !== hl && x.indexOf(name) !== 0 && !/^https?:/.test(x)).sort((x, y) => y.length - x.length)[0] || '';
-      items.push({ bbm: id, name, status, cat: hp[1] || '', detail: (hp[2] || '').trim(), text, ts: ageH != null ? Math.round(now - ageH * 3600e3) : now });
+      items.push({ bbm: id, name, status, cat: hp[1] || '', detail: (hp[2] || '').trim(), text, publishedAt: ageH != null ? Math.round(now - ageH * 3600e3) : null,
+        ts: ageH != null ? Math.round(now - ageH * 3600e3) : now });
     });
     const seen = new Set(); const merged = items.concat((prev && prev.items) || []).filter(x => now - x.ts < 14 * 864e5).filter(x => { const k = x.bbm + '|' + x.status + '|' + x.text.slice(0, 60); if (seen.has(k)) return false; seen.add(k); return true; });
     trace('BBM player news read', items.length > 0, items.length + ' items, ' + merged.length + ' kept (14 days)'); return { ts: now, items: merged };
@@ -554,11 +555,37 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (!(td[0].textContent || '').trim().replace(/ /g, '')) { give = id; return; }
       rows.push({ id, diff: num(td[0].textContent), give: num(td[1].textContent), get: num(td[2].textContent), t1: num(td[3].textContent), t2: num(td[4].textContent), team: ((td[6] || {}).textContent || '').replace(/\s*\(\d+\)\s*$/, '').trim() }); });
     return give ? { give, rows } : null; }
-  async function bbmTrades(y0, max) { const d0 = await bbmOpen(TM, y0.league, 'Trade Monster'); const out = {};
+  function nativeInputs(y, scan, sp, tx) {
+    const roster = y && Array.isArray(y.rows) ? JSON.stringify(y.rows.map(r => [nk(r.name), /^IL/.test(r.slot || '')]).sort()) : null;
+    const teams = scan && scan.complete ? JSON.stringify(scan.teams.map(t => [t.tid, (t.players || []).map(nk).sort()]).sort()) : null;
+    const rules = sp ? JSON.stringify([sp.scoring, sp.cats, sp.slots, sp.bench, sp.ilSlots, sp.addLimit, sp.waiverDays, sp.poWeeks, sp.tradeEnd]) : null;
+    const transactions = tx && tx.src === 'page' && Array.isArray(tx.rows) ?
+      JSON.stringify(tx.rows.slice(0, 1).map(r => [r.pid, r.when])) : null;
+    return { roster, teams, rules, transactions };
+  }
+  async function bbmTrades(y0, max, previous, inputs) { const d0 = await bbmOpen(TM, y0.league, 'Trade Monster'); const out = {}, read = {}, batchRead = {}, inputsBy = {}, pending = [];
     // your players as Trade Monster lists them (best first); the first few are the ones worth asking about
     const mine = [...d0.querySelectorAll('select[name^="DD1"]')].map(s => s.getAttribute('name').slice(3)).filter(x => /^\d+$/.test(x)).slice(0, max || undefined); // every player (owner's review, 25 Nov: the old cap of 16 left the ones you'd shop unread)
-    for (const id of mine) { try { const r = parseTM(await postAt(TM, d0, { ['DD1' + id]: 'Trade', DD2: '0' }, ['FINDTRADES', 'Find Trades'], 'Trade Monster ' + id)); if (r) out[r.give] = r.rows; } catch (e) { if (e.auth) throw e; trace('Trade Monster ' + id, false, e.message); } }
-    trace('Trade Monster', Object.keys(out).length > 0, Object.keys(out).length + ' of ' + mine.length + ' players'); return { ts: Date.now(), by: out }; }
+    if (!mine.length) throw new Error('No roster players were available to check');
+    const old = previous || {};
+    for (const id of mine) {
+      try {
+        const r = parseTM(await postAt(TM, d0, { ['DD1' + id]: 'Trade', DD2: '0' }, ['FINDTRADES', 'Find Trades'], 'Trade Monster ' + id));
+        if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; continue; }
+      } catch (e) { if (e.auth) throw e; trace('Trade Monster ' + id, false, e.message); }
+      pending.push(id);
+      if (!old.by || !Array.isArray(old.by[id])) continue;
+      out[id] = old.by[id];
+      if (old.read && old.read[id]) read[id] = old.read[id];
+      else batchRead[id] = (old.batchRead || {})[id] || old.ts;
+      if (old.inputsBy && old.inputsBy[id]) inputsBy[id] = old.inputsBy[id];
+    }
+    const fresh = mine.length - pending.length, retained = pending.filter(id => Object.hasOwn(out, id)).length;
+    trace('Trade Monster', fresh > 0, fresh + ' of ' + mine.length + ' players');
+    const attempted = Date.now();
+    return { ts: fresh ? attempted : old.ts, attempted, by: out, read, batchRead, inputsBy,
+      coverage: { expected: mine.length, fresh, retained, pending } };
+  }
   // ---- multi-player deals (8.4.0), 2-for-1 to 3-for-3. Every number shown is Trade Monster's Analyze Trade; the add-on only picks
   // which deals to ask about (owner's review, 24 Nov: no good deal hidden, no absurd one shown). ----
   // A player's worth to any manager: Basketball Monster's value (no punt) above the league's last starter (teams x starting spots:
@@ -628,7 +655,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         for (const k of ['add', 'drop']) { const on = k === 'add' ? xs.add : (xs.drop || xs.theirDrop); if (!on || checks[k] != null) continue;
           const x0 = Object.assign({}, xs, k === 'add' ? { add: null } : { drop: null, theirDrop: null }); const r0 = await analyzeOn(d0, c.give, c.get, x0);
           if (r0 && !r0.miss) { checks[k] = r0.raw !== r.raw; if (!checks[k]) { r = r0; Object.assign(xs, k === 'add' ? { add: null } : { drop: null, theirDrop: null }); } } }
-        deals.push({ key: key(c), team: c.team, give: c.give, get: c.get, you: r.you, them: r.them, outlook: r.outlook, gains: r.gains, add: xs.add, drop: xs.drop, theirDrop: xs.theirDrop, upgrade: !!c.upgrade, ts: Date.now() });
+        deals.push({ key: key(c), team: c.team, give: c.give, get: c.get, you: r.you, them: r.them, outlook: r.outlook, gains: r.gains, add: xs.add, drop: xs.drop, theirDrop: xs.theirDrop, upgrade: !!c.upgrade, ts: Date.now(), inputs: ctx.inputs });
       } catch (e) { if (e.auth) throw e; fails++; lastErr = e.message; trace('Analyze Trade ' + c.give.length + '-for-' + c.get.length, false, e.message); } }
     trace('Multi-player trades', !fails || deals.length > 0, `${deals.length - keep.length} of ${tried} scored, ${keep.length} kept from earlier${fails ? ', ' + fails + ' failed: ' + lastErr : ''}`);
     return { ts: Date.now(), tmTs: tm.ts, deals, checks, cands: C.length, tried, fails, err: tried && fails >= tried ? lastErr || 'Trade Monster gave no answers' : null, min: ctx.min }; }
@@ -700,33 +727,36 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (malformed || (!rows.length && ![...tb.querySelectorAll('td')].some(td => sq(td.textContent) === 'Current'))) return null;
     return rows; }
   const FA_AGE = 2.5 * 3600e3;
-  async function bbmFAs(y0, previous, tx, retryOnly) {
+  async function bbmFAs(y0, previous, tx, retryOnly, inputs) {
     const d0 = await bbmOpen(TM, y0.league, 'Find Free Agents');
     const mine = [...new Set([...d0.querySelectorAll('select[name^="DD1"]')]
       .map(s => s.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))];
     if (!mine.length) throw new Error('No roster players were available to check');
-    const now = Date.now(), by = {}, read = {};
+    const now = Date.now(), by = {}, read = {}, batchRead = {}, inputsBy = {};
     const old = previous || {};
     mine.forEach(id => {
-      const at = (old.read && old.read[id]) || (old.by && old.by[id] && old.ts);
+      const at = (old.read && old.read[id]) || (old.batchRead || {})[id] || (old.by && old.by[id] && old.ts);
       if (at && now - at < 24 * 3600e3 && old.by && Array.isArray(old.by[id])) {
-        by[id] = old.by[id]; read[id] = at;
+        by[id] = old.by[id];
+        if (old.read && old.read[id]) read[id] = at;
+        else batchRead[id] = at;
+        if (old.inputsBy && old.inputsBy[id]) inputsBy[id] = old.inputsBy[id];
       }
     });
     const priorMissing = new Set((old.coverage && old.coverage.pending) || []);
-    const asked = mine.filter(id => !retryOnly || priorMissing.has(id) || !read[id] || now - read[id] >= FA_AGE);
+    const asked = mine.filter(id => !retryOnly || priorMissing.has(id) || !(read[id] || batchRead[id]) || now - (read[id] || batchRead[id]) >= FA_AGE);
     const pending = [];
     for (const id of asked) {
       let rows = null;
       try { rows = parseFF(await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id)); }
       catch (e) { if (e.auth) throw e; trace('Find Free Agents ' + id, false, e.message); }
       if (!rows) { pending.push(id); continue; }
-      by[id] = rows; read[id] = Date.now();
+      by[id] = rows; read[id] = Date.now(); delete batchRead[id]; inputsBy[id] = inputs;
     }
-    const fresh = mine.filter(id => read[id] && !pending.includes(id)).length;
+    const fresh = mine.filter(id => (read[id] || batchRead[id]) && !pending.includes(id)).length;
     trace('Find Free Agents', !pending.length, fresh + ' of ' + mine.length + ' drops checked');
-    return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, by, read,
-      coverage: { expected: mine.length, fresh, retained: pending.filter(id => read[id]).length, pending } };
+    return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, by, read, batchRead, inputsBy,
+      coverage: { expected: mine.length, fresh, retained: pending.filter(id => read[id] || batchRead[id]).length, pending } };
   }
   // Trade Monster's "Analyze Add/Drop" for one pickup (the Yahoo add card): your Win% before and after, x 99. No drop: a plain add.
   async function bbmAnalyzeAdd(y0, add, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop');
@@ -923,20 +953,25 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         if (old('ysetp:' + y.lid, 7 * 24)) { try { const sp = await ySettings(y.lid); if (sp) await put({ ['ysetp:' + y.lid]: sp }); } catch (e) { trace('Yahoo league settings', false, e.message); } }
         if (mode === 'full' || old('ystand:' + y.lid, 6) || (all['ystand:' + y.lid] || {}).week !== y.week) { try { const sd = await yStand(y.lid); if (sd) { sd.week = y.week || null; await put({ ['ystand:' + y.lid]: sd }); } } catch (e) { trace('Yahoo standings', false, e.message); } }        if (old('ytrend:' + y.lid, 3)) { try { log('trends'); const tr = await yTrend(y.lid); if (tr) await put({ ['ytrend:' + y.lid]: tr }); } catch (e) { trace('Yahoo transaction trends', false, e.message); } }
         if (old('ytrendMy:' + y.lid, 3)) { try { const tm = await yTrendMine(y.lid); if (tm) await put({ ['ytrendMy:' + y.lid]: tm }); } catch (e) { trace('Yahoo trends for your players', false, e.message); } }
+        const resultInputs = async () => {
+          const scanKey = 'lgscan:' + y.lid, rulesKey = 'ysetp:' + y.lid, txKey = 'tx:' + y.lid;
+          const latest = await ST().get([scanKey, rulesKey, txKey]);
+          return nativeInputs(y, latest[scanKey], latest[rulesKey], latest[txKey]);
+        };
         if (old('bbmstand:' + y.lid, 12)) { try { log('projected standings'); const sd = await bbmStand(y); await put({ ['bbmstand:' + y.lid]: sd }); } catch (e) { trace('Analysis Monster standings', false, e.message); } } // never stops the rest of the sync
         // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed)
         { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || [], txSig = t0[0] ? t0[0].pid + '|' + t0[0].when : ''; const fa0 = all['bbmfa:' + y.lid];
           const full = !fa0 || Date.now() - (fa0.fullAttempt || fa0.ts || 0) >= FA_AGE || (txSig && fa0.tx !== txSig);
           const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3;
-          if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry) }); }
+          if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry, await resultInputs()) }); }
             catch (e) { trace('Find Free Agents', false, e.message); } } }
-        if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y); if (Object.keys(tm.by).length) await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
+        if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
         // multi-player deals: once a day, after Find Trades (one Analyze Trade page per team, about 7 deals each)
         if (old('bbmtm2:' + y.lid, 24)) { const g = k => all[k] || null; const tm = (await ST().get('bbmtm:' + y.lid))['bbmtm:' + y.lid], fa = (await ST().get('bbmfa:' + y.lid))['bbmfa:' + y.lid];
-          if (tm && tm.by) { try { log('Trade Monster multi-player deals'); const ss = g('sset:' + y.league) || g('sset:' + y0.league) || {};
+          if (tm && Object.keys(tm.by || {}).length) { try { log('Trade Monster multi-player deals'); const ss = g('sset:' + y.league) || g('sset:' + y0.league) || {};
             const starters = (((g('lgscan:' + y.lid) || {}).teams || []).length || 12) * (((g('ysetp:' + y.lid) || {}).slots || []).length || 10);
             const W = worthOf(((g('bx:' + y.lid) || {}).views || {}).ros, starters, ((g('ysetp:' + y.lid) || {}).slots || []).length || 10);
-            await put({ ['bbmtm2:' + y.lid]: await bbmMulti(y, tm, fa, { W, min: ss.fairMin != null ? +ss.fairMin : 0.8, prev: g('bbmtm2:' + y.lid) }) }); } catch (e) { trace('Multi-player trades', false, e.message); } } }
+            await put({ ['bbmtm2:' + y.lid]: await bbmMulti(y, tm, fa, { W, min: ss.fairMin != null ? +ss.fairMin : 0.8, prev: g('bbmtm2:' + y.lid), inputs: await resultInputs() }) }); } catch (e) { trace('Multi-player trades', false, e.message); } } }
       }
       // the league week by week: the regular-season schedule (once) and every team's category results for each finished week
       if (y.week) { try {
@@ -1086,5 +1121,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, multiCands, fair, worthOf, bbmMulti, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, multiCands, fair, worthOf, bbmMulti, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

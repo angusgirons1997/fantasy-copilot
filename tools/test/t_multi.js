@@ -70,7 +70,11 @@ const { render } = require('./render.js'); const { fakeLeague } = require('./fix
   store['bbmtm2:1'] = { ts: tm.ts, tried: 3, deals: [{ ...a, you: 6, them: 0, add: null, outlook: { you: { before: 0.5, after: 0.56 }, them: { before: 0.51, after: 0.51 } }, gains: { a: 0.42, r: -0.18 } }, { ...b, you: 2, them: 1 }, { ...a, get: a.get.concat('nobody'), you: 9, them: 1 }] };
   store['bbmstand:1'].teams.forEach((t, i) => { t.tot = { b: 100 - i }; if (!t.me) t.vcat = { b: 1 }; }); // Analysis Monster totals, so the Trades page opens
   let r = await render(store, { now: at }); assert.ok(!r.errors.length, r.errors.join('\n'));
-  let t = r.pages['trades:finder'].text; assert.match(t, /Multi-player deals/); assert.match(t, /You \+6 · them 0 of 99 ?Get/); assert.doesNotMatch(t, /NaN|undefined/);
+  const panels = JSDOM.fragment(r.pages['trades:finder'].html);
+  const saved = panels.querySelector('[data-k="native-trades"]');
+  assert.equal(saved.querySelectorAll('[data-native-row="package"]').length, 3);
+  saved.remove();
+  let t = panels.textContent.replace(/\s+/g, ' ').trim(); assert.match(t, /Multi-player deals/); assert.match(t, /You \+6 · them 0 of 99 ?Get/); assert.doesNotMatch(t, /NaN|undefined/);
   assert.match(t, /Trade impact.*You 50.0% to 56.0%.*Them 51.0% to 51.0%.*Helps assists \+0.42.*Costs rebounds -0.18/);
   if (a.give.length > a.get.length) assert.match(t, /The open roster spot isn't counted/);
   assert.ok(!/You \+2 · them/.test(t), 'under the bar is left out'); assert.ok(!/You \+9/.test(t), 'a player no longer on that team leaves the deal out');

@@ -75,7 +75,8 @@ const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
   assert.equal(partial.coverage.fresh, 2);
   assert.equal(partial.coverage.retained, 1);
   assert.equal(partial.by[2][0].id, 'previous');
-  assert.equal(partial.read[2], old.ts);
+  assert.equal(partial.read[2], undefined);
+  assert.equal(partial.batchRead[2], old.ts);
   assert.equal(partial.by[3].length, 0);
   assert.equal(partial.by[4], undefined);
   assert.equal(asked.join(','), '1,2,3');
@@ -84,6 +85,30 @@ const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
   assert.equal(asked.join(','), '2');
   assert.equal(complete.coverage.fresh, 3);
   assert.equal(complete.coverage.pending.length, 0);
+  assert.equal(complete.read[2], now);
+  assert.equal(complete.batchRead[2], undefined);
   console.log('Find Free Agents keeps earlier usable rows after partial sync and retries only missing rows');
+  const tradeStart = sync.indexOf('  async function bbmTrades(');
+  const tradeEnd = sync.indexOf('  // ---- multi-player deals', tradeStart);
+  const tradeLists = vm.runInNewContext(sync.slice(tradeStart, tradeEnd) + '\n' + 'bbmTrades', {
+    TM: 'fixture', trace: () => {}, parseTM: page => page,
+    Date: class extends Date { static now() { return now; } },
+    bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),
+    postAt: async (_url, _page, form) => {
+      if (form.DD11) return { give: '1', rows: [] };
+      if (form.DD12) return { give: '3', rows: [{ id: 'wrong roster' }] };
+      throw Error('failed page');
+    },
+  });
+  const tradePartial = await tradeLists({ league: 'Fixture' }, undefined, old, { roster: 'new' });
+  assert.equal(tradePartial.coverage.fresh, 1);
+  assert.equal(tradePartial.coverage.pending.join(','), '2,3');
+  assert.equal(tradePartial.coverage.retained, 1);
+  assert.equal(tradePartial.by[2][0].id, 'previous');
+  assert.equal(tradePartial.read[2], undefined);
+  assert.equal(tradePartial.batchRead[2], old.ts);
+  assert.equal(tradePartial.inputsBy[1].roster, 'new');
+  assert.equal(tradePartial.by[3], undefined);
+  console.log('Find Trades verifies the returned player, distinguishes failed and empty reads, and preserves the earlier batch time');
   console.log('all passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

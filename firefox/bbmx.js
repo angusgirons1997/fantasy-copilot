@@ -9,7 +9,7 @@
     const tables = [...doc.querySelectorAll('table')].filter(t => t.querySelectorAll('tbody tr').length > 20);
     let best = null; tables.forEach(t => { const H = [...t.querySelectorAll('thead th')].map(txt); if (H.includes('Name') && (H.includes('g') || H.includes('p/g') || H.includes('pts'))) { if (!best || t.querySelectorAll('tbody tr').length > best.n) best = { t, H, n: t.querySelectorAll('tbody tr').length }; } });
     if (!best) return null; const H = best.H; const ix = h => H.indexOf(h);
-    const iN = ix('Name'), iT = ix('Team'), iP = ix('Pos'), iI = ix('Inj'), iG = ix('g'), iLV = ix('LeagV'), iPV = ix('PuntV'), iR = ix('Rank'), iA = ix('Analysts'), iO = ix('Opp'), iM = ix('m/g'), iStat = ix('Status');
+    const iN = ix('Name'), iT = ix('Team'), iP = ix('Pos'), iI = ix('Inj'), iG = ix('g'), iLV = ix('LeagV'), iPV = ix('PuntV'), iR = ix('Rank'), iA = ix('Analysts'), iO = ix('Opp'), iM = ix('m/g'), iStat = ix('Status'), iRole = ix('Role');
     const sc = []; H.forEach((h, i) => { if (STAT[h] && !sc.some(x => x.k === STAT[h])) sc.push({ i, k: STAT[h] }); });
     const vc = []; H.forEach((h, i) => { if (VK[h] && !vc.some(x => x.k === VK[h])) vc.push({ i, k: VK[h] }); });
     const rows = [];
@@ -27,7 +27,8 @@
           return { by, tag, tagNote: tag ? rest.slice(tag.length).trim() : '', text: raw.replace(/\s*\(\d+(?:\.\d+)?\s*[mhdw]\)\s*$/, '').trim(), age: am ? +am[1] * ({ m: 1 / 60, h: 1, d: 24, w: 168 }[am[2]]) : null }; }).filter(n => n.text || n.tag)
         : iA >= 0 && tds[iA] ? [...tds[iA].querySelectorAll('[title], [data-original-title]')].map(e => e.getAttribute('data-original-title') || e.getAttribute('title') || '').filter(Boolean).map(raw => { const am = raw.match(/\((\d+(?:\.\d+)?)\s*([mhdw])\)\s*$/); return { by: 'Josh', text: raw.replace(/\s*\(\d+(?:\.\d+)?\s*[mhdw]\)\s*$/, '').trim(), age: am ? +am[1] * ({ m: 1 / 60, h: 1, d: 24, w: 168 }[am[2]]) : null }; }) : [];
       const stat = iStat >= 0 && tds[iStat] ? [...tds[iStat].querySelectorAll('[title], [data-original-title]')].map(e => e.getAttribute('data-original-title') || e.getAttribute('title')).filter(Boolean).join('|') : '';
-      rows.push({ id, n: txt(a), t: iT >= 0 ? txt(tds[iT]) : '', pos: iP >= 0 ? txt(tds[iP]) : '', inj: iI >= 0 ? txt(tds[iI]) : '', g: iG >= 0 ? num(txt(tds[iG])) : null, lv: iLV >= 0 ? num(txt(tds[iLV])) : null, pv: iPV >= 0 ? num(txt(tds[iPV])) : null, rank: iR >= 0 ? num(txt(tds[iR])) : null, opp: iO >= 0 ? txt(tds[iO]) : '', m: iM >= 0 ? num(txt(tds[iM])) : null, st, cv, notes, status: stat });
+      const role = iRole >= 0 ? txt(tds[iRole]) : '';
+      rows.push({ id, n: txt(a), t: iT >= 0 ? txt(tds[iT]) : '', pos: iP >= 0 ? txt(tds[iP]) : '', inj: iI >= 0 ? txt(tds[iI]) : '', g: iG >= 0 ? num(txt(tds[iG])) : null, lv: iLV >= 0 ? num(txt(tds[iLV])) : null, pv: iPV >= 0 ? num(txt(tds[iPV])) : null, rank: iR >= 0 ? num(txt(tds[iR])) : null, opp: iO >= 0 ? txt(tds[iO]) : '', m: iM >= 0 ? num(txt(tds[iM])) : null, st, cv, notes, status: stat || (iStat >= 0 ? txt(tds[iStat]) : ''), role });
     });
     return { cols: H, stats: sc.map(c => c.k), rows };
   }

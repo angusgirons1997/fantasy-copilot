@@ -27,7 +27,7 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
   // Players #1
   const pl =frag(P.players && P.players.html); const top = pl && pl.querySelector('details.pr.fa');
   if (!top) { ok(true, 'no free agent list on Players (nothing to compare)'); continue; }
-  const add = tx(top.querySelector('.l1 b')); const dropEl = top.querySelector('.ld .sub b'); const drop = tx(dropEl); const faNames = [...pl.querySelectorAll('details.pr.fa .l1 b')].map(tx);
+  const add = tx(top.querySelector('.l1 b')); const dropEl = top.querySelector('.ld > .sub:first-child > b'); const drop = tx(dropEl); const faNames = [...pl.querySelectorAll('details.pr.fa .l1 b')].map(tx);
   console.log(`  Players #1: ${add}, drop ${drop}`);
   // Week brief
   const brief = frag(P.week && P.week.html); const rl = brief && [...brief.querySelectorAll('.brief .brow')].map(tx).find(t => /Roster:/.test(t));

@@ -17,24 +17,38 @@ console.log('Fresh Yahoo injury status blocks stale starters and preserves locke
 const { at, store } = fakeLeague();
 const matchup = store['mm:Test League'];
 const options = { today: at.slice(0, 10), slots: store['ysetp:1'].slots, addsLeft: 1 };
-function pickup(drop, waitIfWorse) {
-  return plan(matchup, { ...options, board: { picks: [{ add: 'Indy Irwin', drop, waitIfWorse }] } });
+function pickup(drop, reviewTiming) {
+  return plan(matchup, { ...options, board: { picks: [{ add: 'Indy Irwin', drop, reviewTiming }] } });
 }
 const better = pickup('Avery Ashby', true);
-assert.equal(better.boardWait, false);
+assert.equal(better.boardConflict, false);
 assert.ok(better.moves[0].week > 0);
 const worse = pickup('Emery Brook', true);
-assert.equal(worse.boardWait, true);
+assert.equal(worse.boardConflict, true);
 assert.equal(worse.moves.length, 0);
 assert.ok(worse.boardImpact.from > worse.boardImpact.to);
 assert.ok(worse.boardImpact.beforeStarts > 0 && worse.boardImpact.afterStarts > 0);
 assert.ok(worse.boardImpact.date >= options.today);
 assert.ok(pickup('Emery Brook', false).moves[0].week < 0);
-console.log('Pickup timing checks the matchup impact of eligible lineups');
+console.log('Pickup timing compares eligible lineups and leaves conflicting moves for the owner to decide');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
 require('../../firefox/context.js');
-const { tradeRankScreen, playoffSchedule } = global.CTX;
+const { tradeRankScreen, playoffSchedule, periodEvidence } = global.CTX;
+const note = { by: 'Analyst A', tag: 'Watch', text: 'Minutes increased <after the injury>' };
+const evidence = periodEvidence({ ctx: { cats: ['a', 'b'] }, P: { p: { n: 'Sample Player',
+  form: { g: 5, m: 28, role: 'Starter', cv: { a: 0.32, b: null }, notes: [note] },
+  season: { g: 20, m: 19, notes: [note] }, next: { g: 3, m: 27, opp: '@LAC' },
+  po: { g: 12 }, poProjection: { g: 4 },
+} } }, 'p');
+assert.match(evidence, /Last two weeks · results.*5 games · 28.0 min\/game · Starter/);
+assert.match(evidence, /Season so far · results.*20 games · 19.0 min\/game/);
+assert.match(evidence, /Next week · projection.*@LAC/);
+assert.match(evidence, /Playoffs Week 1 · projection.*4 games/);
+assert.match(evidence, /Minutes increased &lt;after the injury&gt;/);
+assert.equal(evidence.match(/Analyst A/g).length, 1);
+assert.doesNotMatch(evidence, /b 0\.00|12 games/);
+assert.equal(periodEvidence({ P: { p: { n: 'Old entry' } } }, 'p'), '');
 assert.equal(tradeRankScreen(12, 1, 12, 0.8).pass, true);
 assert.match(tradeRankScreen(12, 1, 12, 0.8).note, /one-draft-round/);
 assert.equal(tradeRankScreen(13, 1, 12, 0.8).pass, false);

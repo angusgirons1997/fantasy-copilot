@@ -222,7 +222,22 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return d;
   }
   const r3 = x => x == null ? null : Math.round(x * 1000) / 1000;
-  const slim = (rows, full) => { const o = {}; rows.forEach(r => { const st = {}; Object.entries(r.st || {}).forEach(([k, v]) => { if (v != null && k !== 'm') st[k] = r3(v); }); o[r.id] = full ? { n: r.n, t: r.t, pos: r.pos, inj: r.inj, g: r.g, lv: r3(r.lv), rank: r.rank, m: r.m, st, cv: r.cv, notes: r.notes, status: r.status } : { g: r.g, lv: r3(r.lv), m: r.m, st }; }); return o; }; // names, notes and values kept once (rest of week, rest of season)
+  function projectionRows(rows, full) {
+    const out = {};
+    for (const r of rows) {
+      const st = Object.fromEntries(Object.entries(r.st || {}).filter(([k, v]) => k !== 'm' && Number.isFinite(v)).map(([k, v]) => [k, r3(v)]));
+      const row = { g: r.g, lv: r3(r.lv), m: r.m, st };
+      if (full) Object.assign(row, { n: r.n, t: r.t, pos: r.pos, inj: r.inj, rank: r.rank });
+      const cv = Object.fromEntries(Object.entries(r.cv || {}).filter(([, v]) => Number.isFinite(v)));
+      if (Object.keys(cv).length) row.cv = cv;
+      if (r.notes && r.notes.length) row.notes = r.notes;
+      if (r.status) row.status = r.status;
+      if (r.role) row.role = r.role;
+      if (r.opp) row.opp = r.opp;
+      out[r.id] = row;
+    }
+    return out;
+  }
   // your BBM punt settings: PuntV is the average of the category values that aren't punted, so the punted set is the one that reproduces it
   function detectPunt(rows) {
     const R = rows.filter(r => r.cv && r.pv != null && Object.keys(r.cv).length >= 8).slice(0, 200); if (R.length < 30) return null; const cats = Object.keys(R[0].cv);
@@ -238,6 +253,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const want = ['rest', 'next', 'ros', 'po', 'form', 'season'].filter(k => (!opt.only || opt.only.includes(k)) && stale(k));
     const BTN = { rest: ['RESTWEEK', 'Remaining Week'], next: ['NEXTWEEK', 'Next Week'], ros: ['ROS', 'Remaining Season'], po: ['PLAYOFFS', 'Playoffs Week 1'] };
     const log = []; const Tsave = TR; if (!TR) TR = [];
+    const saveView = (key, d, table) => {
+      cur.views[key] = projectionRows(table.rows, key === 'rest' || key === 'ros');
+      cur.ts[key] = Date.now();
+      (cur.viewInfo ||= {})[key] = { dateFilter: val(d, 'DateFilterControl'), playerFilter: val(d, 'PlayerFilterControl'), columns: table.cols };
+      log.push(key);
+    };
     try {
       if (want.length) {
         let d = await bbmOpen(WEEKLY, y0.league, 'Weekly projections');
@@ -246,14 +267,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         if (df0 !== 'WeeklyProjections') d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'WeeklyProjections' }, null, 'Weekly projections mode');
         for (const k of want.filter(k => BTN[k])) { d = await postAt(WEEKLY, d, {}, BTN[k], 'Weekly projections ' + k); const t = root.BBMX.parseTable(d);
           if (t && (k === 'rest' || k === 'ros') && t.rows.length > 100) { const pu = detectPunt(t.rows); if (pu) { cur.punt = pu; trace('BBM punt settings', true, pu.cats.length ? 'punting ' + pu.cats.join(', ') : 'no punt'); } }
-          trace('Weekly projections ' + k + ' read', !!(t && t.rows.length > 100), t ? t.rows.length + ' players, stats ' + t.stats.join(',') : 'no table'); if (t && t.rows.length > 100) { cur.views[k] = slim(t.rows, k === 'rest' || k === 'ros'); cur.ts[k] = Date.now(); log.push(k); } }
+          trace('Weekly projections ' + k + ' read', !!(t && t.rows.length > 100), t ? t.rows.length + ' players, stats ' + t.stats.join(',') : 'no table'); if (t && t.rows.length > 100) { saveView(k, d, t); } }
         if (want.includes('form')) { d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'LastTwoWeeks' }, null, 'Weekly projections last 2 weeks'); const t = root.BBMX.parseTable(d);
-          trace('Recent form read', !!(t && t.rows.length > 50), t ? t.rows.length + ' players' : 'no table'); if (t && t.rows.length > 50) { cur.views.form = slim(t.rows, false); cur.ts.form = Date.now(); log.push('form'); } }
+          trace('Recent form read', !!(t && t.rows.length > 50), t ? t.rows.length + ' players' : 'no table'); if (t && t.rows.length > 50) { saveView('form', d, t); } }
         // this season so far (per game, with minutes and shot attempts): used alongside the projections in the trade search.
         // Checked before it's kept: a page showing full-season projections instead (60+ games) is thrown away
         if (want.includes('season')) { d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'FullSeason' }, null, 'Season so far'); const t = root.BBMX.parseTable(d);
           const gmax = t && t.rows.length ? Math.max(...t.rows.map(r => r.g || 0)) : 0; const perGame = t && t.rows.length ? Math.max(...t.rows.map(r => (r.st && r.st.p) || 0)) < 60 : false; const sel = val(d, 'DateFilterControl'); const ok = !!(t && t.rows.length > 100 && gmax > 0 && gmax <= 60 && perGame && (sel == null || sel === 'FullSeason'));
-          trace('Season so far read', ok, t ? t.rows.length + ' players, most games ' + gmax + (perGame ? '' : ', not per game') + (sel && sel !== 'FullSeason' ? ', page showed ' + sel : '') : 'no table'); if (ok) { cur.views.season = slim(t.rows, false); cur.ts.season = Date.now(); log.push('season'); } }
+          trace('Season so far read', ok, t ? t.rows.length + ' players, most games ' + gmax + (perGame ? '' : ', not per game') + (sel && sel !== 'FullSeason' ? ', page showed ' + sel : '') : 'no table'); if (ok) { saveView('season', d, t); } }
         // put your BBM page settings back the way they were
         if (want.includes('form') || want.includes('season') || df0 !== 'WeeklyProjections') { const back = df0 || 'WeeklyProjections'; d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: back }, null, 'Weekly projections restore view'); }
         if (pf0 && pf0 !== 'AllPlayers') await postAt(WEEKLY, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: pf0 }, null, 'Weekly projections restore filter');

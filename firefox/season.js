@@ -373,10 +373,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       opts.playoffs = RL.playoffs || null; const sp = y && ST['ysetp:' + y.lid]; const nT = ((y && ST['ystand:' + y.lid]) || {}).teams; opts.rostered = sp && sp.slots ? (sp.slots.length + (sp.bench || 0)) * ((nT && nT.length) || (MI && MI.L.teams.length) || 0) : 0; }
     // the one measure decides who to add and who goes: the planner only picks the day and plans the lineup around it
     const bd = boardPick(m.league, isNext ? null : A); const BD = boardFor(m.league);
+    const current = isNext && usToday() <= m0.end && compute();
+    if (bd && current && current.bd && current.bd.conflict && current.bd.id === bd.id && current.bd.drop === bd.drop) bd.conflict = true;
     { const MI = modelFor(m.league); if (BD && MI) { const vId = {}; BD.mine.forEach(x => vId[x.id] = x.val);
       const val = n => { const id = MI.find(n); return id && vId[id] != null ? vId[id] : null; };
       const cost = (f, k) => { const a = MI.find(f), d = MI.find(k); return a && d && vId[d] != null && vId[a] == null ? BD.swap(a, d).g : null; };
-      const picks = bd && bd.worth && (isNext || !bd.wait) ? [{ add: bd.add, drop: bd.dropName, season: bd.season, picked: bd.chosen, waitIfWorse: !isNext && !seasonState(m.league).last }] : [];
+      const picks = bd && bd.worth && !bd.wait && !bd.conflict ? [{ add: bd.add, drop: bd.dropName, season: bd.season, picked: bd.chosen, reviewTiming: !isNext && !seasonState(m.league).last }] : [];
       // the board's pick must be plannable even when Matchup Monster's free-agent list doesn't carry him (otherwise Week and Team
       // would show no pickup while Players shows one): fill him in from Basketball Monster's projections and the NBA schedule
       if (picks.length && window.CTX && window.CTX.fillRows) { const meS = s.swap ? 1 : 0; if (!model.players.some(pl => pl.side === meS && pl.type === 'fa' && K(pl.name) === K(bd.add))) { try {
@@ -384,6 +386,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         if (add.length) model = Object.assign({}, model, { players: model.players.concat(add) }); } catch (e) { console.error(e); } } }
       opts.board = { val, cost, picks }; opts.pickAdds = {}; opts.forceDrop = {}; opts.exclude = [];
       if (opts.streams) { const pa = new Set(picks.map(x => K(x.add))), pd = new Set(picks.filter(x => x.drop).map(x => K(x.drop)));
+        if (bd && bd.conflict) pa.add(K(bd.add));
         Object.assign(opts.streams, { only: BD.list.map(x => MI.P[x.id].n).filter(n => !pa.has(K(n))), pool: BD.order.map(x => MI.P[x.id].n).filter(n => !pd.has(K(n))), cost }); } } }
     // Yahoo is the word on who's out: a player of yours Yahoo tags out (O, INJ, SUSP, NA) has no game to start this week, whatever
     // Basketball Monster projects (its projections can lag Yahoo's injury news), so the planner picks who plays in his place
@@ -391,10 +394,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (yo.size) model = Object.assign({}, model, { players: model.players.map(pl => { if (pl.side !== meS || pl.type === 'fa') return pl; const t = yo.get(K(pl.name)) || (pl.bbm && outIds.has(pl.bbm) ? 'O' : null);
         return t ? Object.assign({}, pl, { inj: t, games: pl.games.map(g => g ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
     const p = E.plan(model, opts);
-    if (bd && p.boardWait) { bd.wait = true; bd.why = 'week'; }
+    if (bd && p.boardConflict) bd.conflict = true;
     p.bd = bd;
     // self-check: the plan must carry out exactly the pickup the one measure chose (kept in Diagnostics if it ever doesn't)
-    if (!isNext && bd && bd.worth && !bd.wait) { const m0 = p.moves[0]; const ok = !m0 || (K(m0.add) === K(bd.add) && K(m0.drop || '') === K(bd.dropName)); const k = 'selfcheck:uni:' + m.league;
+    if (!isNext && bd && bd.worth && !bd.wait && !bd.conflict) { const m0 = p.moves[0]; const ok = !m0 || (K(m0.add) === K(bd.add) && K(m0.drop || '') === K(bd.dropName)); const k = 'selfcheck:uni:' + m.league;
       if (!ok && (!ST[k] || ST[k].add !== bd.add)) { ST[k] = { ts: Date.now(), add: bd.add, drop: bd.dropName, planned: m0 ? m0.add + ' for ' + m0.drop : null }; browser.storage.local.set({ [k]: ST[k] }); } }
     if (opts.board && p.rosVal) { p.rosVal.forEach(x => { const v = opts.board.val(x.name); if (v != null) x.season = +v.toFixed(4); }); p.rosVal.sort((a, b) => a.season - b.season); }
     // the lineup always follows the roster you actually have: planned pickups are step 1, and the lineup is re-planned once Yahoo shows them
@@ -636,7 +639,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const points = v => (v > 0 ? '+' : '') + v;
     const exact = `Projected win rate change: you ${points(d.rawYou)}, them ${points(d.rawThem)} percentage points`;
     return `<div class="mvl tmd"><span>${esc(p.n || d.id)}${injT(d.id)}${o.team ? ` <i>${o.team}</i>` : ''}</span><b class="${d.you > 0 ? 'plus' : 'minus'}">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99${d.rb ? ' · Yahoo rank ' + d.rb : ''}</i><div class="sub">${exact}</div>${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${d.rank && d.rank.pass && d.rank.note ? `<div class="sub">${esc(d.rank.note)}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
-  // the decision on the list's number 1 (and the tags every page shows): add now, wait until Monday, or nothing worth an add
+  // The board selects a long-term pickup. The planner handles lineup fit and timing.
   function boardPick(lg, A) { const B = boardFor(lg); const M = modelFor(lg); if (!B || !M || !B.list.length) return null; const y = yrFor(lg); const s = S(lg);
     { const nx = ynextOf(y); M.L.oppNext = nx && nx.oppTid ? String(nx.oppTid) : null; }
     const bar = pick99(lg); const pk = Array.isArray(s.pickAdds) ? null : (s.pickAdds || {})[0]; const chosen = pk ? (B.candidates || B.list).find(x => (!B.open || x.you != null) && K(M.P[x.id].n) === K(pk)) : null;
@@ -652,7 +655,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // open spot that needs an injured player moved first says so
     const rc = rosterCheck(y); const ilDrop = !!(drop && M.ilIds && M.ilIds.has(drop)); const ilMove = rc && (ilDrop || (!drop && rc.freeNow <= 0)) ? ((ilDrop ? rc.movable[0] : rc.moves[0]) || {}).name || null : null;
     if (rc && rc.drops) return { id: top.id, drop: null, add: M.P[top.id].n, dropName: null, open: false, you, season: you, worth: false, wait: false, over: rc.drops, overTxt: `${rc.total} players and room for ${rc.activeCap + rc.ilCap}` };
-    return { id: top.id, drop: drop || null, add: M.P[top.id].n, dropName: drop ? M.P[drop].n : null, ilDrop, ilMove, open: !drop, you, season: you, ga, gd, atLeast: top.atLeast, worth, wait, why: !adds ? 'adds' : wait ? 'week' : null, chosen: !!chosen, bar }; }
+    return { id: top.id, drop: drop || null, add: M.P[top.id].n, dropName: drop ? M.P[drop].n : null, ilDrop, ilMove, open: !drop, you, season: you, ga, gd, atLeast: top.atLeast, worth, wait, chosen: !!chosen, bar }; }
   // ---- advice log: the board's pick, its top 10 and two simple alternatives, once a day per league. A raw record only (it never
   // feeds advice): tools/advice-backtest.js later checks each pick on what the players actually did, against its prediction and
   // against two alternative targets chosen by projected total value or Yahoo adds. Both use the board's drop selection. ----
@@ -765,7 +768,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const d = (p.nowDays || p.days).find(x => x.date === t); const due = p.moves.filter(x => x.date <= t), nxt = p.moves.filter(x => x.date > t);
     if (due.length) due.forEach(x => { const u = yLink(lg, x.add); rows.push(['warn', `<b>1 · Roster:</b> add <b>${esc(x.add)}</b>${x.drop ? ', drop <b>' + esc(x.drop.replace(/\.$/, '')) + '</b>' : x.il ? ' (' + esc(x.il) + ' to IL first)' : ''}${u ? ` · <a href="${esc(u)}" target="_blank" rel="noopener">open on Yahoo</a>` : ''}`]); });
     else if (p.bd && p.bd.over) rows.push(['bad', `<b>1 · Roster:</b> over Yahoo's limit: drop ${p.bd.over > 1 ? p.bd.over + ' players' : 'a player'} before anything else. Who to drop on Pickups names who.`]);
-    else rows.push(['good', `<b>1 · Roster:</b> no pickup today${nxt.length ? `. Next: <b>${esc(nxt[0].add)}</b> on ${esc(fmtD(nxt[0].date))}` : p.bd && p.bd.worth && p.bd.wait ? `. Best pickup <b>${esc(p.bd.add)}</b> (${p.bd.dropName ? 'for ' + esc(p.bd.dropName) : 'into your empty spot'}): wait until Monday` : ''}`]);
+    else if (p.bd && p.bd.conflict) rows.push(['warn', `<b>1 · Roster:</b> review timing for <b>${esc(p.bd.add)}</b> on Pickups.`]);
+    else rows.push(['good', `<b>1 · Roster:</b> no pickup today${nxt.length ? `. Next: <b>${esc(nxt[0].add)}</b> on ${esc(fmtD(nxt[0].date))}` : p.bd && p.bd.worth && p.bd.wait ? `. Best pickup <b>${esc(p.bd.add)}</b> (${p.bd.dropName ? 'for ' + esc(p.bd.dropName) : 'into your empty spot'}): no adds available for this plan` : ''}`]);
     if (due.length) rows.push(['', '<b>2 · Lineup:</b> set it after the pickup (it\'s re-planned once Yahoo shows the change)']);
     else if (d && d.open && (d.start.length + d.bench.length)) { const c = dayCheck(d, y ? actualFor(y.lid, t) : null); rows.push(c.known ? (c.changes ? ['warn', `<b>2 · Lineup:</b> <b>${c.changes} change${c.changes > 1 ? 's' : ''}</b> to make today`] : ['good', '<b>2 · Lineup:</b> set correctly for today']) : ['', '<b>2 · Lineup:</b> checking today\'s lineup on Yahoo…']); }
     else rows.push(['good', '<b>2 · Lineup:</b> nobody plays today']);
@@ -1004,7 +1008,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const pk = s.pick && PICK[s.pick] ? s.pick : 'std';
     h += `${fold('advice', 'Advice')}
       <div class="row">Pickups<span class="seg small sortbar" style="margin:0 0 0 auto">${Object.entries(PICK).map(([k, v]) => `<button data-pick="${k}" class="${pk === k ? 'on' : ''}">${v.t}</button>`).join('')}</span></div>
-      <div class="sub">${PICK[pk].w} The drop is whoever leaves your team best off. This week and next are timing only: when adding now costs this week, the advice is to wait until Monday.</div>
+      <div class="sub">${PICK[pk].w} The drop is whoever leaves your team best off. When the matchup estimate and the rest-of-season outlook point in different directions, Pickups shows both so you can decide.</div>
       <div class="row" style="margin-top:8px"><label><input type="checkbox" id="spare" ${A.spare ? 'checked' : ''}> Keep one add spare for injuries until Saturday</label></div>
       <div class="row" style="margin-top:8px">Trade bar<span style="margin-left:auto"><input class="thin" id="bar99" type="number" step="1" min="1" value="${bar99(lg)}"> of 99</span></div>
       <div class="row" style="margin-top:4px">They lose at most<span style="margin-left:auto"><input class="thin" id="themMin" type="number" step="1" max="0" value="${-themMin(lg)}"> of 99</span></div>
@@ -1238,8 +1242,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!B.list.length && coverage && coverage.pending.length) return h + '<div class="strnone">Some options are still being checked.</div></div>';
     if (!B.list.length) return h + `<div class="strnone">${B.open ? 'No available players appeared in the lists checked for this open spot.' : 'No available player was listed for any eligible drop.'}</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
     if (bd && bd.over) h += `<div class="hl">Fix your roster first</div><div class="sub hls">Yahoo won't take any pickup until ${bd.over > 1 ? bd.over + ' players are' : 'one player is'} dropped: see Who to drop above.</div>`;
-    else if (bd && bd.worth && !bd.wait) h += `<div class="hl">Add <b class="plus">${esc(bd.add)}</b>${bd.dropName ? `, drop <b>${esc(bd.dropName)}</b>${bd.ilDrop && bd.ilMove ? ` (injured list), then move <b>${esc(bd.ilMove)}</b> into his spot` : ''}` : bd.ilMove ? ` after moving <b>${esc(bd.ilMove)}</b> to the injured list (no drop needed)` : ' into your empty roster spot'}${mv ? ` on ${esc(fmtD(mv.date))}` : ''}</div><div class="sub hls"><b class="plus">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season${bd.chosen ? ' · your pick' : ''}</div>`;
-    else if (bd && bd.worth) h += `<div class="hl"><b>${esc(bd.add)}</b> is the best pickup: wait until Monday</div><div class="sub hls">${bd.why === 'adds' ? 'No adds left this week.' : `The lineup estimate favors keeping your roster this week. The pickup improves your rest-of-season outlook by ${o99(bd.you, bd.atLeast)} of 99 a week if you can still get him.`}</div>`;
+    else if (bd && bd.conflict) { const u = yLink(lg, bd.add);
+      h += `<div class="hl">Review timing for <b>${esc(bd.add)}</b></div><div class="sub hls">${bd.dropName ? 'Drop ' + esc(bd.dropName) : 'Use your open roster spot'}${bd.ilMove ? ' after moving ' + esc(bd.ilMove) + ' off the current spot' : ''} · <b class="${bd.you >= 0 ? 'plus' : 'minus'}">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season. ${nx ? 'See This week for the timing comparison.' : 'Decide whether to make the pickup this week.'}</div>${!nx && u ? `<div class="acts"><a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Review pickup on Yahoo</a></div>` : ''}`;
+    } else if (bd && bd.worth && !bd.wait) h += `<div class="hl">Add <b class="plus">${esc(bd.add)}</b>${bd.dropName ? `, drop <b>${esc(bd.dropName)}</b>${bd.ilDrop && bd.ilMove ? ` (injured list), then move <b>${esc(bd.ilMove)}</b> into his spot` : ''}` : bd.ilMove ? ` after moving <b>${esc(bd.ilMove)}</b> to the injured list (no drop needed)` : ' into your empty roster spot'}${mv ? ` on ${esc(fmtD(mv.date))}` : ''}</div><div class="sub hls"><b class="plus">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season${bd.chosen ? ' · your pick' : ''}</div>`;
+    else if (bd && bd.worth) h += `<div class="hl"><b>${esc(bd.add)}</b> is the top pickup</div><div class="sub hls">No adds available for this plan. Review availability when you have another add.</div>`;
     else if (B.open && B.unscored) h += '<div class="hl">An empty roster spot is available</div><div class="sub hls">Check an add below to see its impact without dropping anyone.</div>';
     else if (coverage && coverage.pending.length) h += '<div class="hl">No checked move clears your bar yet</div>';
     else h += `<div class="hl">No free agent clears your bar</div><div class="sub hls">The best, ${esc(nm(B.list[0].id))}, adds ${o99(B.list[0].you, B.list[0].atLeast)} of 99 a week${B.list[0].drop ? ' for ' + esc(sur(nm(B.list[0].drop))) : ''}; your bar is ${of99(pick99(lg))} (Settings → Advice).</div>`;
@@ -1247,7 +1253,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const impact = p.boardImpact, label = impact.cats ? 'estimated categories won' : 'estimated chance to win';
       const display = v => impact.cats ? (v * impact.cats).toFixed(2) : (v * 100).toFixed(1) + '%';
       const date = esc(fmtD(impact.date));
-      h += `<div class="sub hls">This matchup: keep your roster, ${display(impact.from)} ${label}. Pick up on ${date}, ${display(impact.to)}.${impact.punt ? ' Timing accounts for your punt settings.' : ''} Projected remaining starts: ${impact.beforeStarts} if you hold, ${impact.afterStarts} with the pickup.${bd.wait ? ' Someone else could add him while you wait.' : ''}</div>`;
+      const same = bd.conflict && display(impact.from) === display(impact.to);
+      h += `<div class="sub hls">This matchup estimate: keep your roster, ${display(impact.from)} ${label}. Pick up on ${date}, ${display(impact.to)}.${impact.punt ? ' Timing accounts for your punt settings.' : ''} Projected remaining starts: ${impact.beforeStarts} if you hold, ${impact.afterStarts} with the pickup.${same ? ' The estimated difference rounds away at this precision.' : ''}${bd.conflict ? ' Someone else could add him while you wait.' : ''}</div>`;
     }
     const H = nx ? null : weekHoles(lg, M); const NMc = c => window.STRAT.name(c); const bar = pick99(lg);
     const fillsOf = id => { if (!H || !H.play.length) return []; const z = H.fas.find(q => q.id === id); if (z) return z.fills; const cv = ((M.P[id] || {}).ros || {}).cv || {}; return H.play.filter(c => (cv[c] || 0) >= 0.5); };
@@ -1259,7 +1266,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const shown = (B.candidates || B.list).map((x, i) => ({ x, i })).filter(({ x }) => posOK(x.id));
     const renderRow = ({ x, i }) => { const name = nm(x.id); const sel = bd && !bd.over && K(bd.add) === K(name); const drop = sel ? bd.drop : x.drop; const you = sel ? bd.you : x.you;
       const st = SL.get(K(name)); const av = availOf(y, name); const ga = gamesLeft(mw, x.id), gd = drop ? gamesLeft(mw, drop) : null;
-      const tags = []; if (sel && bd.worth && !bd.wait) tags.push(['g', bd.chosen ? 'Your pick' : 'Best pickup']); if (sel && bd.worth && bd.wait) tags.push(['a', 'Wait until Monday']); if (st) tags.push(['a', 'Stream this week only']); if (!x.atLeast && you === bar) tags.push(['n', 'At your bar (' + of99(bar) + ')']);
+      const tags = []; if (sel && bd.worth) tags.push(bd.conflict ? ['a', 'Review timing'] : bd.wait ? ['a', 'No add available'] : ['g', bd.chosen ? 'Your pick' : 'Best pickup']); if (st) tags.push(['a', 'Stream this week only']); if (!x.atLeast && you === bar) tags.push(['n', 'At your bar (' + of99(bar) + ')']);
       if (av && av.st === 'W') { const wd = wvDate(av.wv); tags.push(['n', 'On waivers' + (wd ? ' until ' + fmtD(wd) : '')]); }
       const cm = cvSwap(M, x.id, drop); const P = M.P[x.id], D = M.P[drop]; const alt = !sel && x.alt ? x.alt : null;
       const check = x.check;
@@ -1273,6 +1280,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           ${check && check.outlook ? window.CTX.tradeDetails(check, M.ctx.cats, 'Pickup impact') : drop === x.drop && Number.isFinite(x.after) ? `<div class="sub">Projected win rate after the pickup ${(x.after * 100).toFixed(1)}%</div>` : ''}
           ${alt ? `<div class="sub" style="margin-top:4px">Or drop ${esc(nm(alt.drop))}: ${of99(alt.you)} of 99.</div>` : ''}
           ${drop ? statsVs(name, nm(drop)) : ''}
+          ${window.CTX.periodEvidence(M, x.id)}
           <div class="sub">${P.ros && P.ros.g != null ? `${P.ros.g} games left projected for ${esc(sur(name))}` : ''}${D && D.ros && D.ros.g != null ? `, ${D.ros.g} for ${esc(sur(nm(drop)))}` : ''}.${P.rank ? ` Basketball Monster rank ${P.rank}.` : ''}${M.hot(name) ? ` <span class="plus">${esc(M.hot(name))}</span>.` : ''}</div>
           <div class="acts">${assess}${sel && bd.chosen ? '<button class="lnk" data-unplan>Back to the top pickup</button>' : !sel && (!B.open || you != null) ? `<button class="lnk" data-plan="${esc(name)}" data-pdrop="${esc(nm(drop))}">Plan this pickup instead</button>` : ''}${(() => { const u = yLink(lg, name); return u ? `<a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Open on Yahoo</a>` : ''; })()}</div>${resultNote}</div></details>`; };
     h += B.open ? '<div class="sub" style="margin:8px 0 4px">Checked adds are ordered by their projected impact. Other players are listed for review.</div>' : `<div class="sub" style="margin:8px 0 4px">${(B.candidates || B.list).length} listed pickups, best for you first. The number: Basketball Monster's Find Free Agents, matchups won out of 99 a week over the rest of the season, with the drop that leaves you best off (your bar ${of99(bar)}). This week: games left and categories in play from Matchup Monster. Helps and Costs: his category values less the drop's. Read ${esc(ago(B.ts))}.</div>`;

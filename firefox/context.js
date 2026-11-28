@@ -114,8 +114,37 @@
   // freshness line + what needs fetching before a verdict can be trusted
   function freshness(bx, need) { const ts = bx && bx.ts || {}; const ages = need.map(k => ts[k] ? Date.now() - ts[k] : Infinity); const worst = Math.max(...ages); return { worst, line: isFinite(worst) ? "BBM data " + ago(Date.now() - worst) : "BBM data not loaded" }; }
 
-  const joshLine = (M, id) => { const p = M.P[id]; if (!p) return ''; const c = M.com(p.n, p.t); const note = (p.notes || []).slice().sort((a, b) => (a.age || 1e9) - (b.age || 1e9))[0];
-    const t = note ? note.text : c ? c.text : ''; if (!t) return ''; return `<div class="nt" title="${esc(t)}"><b>Josh on ${esc(sur(p.n))}:</b> “${esc(t.length > 140 ? t.slice(0, 137) + '…' : t)}”</div>`; };
+  function periodEvidence(M, id) {
+    const player = M.P[id];
+    if (!player) return '';
+    const snapshots = [['form', 'Last two weeks · results', player.form],
+      ['season', 'Season so far · results', player.season], ['next', 'Next week · projection', player.next],
+      ['po', 'Playoffs Week 1 · projection', player.poProjection]];
+    const notesSeen = new Set();
+    const rows = snapshots.map(([key, label, period]) => {
+      if (!period) return '';
+      const forecast = key === 'next' || key === 'po';
+      const details = [];
+      if (Number.isFinite(period.g)) details.push(period.g + (period.g === 1 ? ' game' : ' games'));
+      if (Number.isFinite(period.m)) details.push(period.m.toFixed(1) + ' min/game');
+      if (period.role) details.push(period.role);
+      if (period.status) details.push(period.status);
+      if (forecast && period.opp) details.push(period.opp);
+      const cats = M.ctx.cats.filter(c => Number.isFinite((period.cv || {})[c]));
+      const values = cats.map(c => ((H && H.LBL[c]) || c) + ' ' + (period.cv[c] > 0 ? '+' : '') + period.cv[c].toFixed(2));
+      const notes = (period.notes || []).filter(note => {
+        const signature = [note.by, note.tag, note.tagNote, note.text].join('|');
+        if (notesSeen.has(signature)) return false;
+        notesSeen.add(signature); return true;
+      }).map(note => '<div class="sub"><b>' + esc(note.by || 'Analyst') + '</b> ' + esc([note.tag, note.tagNote, note.text].filter(Boolean).join(' · ')) + '</div>').join('');
+      if (!details.length && !values.length && !notes) return '';
+      const at = M.bx && M.bx.ts && M.bx.ts[key];
+      return `<div class="sub"><b>${esc(label)}</b>${Number.isFinite(at) ? ' · read ' + esc(ago(at)) : ''}${details.length ? ' · ' + esc(details.join(' · ')) : ''}</div>${values.length ? `<div class="sub">Category values ${esc(values.join(' · '))}</div>` : ''}${notes}`;
+    }).join('');
+    return rows ? `<details class="more"><summary>Player trends and projections for ${esc(player.n)}</summary>${rows}</details>` : '';
+  }
+  const joshLine = (M, id) => { const p = M.P[id]; if (!p) return ''; const c = M.com(p.n, p.t); const note = (p.notes || []).slice().sort((a, b) => (a.age ?? 1e9) - (b.age ?? 1e9))[0];
+    const t = note ? note.text : c ? c.text : ''; if (!t) return ''; return `<div class="nt" title="${esc(t)}"><b>${esc(note && note.by || 'Josh')} on ${esc(sur(p.n))}:</b> “${esc(t.length > 140 ? t.slice(0, 137) + '…' : t)}”</div>`; };
   const g = (M, id) => M.P[id] && M.P[id].rest ? M.P[id].rest.g : null;
 
   // ---- trades on Yahoo's pages start from Basketball Monster (7.51.0): the deal as ticked goes to Trade Monster's "Analyze Trade"
@@ -173,6 +202,7 @@
       return `<div class="sub"><b>${esc(p.n)}</b>, ${z.g} games: ${(x.m && z.m ? [`${f1(z.m)} minutes (${f1(x.m)})`] : []).concat(ks.map(k => `${SL[k]} ${f1(z.st[k])} (${f1(x.st[k])})`)).join(' · ')}</div>`; };
     const extra = get.concat(give).map(trend).join(''), josh = get.map(id => joshLine(M, id)).join('');
     if (extra || josh) h += `<details class="more"><summary>Season so far and analyst notes</summary>${extra ? `<div class="label lbl2">This season so far (projection in brackets)</div>${extra}` : ''}${josh}</details>`;
+    h += get.map(id => periodEvidence(M, id)).join('');
     return h + `<div class="sub tcf">From Trade Monster's Analyze Trade (${esc(ago(A.ts))}): both teams' Win% change × 99.</div>`; }
 
   // ---- trade card: the deal on Yahoo's screen, whether you're building it or it was offered to you ----
@@ -251,7 +281,7 @@
     const chosen = yp.dpid && M.ofYid(yp.dpid, yp.players[yp.dpid]); const open = !!(B && B.open && !choices.length); const ask = open ? null : chosen || (ds[0] && ds[0].drop) || null;
     h += `<div class="pname plus">+ ${esc(p.n)}</div><div class="when">${esc(tn(p.t))} · ${gw(gl(add))}${M.hot(p.n) ? ` · <span class="plus">${esc(M.hot(p.n))}</span>` : ''}</div><div style="height:10px"></div>`;
     const rk = B && B.list ? B.list.findIndex(x => x.id === add) : -1; const rkL = rk >= 0 ? `<div class="sub hls">Number ${rk + 1} of your top ${B.list.length} free agents on the Pickups page.</div>` : '';
-    if (!open && !ask) return h + `<div class="sub">Trade Monster's Find Free Agents doesn't list ${esc(sur(p.n))} for any player you'd drop (it keeps its top 20 for each). Tick a drop on Yahoo to ask Trade Monster about that swap.</div>` + joshLine(M, add);
+    if (!open && !ask) return h + `<div class="sub">Trade Monster's Find Free Agents doesn't list ${esc(sur(p.n))} for any player you'd drop (it keeps its top 20 for each). Tick a drop on Yahoo to ask Trade Monster about that swap.</div>` + joshLine(M, add) + periodEvidence(M, add);
     const A = M.anaAdd ? M.anaAdd(add, ask) : { err: 'Trade Monster can only be asked from Firefox on the PC' };
     if (!A || A.pending) h += `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Add/Drop)${ask ? ', dropping ' + nm(ask) : ''}…</div><span class="skel" style="width:70%"></span>`;
     else if (A.err) h += `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>`;
@@ -264,7 +294,7 @@
     if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} of 99</span></div></div>`).join('');
     if (chosen && ds[0] && ds[0].drop !== chosen) { const c = ds.find(d => d.drop === chosen); if (!c || ds[0].you > c.you) h += `<div class="warn" style="margin-top:8px">You've picked <b>${nm(chosen)}</b>: dropping <b>${nm(ds[0].drop)}</b> instead is ${o99(ds[0].you)} of 99${c ? ` against ${o99(c.you)}` : ''} in Find Free Agents.</div>`; }
     h += `<div class="sub tcf">From Basketball Monster's Trade Monster: Analyze Add/Drop for this swap, Find Free Agents for each drop. Your projected Win% change × 99.</div>`;
-    return h + joshLine(M, add);
+    return h + joshLine(M, add) + periodEvidence(M, add);
   }
   // ---- player lists: labels next to each available player + your top 3 ----
   // ---- Yahoo's player list: one list of free agents lives on the Pickups page (Basketball Monster's Find Free Agents, best first).
@@ -426,5 +456,5 @@
     if (streams.length) h += `<div class="label" style="margin-top:12px">Four-game free agents next week</div>` + streams.map(id => `<div class="pr"><b>${nm(id)}</b><span>${M.P[id].next.g} games</span></div>`).join('');
     return h + '</div>';
   }
-  root.CTX = { tradeDetails, tradeRankScreen, playoffSchedule, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

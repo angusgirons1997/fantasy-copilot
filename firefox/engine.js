@@ -38,17 +38,8 @@
       if (w >= ctx.need) win++; }
     return win / MC_N;
   }
-  // ---------- analyst notes (BBM 'Analysts' column) -> sentiment in [-1, 1] ----------
-  const NPOS = [[/\b(love|loving)\b/, 2], [/\breally like\b/, 2], [/\b(must[- ]add|pick(ing)? him up|grab him|add him|buy)\b/, 2], [/\bbreak ?out\b/, 2], [/\b(like|liked|likes)\b/, 1], [/\b(great|excellent|insane|huge|elite|fantastic|terrific)\b/, 1], [/\b(good|solid|nice|strong|encouraging|promising|impressive)\b/, 1],
-    [/\b(upside|starter|starting|start(s)? (for|at)|more minutes|minutes (are )?(up|rising|increase)|bigger role|role (is )?(growing|expand)|on (the )?radars?)\b/, 1], [/\b(efficient|efficiency|interesting)\b/, 0.5]];
-  const NNEG = [[/\b(don'?t|do not|doesn'?t|can'?t|not) (like|love|trust|see)\b/, 2], [/\b(drop|cut|sell|avoid|fade)\b/, 2], [/\b(fail|failing|disappoint\w*|concern\w*|worr\w*|struggl\w*|poor|bad|awful|ugly)\b/, 1],
-    [/\b(inconsistent|limit\w*|split|bench|6th man|sixth man|backup|foul trouble|injur\w*|out for|no minutes|not enough minutes|minutes (are )?(down|dropping))\b/, 1], [/\b(low|lower|little|under)\b.{0,20}\b(upside|usage|minutes|ceiling)\b/, 1], [/\bupside is (a little |very )?low\b/, 1], [/\bnot blowing\b/, 0.5], [/\ball he (may|will|does) do is\b/, 1]];
-  function noteScore(t) { t = String(t || '').toLowerCase(); let p = 0, n = 0; NPOS.forEach(([re, w]) => { if (re.test(t)) p += w; }); NNEG.forEach(([re, w]) => { if (re.test(t)) n += w; });
-    if (/\bupside\b/.test(t) && /\b(low|little|limit)/.test(t)) p = Math.max(0, p - 1); if (/\b(don'?t|not) like\b/.test(t)) p = Math.max(0, p - 1);
-    return Math.max(-1, Math.min(1, (p - n) / (p + n + 1))); }
-  // recent notes count more (half-life 10 days); returns {s: -1..1, text, by, age} for the freshest note
-  function noteView(pl) { const N = (pl.notes || []).filter(x => x && x.text); if (!N.length) return null; let sw = 0, ww = 0; N.forEach(x => { const w = Math.pow(0.5, (x.age || 48) / 240); sw += w * noteScore(x.text); ww += w; });
-    const f = N.slice().sort((a, b) => (a.age || 1e9) - (b.age || 1e9))[0]; return { s: +(sw / (ww || 1) * Math.min(1, ww)).toFixed(2), text: f.text, by: f.by, age: f.age }; }
+  // the newest analyst note as written: shown, never scored (the keyword scoring was retired 29 Nov)
+  function noteView(pl) { const N = (pl.notes || []).filter(x => x && x.text); if (!N.length) return null; const f = N.slice().sort((a, b) => (a.age || 1e9) - (b.age || 1e9))[0]; return { text: f.text, by: f.by, age: f.age }; }
   const DEFSLOTS = { 9: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'Util', 'Util', 'Util'], 11: ['PG', 'SG', 'G', 'G', 'SF', 'PF', 'F', 'C', 'Util', 'Util'] };
   function eligFromPos(pos) { const e = new Set(['Util']); (pos || []).forEach(p => { e.add(p); if (p === 'PG' || p === 'SG') e.add('G'); if (p === 'SF' || p === 'PF') e.add('F'); }); return e; }
 
@@ -266,12 +257,10 @@
     const SCH = opts.sched && opts.sched.by; const addD = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
     const gamesIn = (team, a, b) => { const L = SCH && SCH[tc(team) === 'NOP' ? 'NOR' : tc(team) === 'PHX' ? 'PHO' : tc(team)] || (SCH && SCH[team]); if (!L) return null; let n = 0; for (const d of L) { if (d > b) break; if (d >= a) n++; } return n; };
     const wks = []; for (let h = 1; h <= H; h++) { const a = addD(model.start, 7 * h); wks.push({ a, b: addD(a, 6), w: Math.pow(0.9, h) }); }
-    const NOTE_W = 0; // analyst comments never change a player's value (their tags are shown as they are)
-    const noteAdj = pl => { const nv = noteView(pl); return nv ? NOTE_W * nv.s * Math.abs(fwk(pl) / 3.4) : 0; };
     // value per game played: Basketball Monster's projection (which already takes in this season's games) and its projected
     // availability, nothing else. No recent-form adjustment and no reading of analyst comments: hot and cold streaks only count
     // once BBM moves its own projection.
-    const pgv = pl => fwk(pl) / 3.4 + noteAdj(pl);
+    const pgv = pl => fwk(pl) / 3.4;
     const seasonOut = pl => (pl.notes || []).some(n => (n.age == null || n.age < 30 * 24) && (/OUT FOR SEASON/i.test(n.status || '') || /\bout for (the )?season\b|season[- ]ending|torn (his )?(achilles|acl)\b/i.test(n.text || '')));
     const fwH = pl => seasonOut(pl) ? 0 : wks.reduce((t, w) => { const g = gamesIn(pl.team, w.a, w.b); return t + w.w * (g == null ? 3.4 * 1 : g) * pgv(pl); }, 0);
     const fwH1 = pl => { if (!wks.length) return 0; const g = gamesIn(pl.team, wks[0].a, wks[0].b); return wks[0].w * (g == null ? 3.4 : g) * pgv(pl); };
@@ -540,6 +529,6 @@
       const zme = (me[c] - mu) / sd; w[c] = Math.exp(-0.5 * zme * zme / 1.2); rank[c] = 1 + xs.filter(x => (c === 'to' ? x > me[c] : x > me[c])).length; });
     return { w, rank, teams: tot.length };
   }
-  const api = { plan, build, noteScore, noteView, weekWin, weekWinMC, key, LBL, Phi, matchPlayers, leagueFit };
+  const api = { plan, build, noteView, weekWin, weekWinMC, key, LBL, Phi, matchPlayers, leagueFit };
   if (typeof module !== 'undefined') module.exports = api; else root.SEASON = api;
 })(typeof window !== 'undefined' ? window : globalThis);

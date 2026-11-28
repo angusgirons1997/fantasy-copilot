@@ -430,14 +430,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // two sentences: where you stand, and what decides the week
   function bottomLine(p) {
     const list = a => a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-    if (p.obj === 'cats') { // every category counts: say where the extra category wins are
+    { // Matchup Monster's category chances only (the week odds and the stance words built on them were retired 29 Nov)
       const push = p.cats.filter(c => c.p >= 0.3 && c.p <= 0.7).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5)).slice(0, 4).map(c => c.label);
       const safe = p.cats.filter(c => c.p > 0.7).map(c => c.label), gone = p.cats.filter(c => c.p < 0.3).map(c => c.label);
-      return `<b>${(p.Ecats || 0).toFixed(1)} of ${p.ncat}</b> categories expected · ${pct(p.Wmaj || 0)} to take the week.` + (push.length ? ` Most to gain in <b>${list(push)}</b>.` : '') + (safe.length ? ` Safe: ${list(safe)}.` : '') + (gone.length ? ` Unlikely: ${list(gone)}.` : ''); }
-    const W = p.W.plan; const po = p.playoffs ? 'Playoff week: only winning the majority counts. ' : '';
-    const stance = W >= 0.75 ? 'Clear favourite' : W >= 0.58 ? 'Slight favourite' : W >= 0.45 ? 'Coin flip' : W >= 0.3 ? 'Underdog' : 'Big underdog';
-    const swing = p.cats.filter(c => c.p >= 0.35 && c.p <= 0.65).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5)).slice(0, 3).map(c => c.label);
-    return po + `<b>${stance}</b>.` + (swing.length ? ` The week turns on <b>${list(swing)}</b>.` : ' No category is close.');
+      return `<b>${(p.Ecats || 0).toFixed(1)} of ${p.ncat}</b> categories expected (you need ${p.need} to take the week).` + (push.length ? ` Most to gain in <b>${list(push)}</b>.` : '') + (safe.length ? ` Safe: ${list(safe)}.` : '') + (gone.length ? ` Unlikely: ${list(gone)}.` : ''); }
   }
   // the forecast check, in Settings: how good the pre-week category forecasts have been against Yahoo's final results
   // what the field really does (actual ÷ projected per category) and which projections are closer (Basketball Monster, Yahoo, average)
@@ -606,12 +602,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const gamesLeft = (m, id) => { const p = m && m.players.find(x => x.bbm === id); return p ? p.games.filter(g => g && !g.fin && !g.zero).length : null; };
   // ---- the Matchup page starts from Basketball Monster (7.53.0): Matchup Monster's Win Probability per category and its totals
   // (games already played included; your games ticked to the planned lineup by the sync, theirs as imported from Yahoo). Expected
-  // categories and the chance to take the week only add up its category chances (taken as independent). No model of our own. ----
+  // categories = the sum of its category chances, compared with an even split. No week odds of our own (retired 29 Nov). ----
   function bbmView(m, p) { if (!m || m.synthetic || !m.bbmWin || !m.totals) return null; const W = m.bbmWin, me = m.totals[m.me] || {}, op = m.totals[m.opp] || {};
     const lab = c => ((p.cats || []).find(x => x.c === c) || {}).label || window.STRAT.name(c);
     const cats = (m.cats || []).filter(c => W[c] != null).map(c => ({ c, label: lab(c), p: W[c], me: me[c], opp: op[c] })); if (!cats.length) return null;
-    const n = cats.length, Wmaj = window.H2H.weekWin(cats.map(c => c.p), Math.floor(n / 2) + 1);
-    return Object.assign({}, p, { cats, ncat: n, Ecats: cats.reduce((a, c) => a + c.p, 0), Wmaj, W: Object.assign({}, p.W, { plan: Wmaj }), bbm: m }); }
+    const n = cats.length, Ecats = cats.reduce((a, c) => a + c.p, 0);
+    return Object.assign({}, p, { cats, ncat: n, need: Math.floor(n / 2) + 1, Ecats, lean: evenLean(Ecats, n), bbm: m }); }
+  // ahead / even / behind: Matchup Monster's expected categories against half the categories (owner, 29 Nov: no week odds of our own)
+  function evenLean(E, n) { const d = E - n / 2; return d > 0.05 ? { k: 'g', t: 'Ahead' } : d < -0.05 ? { k: 'r', t: 'Behind' } : { k: 'a', t: 'Even' }; }
   function weekHoles(lg, M) { const m = mmWeek(lg); if (!m || !m.bbmWin) return null; const W = m.bbmWin; const cats = (m.cats || []).filter(c => W[c] != null && !(M.ctx.punt || []).includes(c));
     // in play: Basketball Monster gives you 20 to 80% to win it this week; behind: under 50%
     const play = cats.filter(c => W[c] >= 0.2 && W[c] <= 0.8).sort((a, b) => W[a] - W[b]); const wt = c => W[c] < 0.5 ? 1 : 0.5; const seen = new Set();
@@ -812,7 +810,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   }
   function briefHtml(p, lg, M) {
     const y = yrFor(lg); const t = usToday(); const rows = [];
-    const lv = y && ST['ylive:' + y.lid]; if (M && lv && lv.week === y.week) { const card = window.CTX.liveCard(M, ST, y.lid, y, bbmView(mmWeek(lg), p)); const m0 = card.match(/<div class="score"><b>([^<]+)<\/b>/), w0 = card.match(/hero-pct">(\d+)%/); if (m0 && w0) rows.push(['good', `Live: <b>${m0[1]}</b> in categories, <b>${w0[1]}%</b> local estimate to win the week`]); }
+    const lv = y && ST['ylive:' + y.lid]; if (M && lv && lv.week === y.week) { const card = window.CTX.liveCard(M, ST, y.lid, y, bbmView(mmWeek(lg), p)); const m0 = card.match(/<div class="score"><b>([^<]+)<\/b>/), w0 = card.match(/hero-pct">([\d.]+)<small>\/(\d+)/); if (m0 && w0) rows.push(['good', `Live: <b>${m0[1]}</b> in categories now, <b>${w0[1]} of ${w0[2]}</b> expected at the finish (Matchup Monster)`]); }
     // in order: 1 the roster move (if one is due), 2 the lineup for the roster you then have
     const d = (p.nowDays || p.days).find(x => x.date === t); const due = p.moves.filter(x => x.date <= t), nxt = p.moves.filter(x => x.date > t);
     if (due.length) due.forEach(x => { const u = yLink(lg, x.add); rows.push(['warn', `<b>1 · Roster:</b> add <b>${esc(x.add)}</b>${x.drop ? ', drop <b>' + esc(x.drop.replace(/\.$/, '')) + '</b>' : x.il ? ' (' + esc(x.il) + ' to IL first)' : ''}${u ? ` · <a href="${esc(u)}" target="_blank" rel="noopener">open on Yahoo</a>` : ''}`]); });
@@ -1051,19 +1049,18 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { logAdvice(lg, pThis && pThis.bd); } catch (e) { console.error(e); } // the advice backtest's raw material
     const stale = Date.now() - m.ts > 3 * 3600e3;
     // the hero is Basketball Monster's Matchup Monster for the week shown (bbmView), nothing of the planner's own odds
-    const q = bbmView(pNext ? nextOf(m) : m, p); const W = q ? q.W.plan : null;
+    const q = bbmView(pNext ? nextOf(m) : m, p);
     let h = '';
     if (stale) h += `<div class="warn">Numbers are ${ago(m.ts).replace(' ago', '')} old. Press Sync before acting.</div>`;
     const cNote = h.length;
     const cs = (q ? q.cats.slice() : []).sort((a, b) => b.p - a.p);
     const c0 = h.length;
-    const catsMode = p.obj === 'cats';
     if (!q) h += `<div class="card"><div class="h"><span>${pNext ? 'Next week' : 'This week'} against ${esc(p.opp)}</span></div><div class="strnone">Basketball Monster's Matchup Monster hasn't given its win chances for this week yet. They're read with every sync.</div></div>`;
-    else { const Wv = catsMode ? (q.Wmaj || 0) : W; const vk = Wv >= 0.6 ? 'g' : Wv >= 0.4 ? 'a' : 'r'; const vt = Wv >= 0.6 ? 'Favourite' : Wv >= 0.4 ? 'Close week' : 'Underdog';
+    else { const vk = q.lean.k, vt = q.lean.t;
       const fmtT = (c, v) => v == null ? '–' : /%/.test(c.label) ? (v <= 1 ? (v * 100).toFixed(1) : (+v).toFixed(1)) + '%' : (+v).toFixed(v >= 100 ? 0 : 1);
-      const heroNum = catsMode ? `${(q.Ecats || 0).toFixed(1)}<small>/${q.ncat}</small>` : pct(W); const tcls = v => v > 0.6 ? 'cs-a' : v >= 0.4 ? 'cs-c' : 'cs-b';
-      h += `<div class="hero hv-${vk}"><div class="hero-top"><div class="hero-pct">${heroNum}</div><div class="hero-vs">${catsMode ? 'categories expected against' : 'local estimate against'}<br><b>${esc(p.opp)}</b>${p.playoffs ? ' · playoff week' : ''}</div><div class="hvk"><span class="fk ${vk}">${vt}</span>${catsMode ? `<i>${pct(q.Wmaj || 0)} local week estimate</i>` : ''}</div></div>
-      <div class="bl">${bottomLine(q)}</div><div class="sub">Sixth Man combines the category chances as if they were independent to estimate the chance of winning the week.</div>
+      const heroNum = `${(q.Ecats || 0).toFixed(1)}<small>/${q.ncat}</small>`; const tcls = v => v > 0.6 ? 'cs-a' : v >= 0.4 ? 'cs-c' : 'cs-b';
+      h += `<div class="hero hv-${vk}"><div class="hero-top"><div class="hero-pct">${heroNum}</div><div class="hero-vs">categories expected against<br><b>${esc(p.opp)}</b>${p.playoffs ? ' · playoff week' : ''}</div><div class="hvk"><span class="fk ${vk}">${vt}</span></div></div>
+      <div class="bl">${bottomLine(q)}</div><div class="sub">Expected categories: the sum of Matchup Monster's chance in each category. Basketball Monster doesn't give a chance for the whole week, so none is shown.</div>
       <div class="h" style="margin-top:12px"><span>Chance to win each category</span><span class="sub">you need ${p.need} of ${q.ncat}</span></div>
       <div class="cgrid">${cs.map((c, i) => `<div class="tile ${tcls(c.p)}${i === p.need - 1 ? ' line' : ''}" title="${esc(c.label)}: you ${fmtT(c, c.me)}, them ${fmtT(c, c.opp)}"><b>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</b><span>${Math.round(c.p * 100)}%</span><i>${fmtT(c, c.me)} v ${fmtT(c, c.opp)}</i></div>`).join('')}</div>
       <div class="sub" style="margin-top:8px">Under each: Matchup Monster's projected total for you against theirs, including games already played${cs.some(c => c.label === 'turnovers') ? ' (fewer turnovers wins)' : ''}.</div>

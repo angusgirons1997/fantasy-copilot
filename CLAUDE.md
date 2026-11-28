@@ -134,8 +134,8 @@ week (Win% x 99). The co-pilot has no trade maths of its own (`trade.js` and `H2
 ## Matchup from Matchup Monster (7.53.0)
 
 - **The hero, the live card and the next-week card** read `bbmView(m, p)` in `season.js`: Matchup Monster's Win Probability per
-  category (`bbmWin`) and its totals, as given. Expected categories = their sum; the chance to take the week = `H2H.weekWin` on them
-  (categories taken as independent). No odds of our own; the planner's "their lineup" switch is gone from the hero.
+  category (`bbmWin`) and its totals, as given. Expected categories = their sum, against "you need N"; Ahead /
+  Even / Behind compares that sum with half the categories (`evenLean`). No chance for the whole week (retired 29 Nov: BBM gives none); the planner's "their lineup" switch is gone from the hero.
 - **Your planned lineup is ticked** before the read: `tickPlan` in `sync.js` sets your game ticks to `plan:<league>` (under 12 hours
   old) and processes again (`m.planned`). Started = ticked, benched = not; played days and players the plan doesn't list keep
   Yahoo's imported ticks. The opponent is as imported from Yahoo. Next week is as set on Yahoo.
@@ -443,3 +443,12 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Yahoo's saved lineup as the baseline; then review the other local judgments (starter and replacement choice, streaming order, pickup
   timing, multi-player screening, inferred punts, needs/surplus labels, playoff projections). Trade Workshop, Player Radar and further
   backtesting stay deferred. Codex's reports: OneDrive\Documents\ChatGPT\Sixth Man\Codex pickup review.
+- **Owner's goal (28 Nov): retire every piece of Sixth Man's own judgment logic**, in phases, each approved before it changes behaviour.
+  Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
+  `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
+  thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 1 done (29 Nov, not released): the combined week chance is gone (Matchup hero, live and next-week cards, Daily Brief live line);
+  the planner's news-keyword scorer (`noteScore`, weight already 0) deleted. Item 2 (`h2h.js` board, forecast check, `h2hfc` logs) moves to
+  the lineup step: the planner's streaming uses the board's own values (`BD.mine` val, `BD.swap`), so it can't go first.
+  Owner (29 Nov): every step is committed locally and checked offline and on the phone page (it serves this folder); nothing is pushed or
+  released until the whole series is done. Codex's reports: OneDrive\Documents\ChatGPT\Sixth Man\Codex pickup review.

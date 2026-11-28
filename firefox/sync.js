@@ -253,10 +253,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const want = ['rest', 'next', 'ros', 'po', 'form', 'season'].filter(k => (!opt.only || opt.only.includes(k)) && stale(k));
     const BTN = { rest: ['RESTWEEK', 'Remaining Week'], next: ['NEXTWEEK', 'Next Week'], ros: ['ROS', 'Remaining Season'], po: ['PLAYOFFS', 'Playoffs Week 1'] };
     const log = []; const Tsave = TR; if (!TR) TR = [];
-    const saveView = (key, d, table) => {
+    const viewMetadata = (d, table) => ({ dateFilter: val(d, 'DateFilterControl'), playerFilter: val(d, 'PlayerFilterControl'), columns: table.cols });
+    const saveView = (key, d, table, meta = viewMetadata(d, table)) => {
       cur.views[key] = projectionRows(table.rows, key === 'rest' || key === 'ros');
       cur.ts[key] = Date.now();
-      (cur.viewInfo ||= {})[key] = { dateFilter: val(d, 'DateFilterControl'), playerFilter: val(d, 'PlayerFilterControl'), columns: table.cols };
+      (cur.viewInfo ||= {})[key] = meta;
       log.push(key);
     };
     try {
@@ -268,13 +269,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         for (const k of want.filter(k => BTN[k])) { d = await postAt(WEEKLY, d, {}, BTN[k], 'Weekly projections ' + k); const t = root.BBMX.parseTable(d);
           if (t && (k === 'rest' || k === 'ros') && t.rows.length > 100) { const pu = detectPunt(t.rows); if (pu) { cur.punt = pu; trace('BBM punt settings', true, pu.cats.length ? 'punting ' + pu.cats.join(', ') : 'no punt'); } }
           trace('Weekly projections ' + k + ' read', !!(t && t.rows.length > 100), t ? t.rows.length + ' players, stats ' + t.stats.join(',') : 'no table'); if (t && t.rows.length > 100) { saveView(k, d, t); } }
-        if (want.includes('form')) { d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'LastTwoWeeks' }, null, 'Weekly projections last 2 weeks'); const t = root.BBMX.parseTable(d);
-          trace('Recent form read', !!(t && t.rows.length > 50), t ? t.rows.length + ' players' : 'no table'); if (t && t.rows.length > 50) { saveView('form', d, t); } }
-        // this season so far (per game, with minutes and shot attempts): used alongside the projections in the trade search.
-        // Checked before it's kept: a page showing full-season projections instead (60+ games) is thrown away
-        if (want.includes('season')) { d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'FullSeason' }, null, 'Season so far'); const t = root.BBMX.parseTable(d);
-          const gmax = t && t.rows.length ? Math.max(...t.rows.map(r => r.g || 0)) : 0; const perGame = t && t.rows.length ? Math.max(...t.rows.map(r => (r.st && r.st.p) || 0)) < 60 : false; const sel = val(d, 'DateFilterControl'); const ok = !!(t && t.rows.length > 100 && gmax > 0 && gmax <= 60 && perGame && (sel == null || sel === 'FullSeason'));
-          trace('Season so far read', ok, t ? t.rows.length + ' players, most games ' + gmax + (perGame ? '' : ', not per game') + (sel && sel !== 'FullSeason' ? ', page showed ' + sel : '') : 'no table'); if (ok) { saveView('season', d, t); } }
+        for (const key of want.filter(k => k === 'form' || k === 'season')) {
+          const filter = root.BBMX.historyFilter[key];
+          const label = key === 'form' ? 'Last two weeks' : 'Season so far';
+          d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: filter }, null, label);
+          const table = root.BBMX.parseTable(d, true);
+          const meta = table && { ...viewMetadata(d, table), historicalTable: true };
+          const ok = !!meta && root.BBMX.historyMetadataOK(key, meta) && table.rows.some(row => Number.isInteger(row.g) && row.g > 0);
+          trace(label + ' read', ok, 'filter ' + (val(d, 'DateFilterControl') || 'unconfirmed') +
+            (table ? ', ' + table.rows.length + ' rows with historical columns' : ', no unambiguous historical table'));
+          if (ok) saveView(key, d, table, meta);
+        }
+        const history = root.BBMX.historyPeriods(cur);
+        if (history.warning) trace('Historical projection views', false, history.warning);
         // put your BBM page settings back the way they were
         if (want.includes('form') || want.includes('season') || df0 !== 'WeeklyProjections') { const back = df0 || 'WeeklyProjections'; d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: back }, null, 'Weekly projections restore view'); }
         if (pf0 && pf0 !== 'AllPlayers') await postAt(WEEKLY, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: pf0 }, null, 'Weekly projections restore filter');

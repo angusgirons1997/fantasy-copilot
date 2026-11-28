@@ -12,6 +12,13 @@
 const fs = require('fs'); const { JSDOM } = require('jsdom'); const { render, variant } = require('./render');
 const file = process.argv[2]; if (!file) { console.log('usage: node tools/test/t_render.js <store export.json>'); process.exit(1); }
 const rep = JSON.parse(fs.readFileSync(file, 'utf8')); const base = rep.store || rep;
+const leagueArg = process.argv.indexOf('--league');
+if (leagueArg >= 0) {
+  const league = process.argv[leagueArg + 1];
+  if (!Object.keys(base).some(k => k.startsWith('yr:') && base[k].league === league)) throw new Error('League missing from export: ' + league);
+  base.activeLeague = league;
+}
+const active = Object.entries(base).find(([key, y]) => key.startsWith('yr:') && y.league === base.activeLeague)?.[1].lid;
 let bad = 0; const ok = (c, m, more) => { console.log((c ? '✓ ' : '✗ ') + m + (!c && more ? '\n    ' + String(more).slice(0, 400) : '')); if (!c) bad++; };
 const frag = html => JSDOM.fragment('<div>' + (html || '') + '</div>').firstChild; const tx = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
 const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, '').trim();
@@ -31,14 +38,23 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
   console.log(`  Players #1: ${add}, drop ${drop}`);
   // Week brief
   const brief = frag(P.week && P.week.html); const rl = brief && [...brief.querySelectorAll('.brief .brow')].map(tx).find(t => /Roster:/.test(t));
-  const hl = tx(pl.querySelector('.hl')); const clears = /is the best pickup|^Add /.test(hl), none = /No free agent clears your bar/.test(hl); const open = /empty roster spot/.test(hl);
+  const headline = pl.querySelector('.fal:not(.dropc) .hl'); const hl = tx(headline); const actionable = /^Add /.test(hl);
+  const none = /No free agent clears your bar/.test(hl), open = /empty roster spot/.test(hl);
+  const reason = /Yahoo weekly add limit reached|One add reserved for injuries|Your planning limit is reached|No adds left under the current limit/;
+  const unavailable = /is the top pickup/.test(hl) && tx(headline.nextElementSibling).match(reason);
+  const review = /^Review timing for /.test(hl);
   if (open) ok(!drop && (!rl || !/, drop /.test(rl)), 'an empty roster spot: Players and the Week brief name no drop', rl + ' | Players: ' + hl);
-  if (rl && /Best pickup|\badd /i.test(rl)) ok(clears && has(rl, add) && has(rl, drop), 'Week brief names the same pickup and drop, and Players says it clears the bar', rl + ' | Players: ' + hl);
-  else ok(!clears, 'Week brief names no pickup, and Players agrees nothing clears the bar (' + (rl || 'no roster line') + ')', 'Players: ' + hl);
+  if (unavailable) ok(has(rl || '', add) && has(rl || '', drop) && (rl || '').includes(unavailable[0]),
+    'Week and Pickups name the same option and the same add constraint', rl + ' | Players: ' + hl);
+  else if (review) ok(/review timing/.test(rl || '') && has(rl, add), 'Week and Pickups request a timing decision', rl + ' | Players: ' + hl);
+  else if (/Roster:\s*add |\. Next: /i.test(rl || '')) ok(actionable && has(rl, add) && has(rl, drop),
+    'Week and Pickups name the same actionable pickup', rl + ' | Players: ' + hl);
+  else ok(!actionable, 'Week and Pickups do not call for a move', rl + ' | Players: ' + hl);
   if (none) console.log('  (below your bar: ' + hl + ')');
   // Team step 1 (shown only when a pickup is due now)
   const team = frag(P.team && P.team.html); const s1 = team && [...team.querySelectorAll('.step')].find(s => /Step 1/.test(tx(s)));
-  if (s1) ok(has(tx(s1), add) && has(tx(s1), drop), 'Team step 1 is the same pickup and drop', tx(s1)); else ok(!rl || !/Add .* now/.test(rl), 'no Team step 1, and the Week brief isn\'t asking for an add now', rl);
+  if (unavailable || review) ok(!s1, 'Team stages no pickup while it is unavailable or up for review', tx(s1));
+  else if (s1) ok(has(tx(s1), add) && has(tx(s1), drop), 'Team step 1 is the same pickup and drop', tx(s1)); else ok(!rl || !/Add .* now/.test(rl), 'no Team step 1, and the Week brief isn\'t asking for an add now', rl);
   // Strategy
   const block = P['trades:block'], roster = P['trades:roster'], finder = P['trades:finder'];
   if (!roster || /Waiting for Basketball Monster's Analysis Monster/.test(roster.text)) { console.log('  - Strategy checks skipped: no Analysis Monster in this store (use Download test data)'); continue; }
@@ -46,12 +62,12 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
   // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
   if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')]; const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
     ok(rows.map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block clears +3 of 99 (' + rows.length + ')');
-    const real = rows.filter(r => !r.closest('details')); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
+    const real = rows.filter(r => !r.closest('details') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
   // labels on your players: the drop reads "A free agent does more"
   const lab = {}; [P['trades:roster'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
     let row = el.parentElement; while (row && row !== d && !row.querySelector('b')) row = row.parentElement; const who = row && row.querySelector('b') ? tx(row.querySelector('b')) : null; if (who && !lab[who]) lab[who] = t; }); });
   // (the label means a top-10 free agent clears your pickup bar in his place: only then, and only when there is a drop)
-  if (drop && clears) ok(['A free agent does more'].concat(SELL).includes(lab[drop]), `the drop (${drop}) reads "A free agent does more"`, 'reads: ' + (lab[drop] || 'no label found'));
+  if (drop && actionable) ok(['A free agent does more'].concat(SELL).includes(lab[drop]), `the drop (${drop}) reads "A free agent does more"`, 'reads: ' + (lab[drop] || 'no label found'));
   else console.log(`  - drop label not checked: ${drop ? 'no free agent clears your bar' : 'an empty roster spot, no drop'}`);
   // contradictions on your players (owner's review 25 Nov)
   if (roster) { const d = frag(roster.html); const rows = [...d.querySelectorAll('details.pr')].filter(r => /A free agent does more/.test(tx(r.querySelector('.l1'))));
@@ -74,7 +90,7 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
       ok(/From Basketball Monster's Matchup Monster/.test(t) && !/fills every start/.test(t), 'the hero names Matchup Monster and has no planner odds switch', t.slice(0, 300)); } }
   // the Yahoo trade card (7.51.0): a one-for-one from Trade Monster's lists, with Analyze Trade's answer stubbed; it shows Trade
   // Monster's numbers and nothing of the co-pilot's own season measure
-  { const tmk = Object.keys(base).find(k => k.startsWith('bbmtm:') && base[k].by && Object.keys(base[k].by).length); const lid = tmk && tmk.slice(6); const bx = lid && base['bx:' + lid];
+  { const tmk = Object.keys(base).find(k => k.startsWith('bbmtm:') && (!active || k === 'bbmtm:' + active) && base[k].by && Object.keys(base[k].by).length); const lid = tmk && tmk.slice(6); const bx = lid && base['bx:' + lid];
     const [g, rows] = tmk ? Object.entries(base[tmk].by).find(([, r]) => r.length) || [] : []; const t = rows && rows[0] && rows[0].id; const V = bx ? Object.assign({}, bx.views.ros, bx.views.rest) : {};
     if (!t || !V[g] || !V[t]) console.log('\n- Yahoo trade card not checked: no Trade Monster lists in this store');
     else { console.log('\n=== Yahoo trade card: ' + V[g].n + ' for ' + V[t].n); const st = JSON.parse(JSON.stringify(base));
@@ -85,7 +101,7 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
       ok(/Trade impact.*You 50.0% to 54.0%.*Them 48.0% to 49.0%.*Helps assists \+0.42.*Costs rebounds -0.18/.test(c), 'trade impact shows both outlooks and category changes', c.slice(0, 650));
       ok(!/rest of season|over the rest of the season/.test(c), "the card has none of the co-pilot's own season numbers", c.slice(0, 300)); } }
   // the Yahoo pickup card (7.52.0): the best Find Free Agents pair, with Analyze Add/Drop's answer stubbed
-  { const fk = Object.keys(base).find(k => k.startsWith('bbmfa:') && base[k].by); const lid = fk && fk.slice(6); const bx = lid && base['bx:' + lid]; const V = bx ? Object.assign({}, bx.views.ros, bx.views.rest) : {};
+  { const fk = Object.keys(base).find(k => k.startsWith('bbmfa:') && (!active || k === 'bbmfa:' + active) && base[k].by); const lid = fk && fk.slice(6); const bx = lid && base['bx:' + lid]; const V = bx ? Object.assign({}, bx.views.ros, bx.views.rest) : {};
     const best = fk ? Object.entries(base[fk].by).flatMap(([d, rows]) => rows.map(r => ({ add: r.id, drop: d, d: r.d }))).filter(x => V[x.add] && V[x.drop]).sort((a, b) => b.d - a.d)[0] : null;
     if (!best) console.log('\n- Yahoo pickup card not checked: no Find Free Agents lists in this store');
     else { console.log('\n=== Yahoo pickup card: ' + V[best.add].n + ', drop ' + V[best.drop].n); const st = JSON.parse(JSON.stringify(base));

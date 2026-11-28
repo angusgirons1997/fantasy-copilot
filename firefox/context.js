@@ -1,6 +1,7 @@
 // Page-aware cards: reads what you're doing on Yahoo (trade, add/drop, player lists) and answers it from live BBM projections.
 (function (root) {
   const H = root.H2H;
+  const BBMX = root.BBMX || (typeof module !== 'undefined' && require('./bbmx.js'));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const NM = root.NAMES || require('./names.js'); const nk = NM.key, tc = NM.team; // one name rule for every page (names.js)
   const sur = n => { const w = String(n).split(' ').filter(x => !/^(jr\.?|sr\.?|ii|iii|iv)$/i.test(x)); return w[w.length - 1] || n; };
@@ -33,12 +34,12 @@
   // ---- the data model for one league: players (all views), name lookup, teams, free agents ----
   function model(ST, lid, o) {
     const bx = ST['bx:' + lid]; if (!bx || !bx.views || !(bx.views.ros || bx.views.rest)) return null;
-    const V = bx.views; const P = {}; const byName = {};
+    const V = bx.views; const past = BBMX.historyPeriods(bx); const P = {}; const byName = {};
     new Set(Object.keys(V.rest || {}).concat(Object.keys(V.ros || {}))).forEach(id => { const b = (V.rest || {})[id] || {}, r = (V.ros || {})[id] || {};
       // rest of season: BBM's totals file (games left to your league's final week) with the value from the Remaining Season view
       const tot = bx.tot && bx.tot[id]; const rv = (V.ros && V.ros[id]) || (V.rest && V.rest[id]);
       const ros = tot ? { g: tot.g, m: tot.m || (rv ? rv.m : null), lv: rv ? rv.lv : 0, st: tot.st, cv: rv ? rv.cv : null } : (V.ros && V.ros[id]);
-      const p = { id, n: b.n || r.n, t: tc(b.t || r.t), pos: b.pos || r.pos, inj: b.inj || r.inj, notes: (b.notes || []).concat(r.notes || []), rank: r.rank || b.rank, rest: V.rest && V.rest[id], next: V.next && V.next[id], ros, po: V.po && V.po[id], poProjection: V.po && V.po[id], form: V.form && V.form[id], season: V.season && V.season[id] };
+      const p = { id, n: b.n || r.n, t: tc(b.t || r.t), pos: b.pos || r.pos, inj: b.inj || r.inj, notes: (b.notes || []).concat(r.notes || []), rank: r.rank || b.rank, rest: V.rest && V.rest[id], next: V.next && V.next[id], ros, po: V.po && V.po[id], poProjection: V.po && V.po[id], form: past.form && past.form[id], season: past.season && past.season[id] };
       if (!p.n) return; P[id] = p; (byName[nk(p.n)] = byName[nk(p.n)] || []).push(id); });
     // the name rule in names.js (Cameron/Cam Johnson, Moe/Moritz Wagner…); two players with one name: the one on his team
     const find = (n, t) => { const c = byName[nk(n)] || [];
@@ -92,7 +93,7 @@
     // Yahoo player ids: from the league's team pages, then anything seen on Yahoo pages (players you've looked at, trends)
     const yidOf = {}; ((lg && lg.teams) || []).forEach(t => Object.entries(t.yids || {}).forEach(([n, y]) => { const id = find(n); if (id) yidOf[id] = y; }));
     Object.entries(yidmap).forEach(([y, id]) => { if (!yidOf[id]) yidOf[id] = y; }); Object.entries((ST['ytrend:' + lid] || {}).players || {}).forEach(([n, v]) => { const id = v.yid && find(n); if (id && !yidOf[id]) yidOf[id] = v.yid; });
-    return { ilIds, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, cal, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
+    return { ilIds, historyWarning: past.warning, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, cal, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
   }
   // ---- the league so far, from Yahoo's final matchup results (raw results only: they don't feed the recommendations) ----
   const curWeek = (ST, lid, y) => (ST['ylive:' + lid] || {}).week || (y && y.src !== 'page' ? y.week : null) || null;
@@ -141,7 +142,8 @@
       const at = M.bx && M.bx.ts && M.bx.ts[key];
       return `<div class="sub"><b>${esc(label)}</b>${Number.isFinite(at) ? ' · read ' + esc(ago(at)) : ''}${details.length ? ' · ' + esc(details.join(' · ')) : ''}</div>${values.length ? `<div class="sub">Category values ${esc(values.join(' · '))}</div>` : ''}${notes}`;
     }).join('');
-    return rows ? `<details class="more"><summary>Player trends and projections for ${esc(player.n)}</summary>${rows}</details>` : '';
+    const warning = M.historyWarning ? `<div class="sub">${esc(M.historyWarning)}</div>` : '';
+    return rows || warning ? `<details class="more"><summary>Player trends and projections for ${esc(player.n)}</summary>${warning}${rows}</details>` : '';
   }
   const joshLine = (M, id) => { const p = M.P[id]; if (!p) return ''; const c = M.com(p.n, p.t); const note = (p.notes || []).slice().sort((a, b) => (a.age ?? 1e9) - (b.age ?? 1e9))[0];
     const t = note ? note.text : c ? c.text : ''; if (!t) return ''; return `<div class="nt" title="${esc(t)}"><b>${esc(note && note.by || 'Josh')} on ${esc(sur(p.n))}:</b> “${esc(t.length > 140 ? t.slice(0, 137) + '…' : t)}”</div>`; };

@@ -33,6 +33,12 @@ assert.ok(pickup('Emery Brook', false).moves[0].week < 0);
 console.log('Pickup timing compares eligible lineups and leaves conflicting moves for the owner to decide');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
+const addStates = source.slice(source.indexOf('  function addConstraint('), source.indexOf('  // what the streaming check needs:'));
+const constraint = vm.runInNewContext(addStates + '\naddConstraint');
+assert.equal(constraint({ yahooLimit: 2, limit: 2, used: 2 }), 'Yahoo weekly add limit reached');
+assert.equal(constraint({ yahooLimit: 3, limit: 3, used: 2 }), 'One add reserved for injuries');
+assert.equal(constraint({ yahooLimit: 3, limit: 2, used: 2 }), 'Your planning limit is reached');
+assert.equal(constraint({ yahooLimit: null, limit: 2, used: 2 }), 'No adds left under the current limit');
 require('../../firefox/context.js');
 const { tradeRankScreen, playoffSchedule, periodEvidence } = global.CTX;
 const note = { by: 'Analyst A', tag: 'Watch', text: 'Minutes increased <after the injury>' };

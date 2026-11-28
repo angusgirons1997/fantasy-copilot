@@ -95,3 +95,24 @@ assert.equal(dailyResultDate('2026-11-30', { ...daily, pjdayTry: fixed, pjdayTry
   assert.equal(fetches.length, 1);
   console.log('Daily history uses finished dates, skips previews, and limits data requests');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+const openStart = source.indexOf('  function bbmBoard(');
+const openEnd = source.indexOf('  const pick99', openStart);
+const fillBoard = vm.runInNewContext(source.slice(openStart, openEnd) + '\nbbmBoard', {});
+const protect = new Set(['protected']);
+const roster = [{ id: 'protected' }];
+const players = { first: { rank: 3 }, second: { rank: 14 } };
+const fa = { by: { protected: [{ id: 'first', d: 0.09 }, { id: 'second', d: 0.01 }] } };
+const rawBoard = { open: true, keep: protect, mine: roster, swap: () => ({}) };
+fillBoard(rawBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first', 'second']);
+assert.equal(rawBoard.list.length, 2);
+assert.ok(rawBoard.list.every(row => row.drop === null && row.you === null));
+const checkedBoard = { open: true, keep: protect, mine: roster, swap: () => ({}) };
+fillBoard(checkedBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first', 'second'], { second: { delta: 0.025 } });
+assert.equal(checkedBoard.list[0].id, 'second');
+assert.equal(checkedBoard.list[0].you, 2);
+assert.equal(checkedBoard.list[1].you, null);
+const fullBoard = { open: false, keep: protect, mine: roster, swap: () => ({}) };
+fillBoard(fullBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first','second']);
+assert.equal(fullBoard.list.length, 0);
+console.log('Open roster spots surface candidates independently from protected drops and use only exact add scores');

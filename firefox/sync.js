@@ -601,12 +601,42 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
   // projected Win% after the swap (the change x 99 = category matchups won out of 99 a week, rest of season)
   function parseFF(d) { const h = [...d.querySelectorAll('.q-heading')].find(e => /^Drop:/.test(sq(e.textContent))); const tb = h && tableAfter(d, sq(h.textContent)); if (!tb) return null;
-    const rows = []; [...tb.querySelectorAll('tr')].forEach(tr => { const a = tr.querySelector('a[href*="playerinfo"]'); const id = a && ((a.getAttribute('href') || '').match(/[?&]i=(\d+)/) || [])[1]; if (!id) return;
-      const m = sq((tr.children[1] || {}).textContent).replace('−', '-').match(/^(\d*\.\d+)\s*([+-]\d*\.\d+)$/); if (m) rows.push({ id, d: +m[2] }); }); return rows; }
-  async function bbmFAs(y0) { const d0 = await bbmOpen(TM, y0.league, 'Find Free Agents'); const out = {};
-    const mine = [...d0.querySelectorAll('select[name^="DD1"]')].map(s => s.getAttribute('name').slice(3)).filter(x => /^\d+$/.test(x));
-    for (const id of mine) { try { const r = parseFF(await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id)); if (r) out[id] = r; } catch (e) { if (e.auth) throw e; trace('Find Free Agents ' + id, false, e.message); } }
-    trace('Find Free Agents', Object.keys(out).length > 0, Object.keys(out).length + ' of ' + mine.length + ' drops'); return { ts: Date.now(), by: out }; }
+    const headers = [...tb.querySelectorAll('thead th')].map(x => sq(x.textContent));
+    if (!headers.includes('Win%') || !headers.includes('Player')) return null;
+    const rows = []; let malformed = false;
+    [...tb.querySelectorAll('tr')].forEach(tr => { const a = tr.querySelector('a[href*="playerinfo"]'); const id = a && ((a.getAttribute('href') || '').match(/[?&]i=(\d+)/) || [])[1]; if (!id) return;
+      const m = sq((tr.children[1] || {}).textContent).replace('−', '-').match(/^(\d*\.\d+)\s*([+-]\d*\.\d+)$/); if (m) rows.push({ id, d: +m[2] }); else malformed = true; });
+    if (malformed || (!rows.length && ![...tb.querySelectorAll('td')].some(td => sq(td.textContent) === 'Current'))) return null;
+    return rows; }
+  const FA_AGE = 2.5 * 3600e3;
+  async function bbmFAs(y0, previous, tx, retryOnly) {
+    const d0 = await bbmOpen(TM, y0.league, 'Find Free Agents');
+    const mine = [...new Set([...d0.querySelectorAll('select[name^="DD1"]')]
+      .map(s => s.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))];
+    if (!mine.length) throw new Error('No roster players were available to check');
+    const now = Date.now(), by = {}, read = {};
+    const old = previous || {};
+    mine.forEach(id => {
+      const at = (old.read && old.read[id]) || (old.by && old.by[id] && old.ts);
+      if (at && now - at < 24 * 3600e3 && old.by && Array.isArray(old.by[id])) {
+        by[id] = old.by[id]; read[id] = at;
+      }
+    });
+    const priorMissing = new Set((old.coverage && old.coverage.pending) || []);
+    const asked = mine.filter(id => !retryOnly || priorMissing.has(id) || !read[id] || now - read[id] >= FA_AGE);
+    const pending = [];
+    for (const id of asked) {
+      let rows = null;
+      try { rows = parseFF(await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id)); }
+      catch (e) { if (e.auth) throw e; trace('Find Free Agents ' + id, false, e.message); }
+      if (!rows) { pending.push(id); continue; }
+      by[id] = rows; read[id] = Date.now();
+    }
+    const fresh = mine.filter(id => read[id] && !pending.includes(id)).length;
+    trace('Find Free Agents', !pending.length, fresh + ' of ' + mine.length + ' drops checked');
+    return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, by, read,
+      coverage: { expected: mine.length, fresh, retained: pending.filter(id => read[id]).length, pending } };
+  }
   // Trade Monster's "Analyze Add/Drop" for one pickup (the Yahoo add card): your Win% before and after, x 99. No drop: a plain add.
   async function bbmAnalyzeAdd(y0, add, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop');
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent); if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
@@ -615,7 +645,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const over = { ['DD0' + add]: 'To Team 1' }; if (drop) over['DD1' + drop] = 'Drop';
     const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop'));
     if (!r || r.before[me] == null || r.after[me] == null) throw new Error("Trade Monster's answer looks different (Basketball Monster may be updating)");
-    return { ts: Date.now(), you: Math.round((r.after[me] - r.before[me]) * 99) }; }
+    const delta = r.after[me] - r.before[me];
+    return { ts: Date.now(), delta, you: Math.round(delta * 99) }; }
   // ---- is a player really available? Yahoo's player search shows his roster status in your league ----
   function parseStatus(d) { const tb = [...d.querySelectorAll('table')].find(t => /Roster Status/.test((t.querySelector('thead') || {}).textContent || '')); if (!tb) return null;
     const hr = [...tb.querySelectorAll('thead tr')].pop(); const hd = [...hr.querySelectorAll('th')].map(th => (th.textContent || '').replace(/\s+/g, ' ').trim()); const ix = hd.indexOf('Roster Status'); if (ix < 0) return null;
@@ -797,7 +828,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         if (old('bbmstand:' + y.lid, 12)) { try { log('projected standings'); const sd = await bbmStand(y); await put({ ['bbmstand:' + y.lid]: sd }); } catch (e) { trace('Analysis Monster standings', false, e.message); } } // never stops the rest of the sync
         // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed)
         { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || [], txSig = t0[0] ? t0[0].pid + '|' + t0[0].when : ''; const fa0 = all['bbmfa:' + y.lid];
-          if (old('bbmfa:' + y.lid, 2.5) || (fa0 && txSig && fa0.tx !== txSig)) { try { log('Find Free Agents'); const fa = await bbmFAs(y); fa.tx = txSig; if (Object.keys(fa.by).length) await put({ ['bbmfa:' + y.lid]: fa }); } catch (e) { trace('Find Free Agents', false, e.message); } } }
+          const full = !fa0 || Date.now() - (fa0.fullAttempt || fa0.ts || 0) >= FA_AGE || (txSig && fa0.tx !== txSig);
+          const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3;
+          if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry) }); }
+            catch (e) { trace('Find Free Agents', false, e.message); } } }
         if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y); if (Object.keys(tm.by).length) await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
         // multi-player deals: once a day, after Find Trades (one Analyze Trade page per team, about 7 deals each)
         if (old('bbmtm2:' + y.lid, 24)) { const g = k => all[k] || null; const tm = (await ST().get('bbmtm:' + y.lid))['bbmtm:' + y.lid], fa = (await ST().get('bbmfa:' + y.lid))['bbmfa:' + y.lid];

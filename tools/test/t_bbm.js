@@ -20,4 +20,48 @@ console.log('✓ Analyze: Win% before and after for every team (with or without 
   const n = global.SYNC.tickPlan(d, m, pl, '2026-11-21'); const on = id => d.getElementById(id).hasAttribute('checked');
   assert.strictEqual(n, 2); assert.deepStrictEqual(['a1', 'a2', 'b1', 'b2', 'c1'].map(on), [true, true, true, false, true]);
   console.log('✓ Matchup Monster ticked to the planned lineup: started on, benched off, played days and unplanned players left as imported'); }
-console.log('\nall passed');
+
+const vm = require('node:vm');
+const sync = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'sync.js'), 'utf8');
+const start = sync.indexOf('  const FA_AGE');
+const end = sync.indexOf('  // Trade Monster', start);
+const now = Date.parse('2026-11-27T12:00:00Z');
+const doc = html('bbm-ff.html');
+const empty = html('bbm-ff.html');
+const malformed = html('bbm-ff.html');
+[...empty.querySelectorAll('tr')].filter(row => row.querySelector('a')).forEach(row => row.remove());
+malformed.querySelector('a').closest('tr').children[1].textContent = 'Unknown';
+assert.equal(global.SYNC.parseFF(empty).length, 0);
+assert.equal(global.SYNC.parseFF(malformed), null);
+const asked = [];
+let retry = false;
+const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
+  TM: 'fixture', trace: () => {}, parseFF: global.SYNC.parseFF,
+  Date: class extends Date { static now() { return now; } },
+  bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),
+  postAt: async (_url, _page, form) => {
+    const id = Object.keys(form).find(k => k.startsWith('DD1')).slice(3);
+    asked.push(id);
+    if (id === '2' && !retry) throw Error('failed page');
+    return id === '3' ? empty : doc;
+  },
+});
+(async () => {
+  const old = { ts: now - 3600e3, by: { 2: [{ id: 'previous', d: 0.02 }], 4: [] } };
+  const partial = await collect({ league: 'Fixture' }, old, 'new transaction', false);
+  assert.equal(partial.coverage.expected, 3);
+  assert.equal(partial.coverage.fresh, 2);
+  assert.equal(partial.coverage.retained, 1);
+  assert.equal(partial.by[2][0].id, 'previous');
+  assert.equal(partial.read[2], old.ts);
+  assert.equal(partial.by[3].length, 0);
+  assert.equal(partial.by[4], undefined);
+  assert.equal(asked.join(','), '1,2,3');
+  retry = true; asked.length = 0;
+  const complete = await collect({ league: 'Fixture' }, partial, 'new transaction', true);
+  assert.equal(asked.join(','), '2');
+  assert.equal(complete.coverage.fresh, 3);
+  assert.equal(complete.coverage.pending.length, 0);
+  console.log('Find Free Agents keeps earlier usable rows after partial sync and retries only missing rows');
+  console.log('all passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

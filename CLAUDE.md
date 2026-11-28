@@ -420,3 +420,26 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   the roster read runs on any sync, at most hourly (`rkTry`), not just the 6-hourly full sync. `selfTest` fails "Yahoo Current ranks"
   (status line + one Firefox notification) when fewer than 50 players have one.
 
+
+## Codex review work (integrated 28 Nov 2026, owner's HANDOFF.md)
+- **Governing rule (tightens "Basketball Monster first"):** Sixth Man retrieves, preserves, compares and explains Basketball Monster's
+  analysis and Yahoo's league facts; the owner decides. No competing model, even on BBM inputs: no own projections, valuations, category
+  weights, matchup odds, strategic rankings, inferred punts or recommendations standing in for BBM. Allowed: factual transformations
+  (differences between comparable native results, summing category win chances into expected categories, game counts, legal roster
+  placement), sorting by native numbers, explicit owner filters. Every number keeps its source, scenario, settings, period and freshness.
+  No native answer: show the evidence and its limits, not a verdict.
+- **What landed** (7 commits after 8.8.0, applied unchanged from the isolated Codex package; restore point tag `pre-codex-8.8.0`):
+  Saved results on Trades and Pickups (every saved row, including below-minimum, negative and old, without the matchup or standings
+  inputs; test `t_native_results.js <export>`); per-result retrieval times, coverage and input evidence; owner-triggered recheck of one
+  exact result; Daily Brief shows Yahoo roster changes and newly seen BBM news since the last visit (unranked); the Finder's "All scored"
+  is now "Above minimum"; the combined weekly chance is labelled a Sixth Man estimate; lineup submission safeguards; exact no-drop
+  analysis for an open spot; pickup timing and restrictions; the suspect BBM games field guarded for historical comparisons.
+- **Automatic reads Codex added, kept by the owner (28 Nov):** a finished day's Yahoo lineup (`yluFinalTry:`, at most every 6 h per
+  league) and that day's BBM player results (`pjday:`, `bbmRange`, at most every 6 h; restores the rankings page settings). Any further
+  increase in automated request frequency needs its own owner decision.
+- **Next priorities, each needing the owner's approval before behaviour changes:** retire the local combined weekly odds (show
+  Matchup Monster's category chances, their sum as expected categories, Yahoo's actual score; overall odds only from a native result for
+  the same scenario) after tracing what depends on them; investigate native lineup selection via Matchup Monster's Save Selections with
+  Yahoo's saved lineup as the baseline; then review the other local judgments (starter and replacement choice, streaming order, pickup
+  timing, multi-player screening, inferred punts, needs/surplus labels, playoff projections). Trade Workshop, Player Radar and further
+  backtesting stay deferred. Codex's reports: OneDrive\Documents\ChatGPT\Sixth Man\Codex pickup review.

@@ -541,7 +541,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const key = c => c.team + '|' + c.give.slice().sort() + '|' + c.get.slice().sort() + '|' + sig(c.team);
     // keep an earlier score while both rosters are unchanged (up to 3 days): the day's asks go to new deals
     const prev = ctx.prev && ctx.prev.deals && Date.now() - ctx.prev.ts < 3 * 864e5 ? ctx.prev : null; const want = new Set(C.map(key));
-    const keep = prev ? prev.deals.filter(d => d.key && want.has(d.key)) : []; const kept = new Set(keep.map(d => d.key));
+    const keep = prev ? prev.deals.filter(d => d.key && want.has(d.key) && Date.now() - (d.ts || 0) < 3 * 864e5) : []; const kept = new Set(keep.map(d => d.key));
     const bestFA = (() => { let b = null; Object.values((fa && fa.by) || {}).forEach(r => r.forEach(x => { if (!b || x.d > b.d) b = x; })); return b && b.id; })();
     const deals = keep.slice(), checks = Object.assign({ add: null, drop: null }, prev && prev.checks);
     for (const c of C.filter(c => !kept.has(key(c)))) { const d0 = open[c.team]; tried++; try {
@@ -555,7 +555,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         for (const k of ['add', 'drop']) { const on = k === 'add' ? xs.add : (xs.drop || xs.theirDrop); if (!on || checks[k] != null) continue;
           const x0 = Object.assign({}, xs, k === 'add' ? { add: null } : { drop: null, theirDrop: null }); const r0 = await analyzeOn(d0, c.give, c.get, x0);
           if (r0 && !r0.miss) { checks[k] = r0.raw !== r.raw; if (!checks[k]) { r = r0; Object.assign(xs, k === 'add' ? { add: null } : { drop: null, theirDrop: null }); } } }
-        deals.push({ key: key(c), team: c.team, give: c.give, get: c.get, you: r.you, them: r.them, add: xs.add, drop: xs.drop, theirDrop: xs.theirDrop, upgrade: !!c.upgrade, ts: Date.now() });
+        deals.push({ key: key(c), team: c.team, give: c.give, get: c.get, you: r.you, them: r.them, outlook: r.outlook, gains: r.gains, add: xs.add, drop: xs.drop, theirDrop: xs.theirDrop, upgrade: !!c.upgrade, ts: Date.now() });
       } catch (e) { if (e.auth) throw e; fails++; lastErr = e.message; trace('Analyze Trade ' + c.give.length + '-for-' + c.get.length, false, e.message); } }
     trace('Multi-player trades', !fails || deals.length > 0, `${deals.length - keep.length} of ${tried} scored, ${keep.length} kept from earlier${fails ? ', ' + fails + ' failed: ' + lastErr : ''}`);
     return { ts: Date.now(), tmTs: tm.ts, deals, checks, cands: C.length, tried, fails, err: tried && fails >= tried ? lastErr || 'Trade Monster gave no answers' : null, min: ctx.min }; }
@@ -573,21 +573,39 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (xs.theirDrop) { if (has('DD2' + xs.theirDrop, 'Drop')) over['DD2' + xs.theirDrop] = 'Drop'; else xs.theirDrop = null; }
     let r; try { r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'));
     } catch (e) { if (e.auth || again) throw e; o.d = (await analyzeOpen(o.y0, o.team)).d; return analyzeOn(o, give, get, xs, true); } // the page may not take a second ask: open it again
-    const tk = Object.keys((r && r.before) || {}).find(k => tn(k) === tn(o.team));
-    if (!r || r.before[o.me] == null || r.after[o.me] == null || tk == null) { if (again) return null; o.d = (await analyzeOpen(o.y0, o.team)).d; return analyzeOn(o, give, get, xs, true); }
-    return { you: Math.round((r.after[o.me] - r.before[o.me]) * 99), them: Math.round((r.after[tk] - r.before[tk]) * 99), raw: r.after[o.me] + '/' + r.after[tk] }; }
+    const answer = tradeOutlook(r, o.me, o.team);
+    if (!answer) { if (again) return null; o.d = (await analyzeOpen(o.y0, o.team)).d; return analyzeOn(o, give, get, xs, true); }
+    return Object.assign(answer, { raw: answer.outlook.you.after + '/' + answer.outlook.them.after }); }
   // Trade Monster's "Analyze Trade" for one deal (the Yahoo trade card): both teams' Win% before and after, as category matchups
   // out of 99 (x 99), and Basketball Monster's own category gains (its "Gains" row: what you get less what you give, in its values)
   const sq = s => String(s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
   const tableAfter = (d, text) => { const all = [...d.querySelectorAll('.q-heading, table')]; const i = all.findIndex(e => e.tagName !== 'TABLE' && sq(e.textContent) === text); return i < 0 ? null : all.slice(i + 1).find(e => e.tagName === 'TABLE') || null; };
   const rowsOf = tb => { const tr = [...tb.querySelectorAll('tr')]; const hd = [...tr[0].children].map(c => sq(c.textContent)); return { hd, rows: tr.slice(1).map(r => [...r.children].map(c => sq(c.textContent))) }; };
   function parseAnalyze(d) { const win = h => { const tb = tableAfter(d, h); if (!tb) return null; const { hd, rows } = rowsOf(tb); const n = hd.indexOf('Name'), w = hd.indexOf('Win%'); if (n < 0 || w < 0) return null;
-      const o = {}; rows.forEach(r => { if (r[n] && !isNaN(parseFloat(r[w]))) o[r[n]] = parseFloat(r[w]); }); return o; };
+      const o = {}; rows.forEach(r => {
+        const raw = (r[w] || '').trim();
+        if (!r[n] || !/^\d+(?:\.\d+)?%?$|^\.\d+$/.test(raw)) return;
+        const fraction = parseFloat(raw) / (raw.endsWith('%') ? 100 : 1);
+        if (fraction >= 0 && fraction <= 1) o[r[n]] = fraction;
+      }); return o; };
     const before = win('Projected Standings - Before'), after = win('Projected Standings - After'); if (!before || !after) return null;
     const gains = {}; const ts = tableAfter(d, 'Trade Summary'); if (ts) { const { hd, rows } = rowsOf(ts); const g = rows.find(r => r.includes('Gains'));
       if (g) hd.forEach((h, i) => { const m = h.match(/^(p|3|r|a|s|b|fg%|ft%|2d|fg|ft|to)V$/); if (m && g[i] !== '' && !isNaN(parseFloat(g[i]))) gains[m[1]] = parseFloat(g[i]); }); }
     return { before, after, gains }; }
   const tn = s => sq(s).replace(/\s*\(\d+\)$/, ''); // a team name, without the standing BBM may add
+  function tradeOutlook(response, mine, theirs) {
+    if (!response || !mine || !theirs || tn(mine) === tn(theirs)) return null;
+    const rate = (table, name) => {
+      if (Number.isFinite(table[name])) return table[name];
+      const matches = Object.keys(table).filter(k => tn(k) === tn(name));
+      return matches.length === 1 ? table[matches[0]] : null;
+    };
+    const pair = team => ({ before: rate(response.before, team), after: rate(response.after, team) });
+    const you = pair(mine), them = pair(theirs);
+    if (![you.before, you.after, them.before, them.after].every(Number.isFinite)) return null;
+    return { you: Math.round((you.after - you.before) * 99), them: Math.round((them.after - them.before) * 99),
+      outlook: { you, them }, gains: response.gains };
+  }
   async function bbmAnalyze(y0, them, give, get) { let d = await bbmOpen(TM, y0.league, 'Analyze Trade');
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
@@ -595,9 +613,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const over = {}, miss = []; give.forEach(id => d.querySelector('select[name="DD1' + id + '"]') ? over['DD1' + id] = 'Trade' : miss.push(id)); get.forEach(id => d.querySelector('select[name="DD2' + id + '"]') ? over['DD2' + id] = 'Trade' : miss.push(id));
     if (miss.length) return { miss };
     const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'));
-    const tk = Object.keys((r && r.before) || {}).find(k => tn(k) === tn(them));
-    if (!r || r.before[me] == null || r.after[me] == null || tk == null) throw new Error("Trade Monster's answer looks different (Basketball Monster may be updating)");
-    return { ts: Date.now(), you: Math.round((r.after[me] - r.before[me]) * 99), them: Math.round((r.after[tk] - r.before[tk]) * 99), gains: r.gains }; }
+    const answer = tradeOutlook(r, me, them);
+    if (!answer) throw new Error('Trade analysis did not return before-and-after results for both teams');
+    return Object.assign({ ts: Date.now() }, answer); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
   // projected Win% after the swap (the change x 99 = category matchups won out of 99 a week, rest of season)
   function parseFF(d) { const h = [...d.querySelectorAll('.q-heading')].find(e => /^Drop:/.test(sq(e.textContent))); const tb = h && tableAfter(d, sq(h.textContent)); if (!tb) return null;

@@ -47,26 +47,31 @@ const { render } = require('./render.js'); const { fakeLeague } = require('./fix
   global.fetch = async (url, o) => { const body = String((o && o.body) || ''); const q = new URLSearchParams(body); if (fail) return { ok: true, status: 200, text: async () => '<html>Logout.aspx nothing</html>' };
     if (!q.has('AnalyzeChangesButton')) return { ok: true, status: 200, text: async () => page(q.get('DD2') === '3') }; posts++;
     const you = 0.5 + 0.04 + (q.get('DD0' + faId) === 'To Team 1' ? 0.02 : 0), them = 0.5 + 0.01; // a drop changes nothing here
-    return { ok: true, status: 200, text: async () => page(true, tab('Projected Standings - Before', 0.5, 0.5) + tab('Projected Standings - After', you, them)) }; };
+    return { ok: true, status: 200, text: async () => page(true, tab('Projected Standings - Before', 0.5, 0.5) + tab('Projected Standings - After', you, them) + '<div class="q-heading">Trade Summary</div><table><tr><th>Name</th><th>aV</th><th>rV</th></tr><tr><td>Gains</td><td>0.42</td><td>-0.18</td></tr></table>') }; };
   const tmOne = { ts: at, by: Object.fromEntries(Object.entries(tm.by).map(([g, r]) => [g, r.filter(x => theirIds.includes(x.id))])) };
   const R1 = await S.bbmMulti({ league: 'Test League' }, tmOne, fa, { W: FW, min: 0.5 });
   assert.ok(R1.deals.length > 0, 'deals scored: ' + JSON.stringify(R1).slice(0, 300)); assert.ok(!R1.err);
   const two1 = R1.deals.find(d => d.give.length > d.get.length), one2 = R1.deals.find(d => d.give.length < d.get.length);
+  assert.ok(R1.deals.every(d => d.outlook.you.before === 0.5 && d.outlook.them.after === 0.51 && d.gains.a === 0.42 && d.gains.r === -0.18));
   if (two1) { assert.equal(R1.checks.add, true); assert.equal(two1.add, faId); assert.equal(two1.you, 6); }
   if (one2) { assert.equal(R1.checks.drop, false); assert.equal(one2.drop, null); }
   console.log(`✓ scoring: ${R1.deals.length} deals from one Trade Monster page; the free-agent add counted${one2 ? ', the ignored drop switched off' : ''} (${posts} asks)`);
   // the next day, same rosters: nothing is asked again
   posts = 0; const R2 = await S.bbmMulti({ league: 'Test League' }, tmOne, fa, { W: FW, min: 0.5, prev: R1 });
   assert.equal(posts, 0); assert.equal(R2.deals.length, R1.deals.length); console.log('✓ unchanged rosters: yesterday\'s scores kept, no new asks');
+  posts = 0; const expired = { ...R1, deals: R1.deals.map(d => ({ ...d, ts: Date.now() - 4 * 864e5 })) };
+  await S.bbmMulti({ league: 'Test League' }, tmOne, fa, { W: FW, min: 0.5, prev: expired });
+  assert.ok(posts > 0, 'old per-deal analysis expires even when the enclosing cache is recent');
   fail = true; const R3 = await S.bbmMulti({ league: 'Test League' }, tmOne, fa, { W: FW, min: 0.5 }).catch(e => ({ thrown: e.message }));
   assert.ok(R3.thrown || R3.err, 'a failure is reported, not an empty list'); console.log('✓ Trade Monster not answering: reported as a failure');
 
   // 4. the Finder: over the bar shows (with the roster-spot line), under the bar doesn't, a moved player drops the deal, a failure says so
   const a = C.find(c => c.give.length > c.get.length) || C[0], b = C[1] || C[0];
-  store['bbmtm2:1'] = { ts: tm.ts, tried: 3, deals: [{ ...a, you: 6, them: 0, add: null }, { ...b, you: 2, them: 1 }, { ...a, get: a.get.concat('nobody'), you: 9, them: 1 }] };
+  store['bbmtm2:1'] = { ts: tm.ts, tried: 3, deals: [{ ...a, you: 6, them: 0, add: null, outlook: { you: { before: 0.5, after: 0.56 }, them: { before: 0.51, after: 0.51 } }, gains: { a: 0.42, r: -0.18 } }, { ...b, you: 2, them: 1 }, { ...a, get: a.get.concat('nobody'), you: 9, them: 1 }] };
   store['bbmstand:1'].teams.forEach((t, i) => { t.tot = { b: 100 - i }; if (!t.me) t.vcat = { b: 1 }; }); // Analysis Monster totals, so the Trades page opens
   let r = await render(store, { now: at }); assert.ok(!r.errors.length, r.errors.join('\n'));
   let t = r.pages['trades:finder'].text; assert.match(t, /Multi-player deals/); assert.match(t, /You \+6 · them 0 of 99 ?Get/); assert.doesNotMatch(t, /NaN|undefined/);
+  assert.match(t, /Trade impact.*You 50.0% to 56.0%.*Them 51.0% to 51.0%.*Helps assists \+0.42.*Costs rebounds -0.18/);
   if (a.give.length > a.get.length) assert.match(t, /The open roster spot isn't counted/);
   assert.ok(!/You \+2 · them/.test(t), 'under the bar is left out'); assert.ok(!/You \+9/.test(t), 'a player no longer on that team leaves the deal out');
   console.log('✓ Finder: the deal over the bar shows, one under it and one with a moved player don\'t');

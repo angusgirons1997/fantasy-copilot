@@ -79,9 +79,10 @@ const SELL = ['Surplus in won categories', 'Value in lost categories']; const LA
     if (!t || !V[g] || !V[t]) console.log('\n- Yahoo trade card not checked: no Trade Monster lists in this store');
     else { console.log('\n=== Yahoo trade card: ' + V[g].n + ' for ' + V[t].n); const st = JSON.parse(JSON.stringify(base));
       st.ypage = { kind: 'trade', lid, ts: rep.at ? Date.parse(rep.at) : Date.now(), url: 'x', give: ['y1'], get: ['y2'], players: { y1: { n: V[g].n, t: V[g].t }, y2: { n: V[t].n, t: V[t].t } } };
-      const r = await render(st, { now: rep.at, stub: w => { w.SYNC.bbmAnalyze = async () => ({ ts: Date.now(), you: 4, them: 1, gains: {} }); } });
+      const r = await render(st, { now: rep.at, stub: w => { w.SYNC.bbmAnalyze = async () => ({ ts: Date.now(), you: 4, them: 1, outlook: { you: { before: 0.5, after: 0.54 }, them: { before: 0.48, after: 0.49 } }, gains: { a: 0.42, r: -0.18 } }); } });
       const h = (r.pages.trades || {}).html || ''; const c = tx(frag(h).querySelector('.card.ctx'));
       ok(!r.errors.length, 'no page errors', r.errors.join('\n    ')); ok(/You \+4 · them \+1 of 99/.test(c), "the card shows Trade Monster's Analyze Trade answer", c.slice(0, 300));
+      ok(/Trade impact.*You 50.0% to 54.0%.*Them 48.0% to 49.0%.*Helps assists \+0.42.*Costs rebounds -0.18/.test(c), 'trade impact shows both outlooks and category changes', c.slice(0, 650));
       ok(!/rest of season|over the rest of the season/.test(c), "the card has none of the co-pilot's own season numbers", c.slice(0, 300)); } }
   // the Yahoo pickup card (7.52.0): the best Find Free Agents pair, with Analyze Add/Drop's answer stubbed
   { const fk = Object.keys(base).find(k => k.startsWith('bbmfa:') && base[k].by); const lid = fk && fk.slice(6); const bx = lid && base['bx:' + lid]; const V = bx ? Object.assign({}, bx.views.ros, bx.views.rest) : {};

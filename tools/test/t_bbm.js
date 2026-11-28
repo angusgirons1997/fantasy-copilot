@@ -23,6 +23,20 @@ console.log('✓ Analyze: Win% before and after for every team (with or without 
 
 const vm = require('node:vm');
 const sync = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'sync.js'), 'utf8');
+
+const lookupStart = sync.indexOf('  const tn =');
+const lookupEnd = sync.indexOf('  async function bbmAnalyze', lookupStart);
+const outlook = vm.runInNewContext(sync.slice(lookupStart, lookupEnd) + '\ntradeOutlook', { sq: x => String(x).trim() });
+const exact = outlook(a, 'Team A', 'Team B');
+assert.equal(exact.outlook.you.before, 0.576);
+assert.equal(exact.outlook.them.after, 0.404);
+assert.equal(outlook({ ...a, after: { 'Team A': 0.606 } }, 'Team A', 'Team B'), null);
+const percent = html('bbm-analyze.html');
+const beforeWin = [...percent.querySelectorAll('td')].find(td => td.textContent === '0.576');
+beforeWin.textContent = '57.6%';
+assert.ok(Math.abs(global.SYNC.parseAnalyze(percent).before['Team A'] - 0.576) < 1e-12);
+console.log('Trade analysis retains both rates, rejects a missing side, and accepts explicit percent units');
+
 const start = sync.indexOf('  const FA_AGE');
 const end = sync.indexOf('  // Trade Monster', start);
 const now = Date.parse('2026-11-27T12:00:00Z');

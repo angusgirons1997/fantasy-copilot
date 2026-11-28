@@ -111,6 +111,20 @@
   // Find Trades' one-for-one: your player g for their player t
   const o1 = (M, g, t) => { const r = ((M.tm && M.tm.by && M.tm.by[g]) || []).find(x => x.id === t); return r ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
+  function tradeDetails(analysis, cats) {
+    const outlook = analysis.outlook;
+    const pct = x => (x * 100).toFixed(1) + '%';
+    const outlookLine = (label, team) => team && Number.isFinite(team.before) && Number.isFinite(team.after) ?
+      `<div class="sub"><b>${label}</b> ${pct(team.before)} to ${pct(team.after)}</div>` : '';
+    const rates = outlook ? outlookLine('You', outlook.you) + outlookLine('Them', outlook.them) : '';
+    const impacts = Object.entries(analysis.gains || {}).filter(([key, value]) => cats.includes(key) && Number.isFinite(value) && value !== 0);
+    const describe = list => list.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([key, value]) =>
+      esc((H && H.LBL[key]) || key) + ' ' + (value > 0 ? '+' : '') + value.toFixed(2)).join(', ');
+    const help = describe(impacts.filter(([, value]) => value > 0));
+    const cost = describe(impacts.filter(([, value]) => value < 0));
+    if (!rates && !help && !cost) return '';
+    return `<details class="more"><summary>Trade impact</summary>${rates ? '<div class="label lbl2">Projected win rate before and after</div>' + rates : ''}${help || cost ? '<div class="label lbl2">Your category value changes</div>' : ''}${help ? '<div class="sub"><b>Helps</b> ' + help + '</div>' : ''}${cost ? '<div class="sub"><b>Costs</b> ' + cost + '</div>' : ''}</details>`;
+  }
   function tmVerdict(M, them, give, get, N, L, offer) {
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const who = id => { const p = M.P[id] || {}; const r = M.yrank && M.yrank(id); const gl = (p.ros || {}).g;
@@ -125,11 +139,7 @@
     if (give.length === 1 && get.length === 1) { const ra = M.yrank && M.yrank(give[0]), rb = M.yrank && M.yrank(get[0]); if (ra && rb && ra * fm > rb && ra - rb >= M.L.teams.length) why.push('Yahoo ranks yours ' + ra + ', theirs ' + rb); }
     let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
     h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is inside forecast noise)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>unlikely to be accepted:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · realistic: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
-    // Basketball Monster's own category gains (what you get less what you give, in its category values)
-    const G = Object.entries(A.gains || {}).filter(([c]) => M.ctx.cats.includes(c)); const up = G.filter(g => g[1] >= 0.3).sort((a, b) => b[1] - a[1]), dn = G.filter(g => g[1] <= -0.3).sort((a, b) => a[1] - b[1]);
-    const gl = a => a.slice(0, 4).map(([c, v]) => `${esc(L([c])[0])} ${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`).join(', ');
-    if (up.length || dn.length) h += `<div class="label lbl2">Basketball Monster's category gains</div>${up.length ? `<div class="sub"><b class="plus">Helps</b> ${gl(up)}</div>` : ''}${dn.length ? `<div class="sub"><b class="minus">Costs</b> ${gl(dn)}</div>` : ''}`;
-    const pos = G.filter(g => g[1] > 0), tot = pos.reduce((a, g) => a + g[1], 0); if (up[0] && tot > 0 && up[0][1] / tot > 0.7) h += `<div class="sub">Most of the gain is in ${esc(L([up[0][0]])[0])}.</div>`;
+    h += tradeDetails(A, M.ctx.cats);
     // does what you send fill their needs? (Basketball Monster's team values)
     if (N && N.need.length && !offer) { const fill = [...new Set(give.flatMap(id => N.helpOf(id).cats))];
       h += `<div class="sub hls">${fill.length ? `What you send is strong in <b>${esc(and(L(fill)))}</b>, ${fill.length > 1 ? 'all categories' : 'a category'} they need.` : `What you send isn't strong in any category they need.`}</div>`; }
@@ -392,5 +402,5 @@
     if (streams.length) h += `<div class="label" style="margin-top:12px">Four-game free agents next week</div>` + streams.map(id => `<div class="pr"><b>${nm(id)}</b><span>${M.P[id].next.g} games</span></div>`).join('');
     return h + '</div>';
   }
-  root.CTX = { calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { tradeDetails, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -343,7 +343,17 @@
     const swapMin = opts.swapMin == null ? 0.05 : opts.swapMin; const okMove = c => c.il || !(fwkS(c.f) - fwkS(c.k.pl) < -0.004 && c.week < swapMin); // a worse long-term player only for a clear gain this week
     const roster0 = roster, best0 = best; // the roster and lineup as they stand, before any planned pickup (streams start from here)
     const bPicks = BD && BD.picks ? BD.picks : null;
-    let boardWait = false;
+    let boardWait = false, boardImpact = null;
+    const comparePickup = (bp, top) => {
+      const wait = bp.waitIfWorse && top.o.Wnp < best.Wnp - 1e-9;
+      if (!boardImpact) {
+        const remaining = list => list.filter(x => x.g.day >= firstOpen).length;
+        boardImpact = { from: best.Wnp, to: top.o.Wnp, date: model.days[top.d].date,
+          beforeStarts: remaining(best.list), afterStarts: remaining(top.o.list),
+          cats: ctx.obj === 'cats' ? ctx.cats.length : 0, punt: !!ctx.punt.length };
+      }
+      return wait;
+    };
     for (let step = 0; step < (bPicks ? Math.min(adds, bPicks.length) : adds) && firstOpen >= 0; step++) {
       if (bPicks) { // the pickup is decided by the shared measure; the planner only picks the day (best for this week) and plans the lineup
         const bp = bPicks[step]; const f = fas.find(x => key(x.name) === key(bp.add) && !roster.some(r => r.pl === x)); const k = bp.drop ? roster.find(r => r.to === ctx.nd - 1 && !r.added && key(r.pl.name) === key(bp.drop)) : null;
@@ -351,14 +361,14 @@
         // an empty roster spot: a plain add, no drop
         if (!k) { let days = []; f.games.forEach((g, d) => { if (g && d >= firstOpen && !g.zero && dayOK(f, d)) days.push(d); }); if (!days.length) { const d0 = model.days.findIndex((x, d) => d >= firstOpen && dayOK(f, d)); if (d0 < 0) continue; days = [d0]; }
           let top = null; days.forEach(d => { const R = roster.concat([{ pl: f, from: d, to: ctx.nd - 1, added: true }]); const o = optimise(ctx, R, oppList, 2); if (!top || o.Wnp > top.o.Wnp) top = { o, R, d }; }); if (!top) continue;
-          if (bp.waitIfWorse && top.o.Wnp < best.Wnp - 1e-9) { boardWait = true; continue; }
+          if (comparePickup(bp, top)) { boardWait = true; continue; }
           const catWeek = ctx.cats.map(c => ({ c: LBL[c], from: best.cp[c].p, to: top.o.cp[c].p }));
           moves.push({ dropOpts: [], alts: [], board: true, open: true, add: f.name, addTeam: f.team, addPos: f.pos, drop: null, day: top.d, date: model.days[top.d].date, label: model.days[top.d].label, from: best.W, to: top.o.W, week: top.o.W - best.W, futWk: bp.season || 0, later: 0, score: bp.season || 0, cats: [], catWeek,
             catLater: (() => { const a = fwCats(f); return ctx.cats.map(c => ({ c: LBL[c], d: a[c] })); })(), verdict: 'long', picked: !!bp.picked, forced: !!bp.picked, games: gamesFrom(f, top.d), dropGames: 0, hAdd: horizon(f), hDrop: null, next: null, why: null });
           roster = top.R; best = top.o; continue; } let days = []; f.games.forEach((g, d) => { if (g && d >= firstOpen && !g.zero && dayOK(f, d)) days.push(d); }); if (!days.length) { const d0 = model.days.findIndex((x, d) => d >= firstOpen && dayOK(f, d)); if (d0 < 0) continue; days = [d0]; }
         let top = null; days.forEach(d => { if (k.from > d) return; const R = roster.filter(r => r !== k).concat([{ pl: k.pl, from: k.from, to: d - 1, dropped: true }, { pl: f, from: d, to: ctx.nd - 1, added: true }]);
           const o = optimise(ctx, R, oppList, 2); if (!top || o.Wnp > top.o.Wnp) top = { o, R, d }; }); if (!top) continue;
-        if (bp.waitIfWorse && top.o.Wnp < best.Wnp - 1e-9) { boardWait = true; continue; }
+        if (comparePickup(bp, top)) { boardWait = true; continue; }
         const catWeek = ctx.cats.map(c => ({ c: LBL[c], from: best.cp[c].p, to: top.o.cp[c].p }));
         const mv = { dropOpts: [], alts: [], board: true, add: f.name, addTeam: f.team, addPos: f.pos, drop: k.pl.name, day: top.d, date: model.days[top.d].date, label: model.days[top.d].label, from: best.W, to: top.o.W, week: top.o.W - best.W, futWk: bp.season || 0, later: 0, score: bp.season || 0, cats: [], catWeek,
           catLater: catDiff(fwCats(f), fwCats(k.pl)), verdict: 'long', picked: !!bp.picked, forced: !!bp.picked, games: gamesFrom(f, top.d), dropGames: gamesFrom(k.pl, top.d), hAdd: horizon(f), hDrop: horizon(k.pl), next: null, why: dropWhy(k.pl, f) };
@@ -521,7 +531,7 @@
       obj: ctx.obj, Ecats: ctx.cats.reduce((t, c) => t + best.cp[c].p, 0), Wmaj: evalList(ctx, best.list, oppList).Wmaj,
       scale: Object.assign({}, ctx.scaleBase || ctx.scale), calibrated: !!ctx.calibrated, sdMul: opts.sdMul || 1, W: { asSet: asSet.W, asSetVsMax: asSetVsMax.W, lineupOnly: opt.W, plan: best.W }, oppMode: opts.oppMode === 'set' ? 'set' : 'max',
       oppGames: { set: ctx.setOpp.length, max: oppMax.length }, myGames: { set: ctx.setMine.length, plan: best.list.length },
-      cats, moves, boardWait, holds, test, streams, rosVal, ilFree, seasonOf: (st, g) => g * vPer(st) * (ctx.obj === 'cats' ? ctx.cats.length : 1 / (ctx.Lw || 0.27)), seasonTol: SEASON_TOL * (ctx.obj === 'cats' ? ctx.cats.length : 1 / (ctx.Lw || 0.27)), sched: !!SCH, oppBoost: ctx.boost ? +ctx.boost.adds.toFixed(1) : 0, fitSrc: opts.leagueFit ? 'league' : 'roster', Wind: asSet.Wind, faNames: [...new Set(ctx.fas.map(f => f.name))].sort(), rosterNames: roster.filter(r => r.to === ctx.nd - 1).map(r => r.pl.name), mineNames: ctx.mine.map(p => p.name), recon: ctx.recon, lookAhead: H, nextWeek: NX ? { opp: NX.opp, start: NX.start, end: NX.end, ts: NX.ts } : null, fit: Object.fromEntries(ctx.cats.map(c => [LBL[c], +wfit[c].toFixed(2)])), days, select, oppSelect, slots: ctx.slots, scale: ctx.scale };
+      cats, moves, boardWait, boardImpact, holds, test, streams, rosVal, ilFree, seasonOf: (st, g) => g * vPer(st) * (ctx.obj === 'cats' ? ctx.cats.length : 1 / (ctx.Lw || 0.27)), seasonTol: SEASON_TOL * (ctx.obj === 'cats' ? ctx.cats.length : 1 / (ctx.Lw || 0.27)), sched: !!SCH, oppBoost: ctx.boost ? +ctx.boost.adds.toFixed(1) : 0, fitSrc: opts.leagueFit ? 'league' : 'roster', Wind: asSet.Wind, faNames: [...new Set(ctx.fas.map(f => f.name))].sort(), rosterNames: roster.filter(r => r.to === ctx.nd - 1).map(r => r.pl.name), mineNames: ctx.mine.map(p => p.name), recon: ctx.recon, lookAhead: H, nextWeek: NX ? { opp: NX.opp, start: NX.start, end: NX.end, ts: NX.ts } : null, fit: Object.fromEntries(ctx.cats.map(c => [LBL[c], +wfit[c].toFixed(2)])), days, select, oppSelect, slots: ctx.slots, scale: ctx.scale };
   }
   // league-wide category strength -> weights on the categories you can still swing
   function leagueFit(teams, zOf, cats, myTid) {

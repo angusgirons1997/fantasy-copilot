@@ -26,10 +26,38 @@ assert.ok(better.moves[0].week > 0);
 const worse = pickup('Emery Brook', true);
 assert.equal(worse.boardWait, true);
 assert.equal(worse.moves.length, 0);
+assert.ok(worse.boardImpact.from > worse.boardImpact.to);
+assert.ok(worse.boardImpact.beforeStarts > 0 && worse.boardImpact.afterStarts > 0);
+assert.ok(worse.boardImpact.date >= options.today);
 assert.ok(pickup('Emery Brook', false).moves[0].week < 0);
 console.log('Pickup timing checks the matchup impact of eligible lineups');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
+require('../../firefox/context.js');
+const { tradeRankScreen, playoffSchedule } = global.CTX;
+assert.equal(tradeRankScreen(12, 1, 12, 0.8).pass, true);
+assert.match(tradeRankScreen(12, 1, 12, 0.8).note, /one-draft-round/);
+assert.equal(tradeRankScreen(13, 1, 12, 0.8).pass, false);
+assert.equal(tradeRankScreen(105, 84, 12, 0.8).note, null);
+assert.match(tradeRankScreen(null, 1, 12, 0.8).note, /unavailable/);
+const postseason = playoffSchedule([
+  { name: 'Alpha', team: 'NOP', slot: 'PG' }, { name: 'Beta', team: 'PHX', slot: 'BN' },
+  { name: 'Gamma', team: 'PHX', slot: 'IL+' }, { name: 'Unknown', team: '' },
+], { NOR: ['2027-03-12', '2027-03-14'], PHO: ['2027-03-12', '2027-03-15'] }, [
+  { week: 21, start: '2027-03-10', end: '2027-03-13' }, { week: 22, start: '2027-03-14', end: '2027-03-22' },
+], 1);
+assert.equal(postseason.missing, 1);
+assert.deepEqual(postseason.weeks.map(w => w.games), [2, 2]);
+assert.deepEqual(postseason.weeks[0].busy, [['2027-03-12', 2]]);
+assert.deepEqual(postseason.weeks[1].busy, []);
+const takeStart = source.indexOf('  function bbmBoard('), takeEnd = source.indexOf('  const pick99', takeStart);
+const makeBoard = vm.runInNewContext('(' + source.slice(takeStart, takeEnd).trim() + ')');
+const pool = Array.from({ length: 35 }, (_, i) => ({ id: String(i + 1), d: 0.05 - i / 1000 }));
+const board = makeBoard({ mine: [{ id: 'drop' }], keep: new Set() }, { fa: { by: { drop: pool } }, ctx: { cats: ['p'] } }, pool.map(x => x.id));
+assert.equal(board.list.length, 30);
+assert.equal(board.candidates.length, 35);
+assert.equal(board.candidates[34].id, '35');
+console.log('Trade rank exceptions, playoff date counts and the full available pickup list checked');
 const start = source.indexOf('  function multiDeals(');
 const end = source.indexOf('  // a block player', start);
 assert.ok(start >= 0 && end > start);

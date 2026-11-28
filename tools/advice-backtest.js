@@ -2,8 +2,8 @@
 // alternatives? node tools/advice-backtest.js copilot-forecast-data.json [--weeks 4] [--active 1] [--json]
 //
 // Raw material (all kept by the add-on):
-//   advlog:<lid>   once a day: the board's pick (add, drop, predicted gain), its top 10, Basketball Monster's top free agent and
-//                  Yahoo's most added (each with its best drop), and your roster
+//   advlog:<lid>   once a day: the board's pick (add, drop, predicted gain), its top 10, a projected-value free agent and
+//                  Yahoo's most added (both use the board's drop selection), and your roster
 //   lgweek:<lid>:<w>  every team's final category totals for Yahoo week w
 //   pjact:<monday>    every player's totals for that Monday-to-Sunday week (Basketball Monster player rankings)
 //
@@ -35,7 +35,8 @@ Object.values(out).forEach(r => { console.log(`\n=== ${r.league}: ${r.scored} of
   console.log('  units: categories a week against the league (the board\'s own unit); hold = 0');
   console.log(`  board's pick: predicted ${f(r.pick.pred)} (${r.pick.predN} of ${r.scored} with comparable predictions), realized ${f(r.pick.real)}${ci(r.pick.realCI)}; realized ÷ predicted ${f(r.pick.ratio, 2)}${ci(r.pick.ratioCI && r.pick.ratioCI.map(x => +x.toFixed(2)))}; better than holding in ${pct(r.pick.positive)}`);
   console.log(`  picks above your pickup bar: ${r.worth.n}, realized ${f(r.worth.real)} · below it: ${r.notWorth.n}, realized ${f(r.notWorth.real)}`);
-  [['bbm', 'top free agent'], ['hot', 'most-added player']].forEach(([b, lbl]) => { const x = r[b]; if (!x) return;
+  if (r.bbm || r.hot) console.log('  Alternative targets share the board\'s drop selection. Holding is the independent baseline.');
+  [['bbm', 'projected-value free agent'], ['hot', 'most-added player']].forEach(([b, lbl]) => { const x = r[b]; if (!x) return;
     console.log(`  vs ${lbl}: realized ${f(x.real)}; board minus it ${f(x.boardMinus)}${ci(x.boardMinusCI)}, board better in ${pct(x.boardBetter)} of ${x.n} decisions (${x.weeks} shared follow-up weeks)`); });
   if (r.slope != null) console.log(`  all top-10 swaps (${r.listPairs}): realized ≈ ${r.slope.toFixed(2)} × predicted (1 = predictions right on average, below 1 = overstated)`);
   r.rows.forEach(row => {

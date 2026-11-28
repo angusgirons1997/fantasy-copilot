@@ -9,6 +9,7 @@ const html = f => new w.DOMParser().parseFromString(fs.readFileSync(path.join(__
 
 const t = global.SYNC.teamPage(html('yahoo-team.html'));
 assert.deepStrictEqual(t.players, ['Cade Cunningham', 'Tyler Herro', 'Jalen Brunson'], 'players: ' + JSON.stringify(t.players));
+assert.equal(t.slots, 3);
 assert.deepStrictEqual(t.yids, { 'Cade Cunningham': '6512', 'Tyler Herro': '6175', 'Jalen Brunson': '6044' });
 // owner's rule (25 Nov): never the Pre-Season rank. The saved page is from before the season (Pre-Season only): no ranks at all.
 assert.deepStrictEqual(t.ranks, {}, 'a Pre-Season-only page gives no ranks: ' + JSON.stringify(t.ranks));
@@ -67,5 +68,28 @@ lookup('FA', 10);
 assert.equal(listed(), false, 'a newer direct lookup wins over an older scan');
 lookup('FA', 200);
 assert.equal(listed(), true, 'an expired lookup is ignored');
-console.log('Yahoo pickup availability: 8 timestamp and expiry checks passed');
+ST['tx:1'] = { rows: [] };
+ST['lgscan:1'] = { ts: now - 20 * 60000, started: now - 25 * 60000, complete: true, teams: [{ tid: 2, players: [] }] };
+lookup('taken', 40);
+assert.equal(listed(), false, 'absence from a complete scan clears an older taken lookup');
+ST['lgscan:1'].complete = false;
+assert.equal(listed(), true, 'a partial scan does not turn absence into evidence');
+ST['lgscan:1'].complete = true;
+lookup('taken', 15);
+assert.equal(listed(), true, 'a lookup after the complete scan can show a new owner');
+ST['tx:1'].rows = [{ ...event, add: true, drop: false, mins: 158 }];
+lookup('FA', 40);
+assert.equal(listed(), true, 'an add during the scan can explain a player missing from the roster pages');
+const scanned = Array.from({ length: 4 }, (_, i) => {
+  const players = Array.from({ length: 10 }, (_, j) => 'Player ' + i + ' ' + j);
+  return { tid: i + 1, slots: 10, players, yids: Object.fromEntries(players.map((n, j) => [n, String(1 + i * 10 + j)])) };
+});
+const standings = scanned.map(({ tid }) => ({ tid }));
+assert.equal(global.SYNC.completeRosterScan(scanned, standings, 1, 10), true);
+assert.equal(global.SYNC.completeRosterScan(scanned.slice(1), standings, 1, 10), false);
+assert.equal(global.SYNC.completeRosterScan(scanned, standings, 5, 10), false);
+assert.equal(global.SYNC.completeRosterScan(scanned.map((t, i) => i ? t : { ...t, slots: 9, players: t.players.slice(0, 9) }), standings, 1, 10), false);
+scanned[3].yids[scanned[3].players[0]] = '1';
+assert.equal(global.SYNC.completeRosterScan(scanned, standings, 1, 10), false);
+console.log('Yahoo pickup availability: timestamp, expiry, missing player and scan coverage checks passed');
 console.log('\nall passed');

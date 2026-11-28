@@ -13,6 +13,23 @@
   const addDay = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
 
+  function playoffSchedule(rows, by, rounds, slotCount) {
+    if (!by || !rounds.length || !(slotCount > 0) || !rows.length) return null;
+    const nba = new Map(Object.entries(by).map(([team, days]) => [tc(team), new Set(days)]));
+    const active = rows.filter(r => !/^IL/.test(r.slot));
+    if (!active.length) return null;
+    const known = active.filter(r => nba.has(tc(r.team)));
+    if (!known.length) return null;
+    const weeks = rounds.map(round => {
+      const games = known.map(r => ({ name: r.name, days: [...nba.get(tc(r.team))].filter(d => d >= round.start && d <= round.end) }));
+      const daily = new Map();
+      games.forEach(r => r.days.forEach(day => daily.set(day, (daily.get(day) || 0) + 1)));
+      return { ...round, games: games.reduce((n, r) => n + r.days.length, 0),
+        busy: [...daily].filter(([, count]) => count > slotCount).sort(([a], [b]) => a.localeCompare(b)) };
+    });
+    if (!weeks.some(w => w.games)) return null;
+    return { weeks, slotCount, missing: active.length - known.length };
+  }
   // ---- the data model for one league: players (all views), name lookup, teams, free agents ----
   function model(ST, lid, o) {
     const bx = ST['bx:' + lid]; if (!bx || !bx.views || !(bx.views.ros || bx.views.rest)) return null;
@@ -21,7 +38,7 @@
       // rest of season: BBM's totals file (games left to your league's final week) with the value from the Remaining Season view
       const tot = bx.tot && bx.tot[id]; const rv = (V.ros && V.ros[id]) || (V.rest && V.rest[id]);
       const ros = tot ? { g: tot.g, m: tot.m || (rv ? rv.m : null), lv: rv ? rv.lv : 0, st: tot.st, cv: rv ? rv.cv : null } : (V.ros && V.ros[id]);
-      const p = { id, n: b.n || r.n, t: tc(b.t || r.t), pos: b.pos || r.pos, inj: b.inj || r.inj, notes: (b.notes || []).concat(r.notes || []), rank: r.rank || b.rank, rest: V.rest && V.rest[id], next: V.next && V.next[id], ros, po: V.po && V.po[id], form: V.form && V.form[id], season: V.season && V.season[id] };
+      const p = { id, n: b.n || r.n, t: tc(b.t || r.t), pos: b.pos || r.pos, inj: b.inj || r.inj, notes: (b.notes || []).concat(r.notes || []), rank: r.rank || b.rank, rest: V.rest && V.rest[id], next: V.next && V.next[id], ros, po: V.po && V.po[id], poProjection: V.po && V.po[id], form: V.form && V.form[id], season: V.season && V.season[id] };
       if (!p.n) return; P[id] = p; (byName[nk(p.n)] = byName[nk(p.n)] || []).push(id); });
     // the name rule in names.js (Cameron/Cam Johnson, Moe/Moritz Wagner…); two players with one name: the one on his team
     const find = (n, t) => { const c = byName[nk(n)] || [];
@@ -65,9 +82,7 @@
     ctx.puntBbm = bx.punt && !bx.punt.unsure && bx.punt.cats ? bx.punt.cats.filter(c => cats.includes(c)) : null;
     // self-correction: how sure the model should be, learned from past weeks' forecasts against Yahoo's final results
     const cal = calibrate(ST, lid); ctx.sdMul = cal.mul;
-    // other managers: who'd grab a player you drop, and who Yahoo is grabbing right now
-    const fasW = fas.map(id => (P[id].ros ? (P[id].ros.lv || 0) * (P[id].ros.g || 0) : -99)).sort((a, b) => b - a); const snapBar = fasW[2] != null ? fasW[2] : -99;
-    const snapRisk = id => { const p = P[id]; return !!(p && p.ros && (p.ros.lv || 0) * (p.ros.g || 0) > snapBar && snapBar > -99); };
+    // Observed player activity across Yahoo leagues.
     const TR = (ST['ytrend:' + lid] || {}).players || {}; const trByName = {}; Object.entries(TR).forEach(([n, v]) => trByName[nk(n)] = v); const trend = n => trByName[nk(n)] || null;
     // one of the 10 most-added free agents on Yahoo today (net adds across all Yahoo leagues), or the API's ownership jump
     const hot = n => { const t = trend(n); if (!t) return ''; if (t.hot) return 'most added on Yahoo today (+' + t.net.toLocaleString('en-US') + ')'; if (t.delta >= 5) return 'rising: +' + Math.round(t.delta) + '% rostered on Yahoo'; return ''; };
@@ -77,7 +92,7 @@
     // Yahoo player ids: from the league's team pages, then anything seen on Yahoo pages (players you've looked at, trends)
     const yidOf = {}; ((lg && lg.teams) || []).forEach(t => Object.entries(t.yids || {}).forEach(([n, y]) => { const id = find(n); if (id) yidOf[id] = y; }));
     Object.entries(yidmap).forEach(([y, id]) => { if (!yidOf[id]) yidOf[id] = y; }); Object.entries((ST['ytrend:' + lid] || {}).players || {}).forEach(([n, v]) => { const id = v.yid && find(n); if (id && !yidOf[id]) yidOf[id] = v.yid; });
-    return { ilIds, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, cal, snapRisk, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
+    return { ilIds, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, cal, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
   }
   // ---- the league so far, from Yahoo's final matchup results (raw results only: they don't feed the recommendations) ----
   const curWeek = (ST, lid, y) => (ST['ylive:' + lid] || {}).week || (y && y.src !== 'page' ? y.week : null) || null;
@@ -109,9 +124,15 @@
   // they need, Yahoo's ranks, injuries, Josh's notes. ----
   const o99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
   // Find Trades' one-for-one: your player g for their player t
-  const o1 = (M, g, t) => { const r = ((M.tm && M.tm.by && M.tm.by[g]) || []).find(x => x.id === t); return r ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
+  const o1 = (M, g, t) => { const r = ((M.tm && M.tm.by && M.tm.by[g]) || []).find(x => x.id === t); return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
-  function tradeDetails(analysis, cats) {
+  function tradeRankScreen(give, get, teams, share) {
+    if (!(give > 0 && get > 0)) return { pass: true, note: 'Current rank comparison unavailable' };
+    if (give * share <= get) return { pass: true, note: null };
+    if (give - get < teams) return { pass: true, note: 'Rank gap allowed by the one-draft-round rule (' + give + ' for ' + get + ')' };
+    return { pass: false, note: 'Current ranks fall outside your trade filter (' + give + ' for ' + get + ')' };
+  }
+  function tradeDetails(analysis, cats, title = 'Trade impact') {
     const outlook = analysis.outlook;
     const pct = x => (x * 100).toFixed(1) + '%';
     const outlookLine = (label, team) => team && Number.isFinite(team.before) && Number.isFinite(team.after) ?
@@ -123,7 +144,7 @@
     const help = describe(impacts.filter(([, value]) => value > 0));
     const cost = describe(impacts.filter(([, value]) => value < 0));
     if (!rates && !help && !cost) return '';
-    return `<details class="more"><summary>Trade impact</summary>${rates ? '<div class="label lbl2">Projected win rate before and after</div>' + rates : ''}${help || cost ? '<div class="label lbl2">Your category value changes</div>' : ''}${help ? '<div class="sub"><b>Helps</b> ' + help + '</div>' : ''}${cost ? '<div class="sub"><b>Costs</b> ' + cost + '</div>' : ''}</details>`;
+    return `<details class="more"><summary>${esc(title)}</summary>${rates ? '<div class="label lbl2">Projected win rate before and after</div>' + rates : ''}${help || cost ? '<div class="label lbl2">Your category value changes</div>' : ''}${help ? '<div class="sub"><b>Helps</b> ' + help + '</div>' : ''}${cost ? '<div class="sub"><b>Costs</b> ' + cost + '</div>' : ''}</details>`;
   }
   function tmVerdict(M, them, give, get, N, L, offer) {
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
@@ -136,9 +157,11 @@
     if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>`;
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
     const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99');
-    if (give.length === 1 && get.length === 1) { const ra = M.yrank && M.yrank(give[0]), rb = M.yrank && M.yrank(get[0]); if (ra && rb && ra * fm > rb && ra - rb >= M.L.teams.length) why.push('Yahoo ranks yours ' + ra + ', theirs ' + rb); }
+    const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), M.L.teams.length, fm) : null;
+    if (rank && !rank.pass) why.push(rank.note);
     let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
-    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is inside forecast noise)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>unlikely to be accepted:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · realistic: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
+    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is inside forecast noise)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
+    if (rank && rank.pass && rank.note) h += `<div class="sub">${esc(rank.note)}</div>`;
     h += tradeDetails(A, M.ctx.cats);
     // does what you send fill their needs? (Basketball Monster's team values)
     if (N && N.need.length && !offer) { const fill = [...new Set(give.flatMap(id => N.helpOf(id).cats))];
@@ -233,11 +256,12 @@
     if (!A || A.pending) h += `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Add/Drop)${ask ? ', dropping ' + nm(ask) : ''}…</div><span class="skel" style="width:70%"></span>`;
     else if (A.err) h += `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>`;
     else if (A.miss) h += `<div class="sub minus">Trade Monster doesn't list ${esc(M.P[A.miss[0]] ? M.P[A.miss[0]].n : A.miss[0])} (not a free agent there, or a move it hasn't seen yet).</div>`;
-    else { const ga = gl(add), gd = ask ? gl(ask) : null; const wait = A.you >= bar && ga != null && gd != null && gd > ga;
-      h += `<div class="vd ${A.you >= bar ? (wait ? 'warn' : 'good') : A.you < 0 ? 'bad' : ''}">${A.you >= bar ? (wait ? 'Worth adding: wait until Monday' : 'Worth adding') : 'Not worth an add'}</div>`
-        + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> of 99 a week over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${wait ? ` · ${nm(ask)} has ${gd} game${gd === 1 ? '' : 's'} left this week, ${esc(sur(p.n))} ${ga}` : ''}</div>`; }
+    else { const ga = gl(add), gd = ask ? gl(ask) : null;
+      h += `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">${A.you >= bar ? 'Clears your pickup bar' : 'Below your pickup bar'}</div>`
+        + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> of 99 a week over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${ga != null && gd != null ? ` · Games left this week: ${esc(sur(p.n))} ${ga}, ${nm(ask)} ${gd}` : ''}</div>`
+        + '<div class="sub">See Pickups for timing and lineup fit.</div>' + tradeDetails(A, M.ctx.cats, 'Pickup impact'); }
     h += rkL;
-    if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}${M.snapRisk(d.drop) ? ' · <span class="minus">likely snapped up</span>' : ''}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} of 99</span></div></div>`).join('');
+    if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} of 99</span></div></div>`).join('');
     if (chosen && ds[0] && ds[0].drop !== chosen) { const c = ds.find(d => d.drop === chosen); if (!c || ds[0].you > c.you) h += `<div class="warn" style="margin-top:8px">You've picked <b>${nm(chosen)}</b>: dropping <b>${nm(ds[0].drop)}</b> instead is ${o99(ds[0].you)} of 99${c ? ` against ${o99(c.you)}` : ''} in Find Free Agents.</div>`; }
     h += `<div class="sub tcf">From Basketball Monster's Trade Monster: Analyze Add/Drop for this swap, Find Free Agents for each drop. Your projected Win% change × 99.</div>`;
     return h + joshLine(M, add);
@@ -402,5 +426,5 @@
     if (streams.length) h += `<div class="label" style="margin-top:12px">Four-game free agents next week</div>` + streams.map(id => `<div class="pr"><b>${nm(id)}</b><span>${M.P[id].next.g} games</span></div>`).join('');
     return h + '</div>';
   }
-  root.CTX = { tradeDetails, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { tradeDetails, tradeRankScreen, playoffSchedule, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

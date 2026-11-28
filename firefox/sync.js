@@ -115,11 +115,23 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // drive Matchup Monster to: league, you, opponent, dates; import Yahoo lineups; process; read
   // tick your Matchup Monster games (in the page d, before it's posted) to the plan: started = ticked, benched = not; days already
   // played, and players the plan doesn't list that day, are left alone. Returns how many ticks changed.
-  function tickPlan(d, m, pl, today) { const D = new Map(pl.days.filter(x => x.open !== false && x.date >= today).map(x => [x.date, x])); let n = 0;
+  function tickPlan(d, m, pl, today, changes) { const D = new Map(pl.days.filter(x => x.open !== false && x.date >= today).map(x => [x.date, x])); let n = 0;
     m.players.filter(p => p.side === 0 && p.type === 'cur').forEach(p => p.games.forEach(gm => { const dd = gm && !gm.fin && gm.cb && m.days[gm.day] && D.get(m.days[gm.day].date); if (!dd) return;
       const on = dd.start.some(x => NM.same(x, p.name)); if (!on && !dd.bench.some(x => NM.same(x, p.name))) return; const el = d.getElementById(gm.cb); if (!el || el.hasAttribute('checked') === on) return;
-      if (on) el.setAttribute('checked', 'checked'); else el.removeAttribute('checked'); n++; }));
+      if (on) el.setAttribute('checked', 'checked'); else el.removeAttribute('checked');
+      if (changes) changes.set(gm.cb, on);
+      n++; }));
     return n; }
+  function matchupChecks(m, t) {
+    return [['league', strip(m.league) === strip(t.league)], ['you', !t.myTid || (m.t1 && m.t1.id === String(t.myTid))],
+      ['opponent', !t.oppTid || (m.t2 && m.t2.id === String(t.oppTid))], ['dates', m.start === t.start && m.end === t.end]];
+  }
+  function confirmsPlan(d, changes) {
+    return changes.size > 0 && [...changes].every(([id, expected]) => {
+      const tick = d.getElementById(id);
+      return tick && tick.checked === expected;
+    });
+  }
   async function bbmWeek(t, tag) {
     let d = html(await bbmGet(BBM, tag + ' open'));
     if (!d.getElementById('Team1DD')) { trace(tag + ' open', false, 'no Matchup Monster form'); throw new Error('Matchup Monster page looks different (Basketball Monster may be updating)'); }
@@ -135,9 +147,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups');
     d = await post(d, {}, null, tag + ' process');
     const teams = [...d.querySelectorAll('#Team1DD option')].map(o => ({ tid: o.getAttribute('value'), name: (o.textContent || '').trim() })).filter(x => x.tid);
-    let m = root.MMPARSE(d);
+    let m = root.MMPARSE(d), selections = t.noImport ? null : "yahoo";
     // a week that hasn't started can come back without the results table until games are ticked: tick all remaining games and process again
-    if (m && m.error && /Final/.test(m.error)) { try { trace(tag + ' empty page', true, pageText(d)); d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining games'); d = await post(d, {}, null, tag + ' process again'); m = root.MMPARSE(d); } catch (e) { trace(tag + ' select all', false, e.message); } }
+    if (m && m.error && /Final/.test(m.error)) { try { trace(tag + ' empty page', true, pageText(d)); d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining games'); d = await post(d, {}, null, tag + ' process again'); m = root.MMPARSE(d); selections = "all"; } catch (e) { trace(tag + ' select all', false, e.message); } }
     // still nothing: let BBM rebuild the week its own way (its week buttons instead of typed dates), then refresh the league's
     // rosters from Yahoo and try once more. Each attempt re-applies league, team, dates and opponent, ticks the remaining games and processes
     if (m && m.error && /Final/.test(m.error)) {
@@ -152,7 +164,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups (again)');
           d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining (again)'); d = await post(d, {}, null, tag + ' process (' + how + ')');
           const m2 = root.MMPARSE(d); trace(tag + ' retry: ' + how, !!(m2 && !m2.error), m2 && m2.error ? m2.error : m2 ? m2.players.length + ' rows' : 'parse failed'); return m2; } catch (e) { trace(tag + ' retry: ' + how, false, e.message); return null; } };
-      for (const how of ['week buttons', 'refresh']) { const m2 = await redo(how); if (m2 && !m2.error) { m = m2; break; } } }
+      for (const how of ['week buttons', 'refresh']) { const m2 = await redo(how); if (m2 && !m2.error) { m = m2; selections = 'all'; break; } } }
     if (!m || m.error) {
       // what Basketball Monster showed, kept for the diagnostics report: the dropdowns' choices and how many game ticks and tables came back
       const opt = id => [...d.querySelectorAll('select[name="' + id + '"] option')].map(o => (o.hasAttribute('selected') ? '*' : '') + o.getAttribute('value') + '=' + (o.textContent || '').trim().slice(0, 24)).join(', ');
@@ -165,19 +177,31 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (t.yNames && t.yNames.length) { const bb = m.players.filter(p => p.side === 0 && p.type !== 'fa'); const miss = t.yNames.filter(n => !bb.some(p => NM.same(p.name, n)));
       if (miss.length) { trace(tag + ' roster check', false, 'BBM missing ' + miss.join(', ') + ': refreshing rosters');
         try { d = await post(d, {}, ['pageTitleRowRefresh', ''], tag + ' refresh rosters'); if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups'); d = await post(d, {}, null, tag + ' process');
-          const m2 = root.MMPARSE(d); if (m2 && !m2.error) m = m2; } catch (e) { trace(tag + ' refresh rosters', false, e.message); } }
+          const m2 = root.MMPARSE(d); if (m2 && !m2.error) { m = m2; selections = t.noImport ? null : 'yahoo'; } } catch (e) { trace(tag + ' refresh rosters', false, e.message); } }
       else trace(tag + ' roster check', true, 'BBM roster matches Yahoo'); }
     // the co-pilot's planned lineup (plan:<league>, under 12 hours old): tick your games for exactly the days and players it
     // plans, and process again, so Matchup Monster's win chances are for the lineup the Lineup page shows. Anyone the plan
     // doesn't mention that day keeps Yahoo's imported tick.
-    const pl = t.planOf && t.planOf(m.league); if (pl && pl.days && Date.now() - (pl.ts || 0) < 12 * 3600e3 && pl.me === m.me) { const m0 = m; const n = tickPlan(d, m, pl, usToday());
-      if (n) { try { d = await post(d, {}, null, tag + ' process your planned lineup'); const m2 = root.MMPARSE(d); m = m2 && !m2.error ? m2 : m0; } catch (e) { trace(tag + ' planned lineup', false, e.message); } }
-      m.planned = { ts: pl.ts, changed: n }; trace(tag + ' planned lineup', true, n + ' game ticks changed'); }
-    const check = [['league', strip(m.league) === strip(t.league)], ['you', !t.myTid || (m.t1 && m.t1.id === String(t.myTid))], ['opponent', !t.oppTid || (m.t2 && m.t2.id === String(t.oppTid))], ['dates', m.start === t.start]];
-    const bad = check.filter(c => !c[1]).map(c => c[0]);
+    const pl = t.planOf && t.planOf(m.league);
+    if (pl && pl.days && Date.now() - (pl.ts || 0) < 12 * 3600e3 && pl.me === m.me) {
+      const changes = new Map();
+      const n = tickPlan(d, m, pl, usToday(), changes);
+      if (n) {
+        try {
+          d = await post(d, {}, null, tag + ' process your planned lineup');
+          const updated = root.MMPARSE(d);
+          if (updated && !updated.error && matchupChecks(updated, t).every(([, ok]) => ok) && confirmsPlan(d, changes)) {
+            m = updated;
+            m.planned = { ts: pl.ts, changed: n };
+            trace(tag + ' planned lineup', true, n + ' game ticks confirmed');
+          } else trace(tag + ' planned lineup', false, 'Basketball Monster did not confirm the planned selections');
+        } catch (e) { trace(tag + ' planned lineup', false, e.message); }
+      }
+    }
+    const bad = matchupChecks(m, t).filter(([, ok]) => !ok).map(([name]) => name);
     trace(tag + ' read', !bad.length, `${m.league} · ${m.me} vs ${m.opp} · ${m.start}→${m.end} · ${m.players.length} rows · ${m.cats.length} cats${bad.length ? ' · WRONG: ' + bad.join(', ') : ''}`);
     if (bad.length) throw new Error('Matchup Monster did not switch ' + bad.join(' / ') + ' (stayed on ' + m.start + ', ' + m.me + ' vs ' + m.opp + ')');
-    m.ts = Date.now(); m.src = 'sync'; m.teams = teams; return m;
+    m.ts = Date.now(); m.src = 'sync'; m.teams = teams; m.selections = selections; return m;
   }
   // ---------- BBM projections exports (Weekly Projections views, projections CSV, Josh comments) ----------
   const WEEKLY = 'https://basketballmonster.com/weeklyprojections.aspx', PROJ = 'https://basketballmonster.com/projections.aspx';
@@ -276,11 +300,32 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const nm = a => (a.getAttribute('title') || a.textContent || '').trim(); const names = links.map(nm).filter(n => n && n.length > 3);
     // each player's Yahoo id (for opening a suggested trade on Yahoo with the players already ticked)
     const yids = {}; links.forEach(a => { const m = (a.getAttribute('href') || '').match(/players\/(\d+)/); if (nm(a)) yids[nm(a)] = m[1]; });
-    return { players: [...new Set(names)].slice(0, 30), ranks: parseRanks(d), yids }; }
+    const roster = [...d.querySelectorAll('table')].find(table => {
+      const headings = [...table.querySelectorAll('thead tr:last-child th')].map(th => sq(th.textContent));
+      return /^(Pos|Position)$/i.test(headings[0] || '') && /^Players?$/i.test(headings[1] || '');
+    });
+    const rosterRows = roster ? [...roster.querySelectorAll('tbody tr')].filter(tr => tr.cells.length > 1) : [];
+    const slots = rosterRows.filter(tr => links.some(a => tr.contains(a)) || /^\(?empty\)?$/i.test(sq(tr.cells[1].textContent))).length;
+    return { players: [...new Set(names)].slice(0, 30), ranks: parseRanks(d), yids, slots }; }
+  function completeRosterScan(teams, standings, me, slots) {
+    if (!(slots > 0) || !teams || !standings || standings.length < 4 || teams.length !== standings.length) return false;
+    const expected = new Set(standings.map(t => String(t.tid)));
+    if (expected.size !== standings.length || !expected.has(String(me))) return false;
+    const ids = new Set();
+    for (const team of teams) {
+      if (!expected.delete(String(team.tid)) || team.err || team.slots !== slots || team.players.length >= 30) return false;
+      for (const name of team.players) {
+        const id = (team.yids || {})[name];
+        if (!id || ids.has(id)) return false;
+        ids.add(id);
+      }
+    }
+    return expected.size === 0;
+  }
   async function yLeague(lid, teams) {
     const out = [];
     for (const tm of teams) {
-      try { const d = html(await req(`${YH}/nba/${lid}/${tm.tid}`, null, 'Yahoo roster ' + tm.tid)); const t = teamPage(d);
+      try { const d = html(await req(`${YH}/nba/${lid}/${tm.tid}`, null, 'Yahoo roster ' + tm.tid)); const t = teamPage(d); t.observed = Date.now();
         // owner's rule (25 Nov): Yahoo's Current rank only, never Pre-Season. It's on the team page's "Average Stats" view: follow
         // Yahoo's own link to it (by its words), else the same view by its address. Every Yahoo rank the add-on uses comes from here.
         if (!Object.keys(t.ranks).length) { const a = [...d.querySelectorAll('a')].find(x => /^\s*Average Stats\s*$/i.test(x.textContent || '')); const href = a && a.getAttribute('href');
@@ -623,7 +668,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!headers.includes('Win%') || !headers.includes('Player')) return null;
     const rows = []; let malformed = false;
     [...tb.querySelectorAll('tr')].forEach(tr => { const a = tr.querySelector('a[href*="playerinfo"]'); const id = a && ((a.getAttribute('href') || '').match(/[?&]i=(\d+)/) || [])[1]; if (!id) return;
-      const m = sq((tr.children[1] || {}).textContent).replace('−', '-').match(/^(\d*\.\d+)\s*([+-]\d*\.\d+)$/); if (m) rows.push({ id, d: +m[2] }); else malformed = true; });
+      const m = sq((tr.children[1] || {}).textContent).replace('−', '-').match(/^(\d*\.\d+)\s*([+-]\d*\.\d+)$/); if (m) rows.push({ id, d: +m[2], after: +m[1] }); else malformed = true; });
     if (malformed || (!rows.length && ![...tb.querySelectorAll('td')].some(td => sq(td.textContent) === 'Current'))) return null;
     return rows; }
   const FA_AGE = 2.5 * 3600e3;
@@ -662,9 +707,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!d.querySelector('select[name="DD0' + add + '"]')) return { miss: [add] }; if (drop && !d.querySelector('select[name="DD1' + drop + '"]')) return { miss: [drop] };
     const over = { ['DD0' + add]: 'To Team 1' }; if (drop) over['DD1' + drop] = 'Drop';
     const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop'));
-    if (!r || r.before[me] == null || r.after[me] == null) throw new Error("Trade Monster's answer looks different (Basketball Monster may be updating)");
+    if (!r || !Number.isFinite(r.before[me]) || !Number.isFinite(r.after[me])) throw new Error("Trade Monster's answer looks different (Basketball Monster may be updating)");
     const delta = r.after[me] - r.before[me];
-    return { ts: Date.now(), delta, you: Math.round(delta * 99) }; }
+    return { ts: Date.now(), delta, you: Math.round(delta * 99),
+      outlook: { you: { before: r.before[me], after: r.after[me] } }, gains: r.gains }; }
   // ---- is a player really available? Yahoo's player search shows his roster status in your league ----
   function parseStatus(d) { const tb = [...d.querySelectorAll('table')].find(t => /Roster Status/.test((t.querySelector('thead') || {}).textContent || '')); if (!tb) return null;
     const hr = [...tb.querySelectorAll('thead tr')].pop(); const hd = [...hr.querySelectorAll('th')].map(th => (th.textContent || '').replace(/\s+/g, ' ').trim()); const ix = hd.indexOf('Roster Status'); if (ix < 0) return null;
@@ -812,13 +858,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // league rosters and Yahoo's Current ranks: every full sync when 6 hours old; with no Current ranks yet, any sync (at most hourly)
       { const sc0 = all['lgscan:' + y.lid], noRk = !sc0 || sc0.rk !== 'current';
         if ((mode === 'full' && (old('lgscan:' + y.lid) || noRk || !(sc0.teams || []).some(t => t.players && t.players.length))) || (noRk && (!sc0 || !sc0.rkTry || Date.now() - sc0.rkTry > 3600e3))) { log('league rosters'); let teams = null;
-          { const tl = m.teams && m.teams.length ? m.teams : ((all['ystand:' + y.lid] || {}).teams || []).map(t => ({ tid: String(t.tid), name: t.name })); if (tl.length) teams = await yLeague(y.lid, tl); }
+          const standings = (all['ystand:' + y.lid] || {}).teams || [];
+          const tl = standings.length ? standings : m.teams || [];
+          const started = Date.now();
+          if (tl.length) teams = await yLeague(y.lid, tl);
+          const settings = all['ysetp:' + y.lid];
+          const slots = settings && settings.slots && settings.slots.length ? settings.slots.length + (settings.bench || 0) + (settings.ilSlots || 0) : 0;
+          const complete = completeRosterScan(teams, standings, y.tid, slots);
           // a scan where most teams came back short (Yahoo changed the page) never replaces the last good one
           const okScan = teams && teams.filter(t => t.players.length >= 10).length >= Math.max(4, teams.length - 1);
           // loud: with no Current rank every trade's Yahoo check is skipped (never fall back to Pre-Season)
           const nr = teams ? teams.reduce((a, t) => a + Object.keys(t.ranks || {}).length, 0) : 0; if (teams) trace('Yahoo Current ranks', nr > 0, nr + ' players ranked' + (nr ? '' : ": no Current rank found on Yahoo's team pages (Average Stats)"));
           // rk: the ranks are Yahoo's Current (older copies held Pre-Season, which the panel never uses); rkTry paces the retries
-          if (okScan || (teams && !sc0)) await put({ ['lgscan:' + y.lid]: { ts: Date.now(), league: y.league, teams, myTid: y.tid, rk: nr ? 'current' : null, rkTry: Date.now() } });
+          if (okScan || (teams && !sc0)) await put({ ['lgscan:' + y.lid]: { ts: Date.now(), league: y.league, teams, started, complete, myTid: y.tid, rk: nr ? 'current' : null, rkTry: Date.now() } });
           else await put({ ['lgscan:' + y.lid]: Object.assign({}, sc0, { rkTry: Date.now() }, teams ? { bad: teams.map(t => t.players.length).join(' ') } : {}) }); } }
       if (mode === 'full') {
         // last week's result for the track record (once, after the week ends)
@@ -1006,5 +1058,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { usToday, tickPlan, unhide, parseTM, parseAnalyze, bbmAnalyze, multiCands, fair, worthOf, bbmMulti, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, multiCands, fair, worthOf, bbmMulti, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

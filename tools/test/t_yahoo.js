@@ -29,4 +29,43 @@ assert.deepStrictEqual(api, [
   { id: '6044', name: 'Jalen Brunson', team: 'NYK', pos: 'PG', slot: 'BN', status: 'GTD' },
   { id: '5638', name: 'Kawhi Leonard', team: 'LAC', pos: 'SF,PF', slot: 'IL', status: 'INJ' }], 'api: ' + JSON.stringify(api));
 console.log('✓ API roster: names, ids, teams, slots and injury tags');
+
+const vm = require('node:vm');
+const seasonSource = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
+const availabilitySource = seasonSource.slice(seasonSource.indexOf('  const yahooRosterClock'), seasonSource.indexOf('  const availOf'));
+const now = Date.parse('2026-11-27T08:00:00Z');
+const ST = {};
+const takenSet = vm.runInNewContext(availabilitySource + '\ntakenSet', {
+  ST, Date: class extends Date { static now() { return now; } },
+  K: require('../../firefox/names.js').key, txDate: r => r.date,
+});
+const league = { tid: 1, lid: 1 };
+const name = 'Nic Claxton';
+const listed = () => takenSet(league).has('nicolas claxton');
+const event = { tid: 2, date: '2026-11-27', mins: 150, add: true, players: ['Nicolas Claxton'] };
+ST['tx:1'] = { rows: [event] };
+const availability = ST['yavail:1'] = {};
+const lookup = (st, minutesAgo) => { availability[name] = { st, ts: now - minutesAgo * 60000 }; };
+
+lookup('FA', 120);
+assert.equal(listed(), true, 'an older free-agent check cannot undo a newer add');
+lookup('FA', 10);
+assert.equal(listed(), false, 'a newer free-agent check can supersede an old add');
+lookup('W', 30);
+assert.equal(listed(), true, 'a lookup in the same recorded minute cannot undo an add');
+event.add = false;
+event.drop = true;
+lookup('taken', 120);
+assert.equal(listed(), false, 'an older taken check cannot undo a newer drop');
+lookup('taken', 10);
+assert.equal(listed(), true, 'a newer taken check can supersede an old drop');
+
+ST['lgscan:1'] = { ts: now - 20 * 60000, teams: [{ tid: 2, players: [name] }] };
+lookup('FA', 40);
+assert.equal(listed(), true, 'a newer roster scan beats a stale lookup and same-day drop');
+lookup('FA', 10);
+assert.equal(listed(), false, 'a newer direct lookup wins over an older scan');
+lookup('FA', 200);
+assert.equal(listed(), true, 'an expired lookup is ignored');
+console.log('Yahoo pickup availability: 8 timestamp and expiry checks passed');
 console.log('\nall passed');

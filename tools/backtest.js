@@ -30,9 +30,8 @@ const out = {};
 leagues.forEach(lid => { const y = ST['yr:' + lid]; const lg = y.league; const res = { league: lg };
   // 1. out of sample
   const oos = CTX.forecastPairs(ST, lid).map(x => ({ p: x.p, y: x.y, s: x.s, c: x.c, w: x.w }));
-  Object.keys(ST).filter(k => k.startsWith('track:' + lg + ':')).forEach(k => { const t = ST[k]; if (!t.actual || !t.first) return; if (oos.some(x => x.w === t.start)) return;
-    Object.entries(t.actual).forEach(([c, a]) => { const q = (t.first.cats || {})[c]; if (q != null && a !== 0.5) oos.push({ p: q, y: a, s: 1, c, w: t.start }); }); });
-  res.outOfSample = score(oos, 'forecasts made before each week');
+  // Current-week track snapshots may already include games. Keep them out of the pre-week score.
+  res.outOfSample = score(oos, 'forecasts saved before the matchup start date (New York time)');
   // 2. retro, league-wide
   let M = null; try { const ss = ST['sset:' + lg] || {}; M = CTX.model(ST, lid, { punt: null, yr: y, obj: 'cats', today: (rep.at || new Date().toISOString()).slice(0, 10), rules: {} }); } catch (e) { res.retroErr = 'model: ' + e.message; }
   const retro = [], bias = {};

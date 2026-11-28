@@ -50,7 +50,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const st = new Set(startP), playing = new Set(startP.concat(benchP));
     // only the players the panel lists to start go into starting spots. A planned starter who isn't on this day's roster leaves his
     // spot to the panel's next plan: it is never filled from the bench list here (that list includes players who are out)
-    const want = free.filter(r => st.has(r.pid) && !/^IL/.test(r.slot));
+    const hardOut = r => /^(O|OUT|INJ|SUSP|NA|OFS)$/i.test(String(r.inj || '').trim().split(/\s/)[0]);
+    const stale = free.filter(r => st.has(r.pid) && hardOut(r)).map(r => r.name);
+    const want = free.filter(r => st.has(r.pid) && !/^IL/.test(r.slot) && !hardOut(r));
     const match = new Array(act.length).fill(-1);
     const tryP = (i, seen) => { for (let j = 0; j < act.length; j++) { if (seen[j] || !want[i].elig.includes(act[j])) continue; seen[j] = true; if (match[j] < 0 || tryP(match[j], seen)) { match[j] = i; return true; } } return false; };
     want.forEach((_, i) => tryP(i, new Array(act.length).fill(false)));
@@ -59,11 +61,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const cap = {}; act.forEach(x => cap[x] = (cap[x] || 0) + 1);
     // someone the panel didn't mention (no game that day, usually) keeps his starting spot if it's still free, unless Yahoo has
     // him out and he has a game: then he goes to the bench
-    const outY = r => /^(O|OUT|INJ|SUSP|NA|OFS)$/i.test(String(r.inj || '').trim().split(/\s/)[0]) && r.hasGame;
+    const outY = r => hardOut(r) && r.hasGame;
     free.forEach(r => { if (!playing.has(r.pid) && !outY(r) && asg[r.pid] === 'BN' && isAct(r.slot) && (used[r.slot] || 0) < cap[r.slot]) { asg[r.pid] = r.slot; used[r.slot] = (used[r.slot] || 0) + 1; } });
     const changes = free.filter(r => (ilP.has(r.pid) && asg[r.pid] !== r.slot) || (playing.has(r.pid) && isAct(r.slot) !== isAct(asg[r.pid]))).length;
     lockedRows.forEach(r => { asg[r.pid] = r.slot; });
-    return { asg, changes };
+    return { asg, changes, stale };
   }
   if (typeof module !== 'undefined') { module.exports = { parse, assign, yahooMsg }; return; }
   if (/^(moz|chrome)-extension:/.test(location.protocol)) { globalThis.YPARSE = parse; globalThis.YASSIGN = assign; return; }
@@ -85,7 +87,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         const html = await (await pfetch(url, { credentials: 'include' })).text();
         const doc = new DOMParser().parseFromString(html, 'text/html'); const r = parse(doc); const form = doc.querySelector('form[action*="/editroster"]');
         if (!r || !form || r.date !== d.date) { out.push({ date: d.date, ok: false, msg: 'could not open that day' }); report(); continue; }
-        const { asg, changes } = assign(r.rows, d.start, d.bench, d.il, r.empty);
+        const { asg, changes, stale } = assign(r.rows, d.start, d.bench, d.il, r.empty);
+        if (stale.length) { await saveDay(c.lid, r); out.push({ date: d.date, ok: false, msg: "Yahoo now lists " + stale.join(", ") + " as out. Review the updated lineup." }); await report(); continue; }
         if (!changes) { out.push({ date: d.date, ok: true, changes: 0 }); await saveDay(c.lid, r); report(); continue; }
         const body = new URLSearchParams(); form.querySelectorAll('input[type=hidden]').forEach(i => body.append(i.name, i.value));
         r.rows.forEach(x => { if (!x.locked) body.append(x.pid, asg[x.pid] || x.slot); });
@@ -93,9 +96,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         let yErr = ''; try { const rd = new DOMParser().parseFromString(await res.text(), 'text/html'); yErr = yahooMsg(rd); } catch (e) {}
         // verify by re-reading the day
         const html2 = await (await pfetch(url, { credentials: 'include' })).text(); const r2 = parse(new DOMParser().parseFromString(html2, 'text/html'));
-        const bad = r2 ? r2.rows.filter(x => !x.locked && asg[x.pid] && x.slot !== asg[x.pid]).length : -1;
+        const changed = r.rows.filter(x => !x.locked && asg[x.pid] && x.slot !== asg[x.pid]);
+        const bad = r2 && r2.date === d.date ? changed.filter(x => !r2.rows.some(z => z.pid === x.pid && z.slot === asg[x.pid])).length : -1;
         if (r2 && r2.date === d.date) await saveDay(c.lid, r2);
-        out.push({ date: d.date, ok: res.ok && bad === 0, changes, msg: bad > 0 ? (yErr ? 'Yahoo said: ' + yErr : bad + ' slot(s) did not stick') : (res.ok ? '' : 'Yahoo refused (' + res.status + ')' + (yErr ? ': ' + yErr : '')) });
+        out.push({ date: d.date, ok: res.ok && bad === 0, changes, msg: bad < 0 ? 'Could not verify that day on Yahoo' : bad > 0 ? (yErr ? 'Yahoo said: ' + yErr : bad + ' slot(s) did not stick') : (res.ok ? '' : 'Yahoo refused (' + res.status + ')' + (yErr ? ': ' + yErr : '')) });
       } catch (e) { out.push({ date: d.date, ok: false, msg: String(e.message || e) }); }
       report(); await new Promise(z => setTimeout(z, 700));
     }

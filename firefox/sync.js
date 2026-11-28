@@ -652,7 +652,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (orig.PlayerFilterControl !== 'AllPlayers') d = await postAt(RANK, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: 'AllPlayers' }, null, 'Player rankings all players');
       if (orig.StatDisplayType !== 'Total') d = await postAt(RANK, d, { __EVENTTARGET: 'StatDisplayType', StatDisplayType: 'Total' }, null, 'Player rankings totals');
       d = await postAt(RANK, d, { DateFilterControlSTART: start, DateFilterControlEND: end }, ['pageTitleRowRefresh', ''], 'Player rankings ' + start);
-      if (val(d, 'DateFilterControlSTART') === start && val(d, 'StatDisplayType') === 'Total') { const t = [...d.querySelectorAll('table')].find(x => x.querySelectorAll('tr').length > 50);
+      if (val(d, 'DateFilterControlSTART') === start && val(d, 'DateFilterControlEND') === end && val(d, 'StatDisplayType') === 'Total') { const required = ['Name', 'g', 'pts', '3', 'reb', 'ast', 'stl', 'blk', 'fg%', 'fga', 'ft%', 'fta', 'to'];
+        const t = [...d.querySelectorAll('table')].find(table => {
+          const row = table.querySelector('tr');
+          const columns = row ? [...row.children].map(cell => cell.textContent.trim()) : [];
+          return required.every(name => columns.includes(name));
+        });
         if (t) { const head = [...t.querySelector('tr').children].map(c => c.textContent.trim()); const ix = k => head.indexOf(k); out = {};
           [...t.querySelectorAll('tr')].slice(1).forEach(r => { const c = [...r.children].map(x => x.textContent.trim()); const n = c[ix('Name')]; const g = num(c[ix('g')]); if (!n || n === 'Name' || !g) return;
             const fga = num(c[ix('fga')]), fta = num(c[ix('fta')]); out[n] = [g, num(c[ix('pts')]), num(c[ix('3')]), num(c[ix('reb')]), num(c[ix('ast')]), num(c[ix('stl')]), num(c[ix('blk')]), Math.round(num(c[ix('fg%')]) * fga), fga, Math.round(num(c[ix('ft%')]) * fta), fta, num(c[ix('to')])]; }); } }
@@ -676,6 +681,34 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const done = [...want].filter(st => addDay(st, 6) < t0 && !all['pjact:' + st]).sort();
     if (done.length) { const st = done[0]; const tk = 'pjactTry:' + st; if (all[tk] && Date.now() - all[tk] < 6 * 3600e3) return; log('last week\'s results');
       const r = await bbmRange(st, addDay(st, 6)); await put(r ? { ['pjact:' + st]: { ts: Date.now(), start: st, by: r } } : { [tk]: Date.now() }); } }
+  // Retry one recently finished Yahoo day at a time. An earlier preview cannot prove who started.
+  function finishedLineupDate(today, lineups, lastAttempt) {
+    for (let offset = 1; offset <= 7; offset++) {
+      const date = addDay(today, -offset);
+      if ((!lineups[date] || !lineups[date].final) && date !== lastAttempt) return date;
+    }
+    return null;
+  }
+  function dailyResultDate(today, all) {
+    const cutoff = addDay(today, -42);
+    const dates = new Set();
+    Object.keys(all).filter(k => k.startsWith('ylu:')).forEach(k => {
+      Object.entries(all[k] || {}).forEach(([date, snapshot]) => {
+        if (snapshot && snapshot.final && date >= cutoff && date < today && !all['pjday:' + date] &&
+          (date !== all.pjdayTryDate || Date.now() - all.pjdayTry >= 24 * 3600e3)) dates.add(date);
+      });
+    });
+    return [...dates].sort().pop() || null;
+  }
+  async function dailyPlayerResults(all, log) {
+    if (Date.now() - (all.pjdayTry || 0) < 6 * 3600e3) return;
+    const date = dailyResultDate(usToday(), all);
+    if (!date) return;
+    await put({ pjdayTry: Date.now(), pjdayTryDate: date });
+    log('daily player results');
+    const by = await bbmRange(date, date);
+    if (by) await put({ ['pjday:' + date]: { ts: Date.now(), date, by } });
+  }
   async function syncLeague(y0, mode, onStep) {
     if (lockBy) await put({ syncLock: { ts: Date.now(), by: lockBy } });
     TR = []; const st = { lid: y0.lid, league: y0.league, mode, ts: Date.now(), ok: false }; const log = s => onStep && onStep((y0.league || 'league') + ': ' + s);
@@ -694,7 +727,24 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         for (let d = addDay(d0, 1); d <= end; d = addDay(d, 1)) { const e = old[d]; if (e && sig(e.rows) === ySig && Date.now() - e.ts < 2 * 3600e3) continue;
           try { const r = root.YPARSE(html(await req(`${YH}/nba/${y.lid}/${y.tid}/team?date=${d}`, null, 'Yahoo lineup ' + d))); if (r && r.date === d && r.rows.length) up[d] = { ts: Date.now(), rows: r.rows.map(luRow), empty: r.empty || [] }; }
           catch (e) { if (e.auth) throw e; trace('Yahoo lineup ' + d, false, e.message); } }
-        if (Object.keys(up).length) { const cur = (await ST().get(k))[k] || {}; await put({ [k]: Object.assign({}, cur, up) }); } } catch (e) { if (e.auth) throw e; }
+        const retryKey = 'yluFinalTry:' + y.lid;
+        const attempt = all[retryKey] || {};
+        const finished = finishedLineupDate(usToday(), old, Date.now() - (attempt.ts || 0) < 24 * 3600e3 ? attempt.date : null);
+        if (finished && Date.now() - (attempt.ts || 0) >= 6 * 3600e3) {
+          await put({ [retryKey]: { ts: Date.now(), date: finished } });
+          try {
+            const r = root.YPARSE(html(await req(`${YH}/nba/${y.lid}/${y.tid}/team?date=${finished}`, null, 'Yahoo finished lineup ' + finished)));
+            if (r && r.date === finished && r.rows.length) up[finished] = { ts: Date.now(), rows: r.rows.map(luRow), empty: r.empty || [], final: true };
+          } catch (e) { trace('Yahoo finished lineup ' + finished, false, e.message); }
+        }
+        if (Object.keys(up).length) {
+          const cur = (await ST().get(k))[k] || {};
+          Object.entries(up).forEach(([date, snapshot]) => {
+            if (!cur[date] || !cur[date].final || snapshot.final) cur[date] = snapshot;
+          });
+          await put({ [k]: cur });
+        }
+      } catch (e) { if (e.auth) throw e; }
       // this week's Matchup Monster: if it fails (BBM down or showing no results), the Yahoo side of the sync still runs, and the
       // panel builds the week from BBM's projections instead
       log('this week'); let m;
@@ -773,6 +823,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       } catch (e) { trace('Yahoo league weeks', false, e.message); } }
       // the projection scorecard (Basketball Monster against Yahoo, against what players did); never stops the rest of the sync
       try { await projLog(y, Object.assign({}, all, await ST().get(null)), log); } catch (e) { trace('Projection scorecard', false, e.message); }
+      try { await dailyPlayerResults(await ST().get(null), log); } catch (e) { trace('Daily player results', false, e.message); }
       // the NBA schedule (every team's game dates for the season): fetched whenever it's missing or 3 days old
       // the NBA schedule ships with the add-on (it doesn't change); once a week the sync also tries NBA's own file, which adds
       // the NBA Cup knockout games once they're set. If NBA's site refuses, nothing changes and nothing is reported.
@@ -865,12 +916,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     await put({ yFindTs: Date.now(), yFindTrace: TR }); TR = t0; return out;
   }
   // ---------- housekeeping, once a day: drop what's no longer used or too old to matter (a smaller store loads faster) ----------
-  async function tidy(all) { const t0 = usToday(), cut14 = addDay(t0, -14), cut7 = addDay(t0, -7); const rm = []; const set = {};
+  async function tidy(all) { const t0 = usToday(), cut14 = addDay(t0, -14), lineupCutoff = addDay(t0, -42); const rm = []; const set = {};
     Object.keys(all).forEach(k => { const v = all[k];
       if (/^(yauth|ydisc|ydiscErr|yconnDraft|yReadOnly|yThrottle|ylabels|mmCmd|dockMode|dockOpen|dockKey|dockZoom|dockBlocked|lgwkTry:.*)$/.test(k) || /^(yadds|ywaiv|yset):/.test(k)) rm.push(k);
       else if (/^mmw:/.test(k) && v && v.end && v.end < cut14) rm.push(k);
       else if (/^bbmFail:/.test(k) && v && Date.now() - v.ts > 7 * 864e5) rm.push(k);
-      else if (/^ylu:/.test(k) && v) { const keep = Object.fromEntries(Object.entries(v).filter(([d]) => d >= cut7)); if (Object.keys(keep).length !== Object.keys(v).length) set[k] = keep; }
+      else if (k.startsWith('pjday:') && k.slice(6) < lineupCutoff) rm.push(k);
+      else if (/^ylu:/.test(k) && v) { const keep = Object.fromEntries(Object.entries(v).filter(([d]) => d >= lineupCutoff)); if (Object.keys(keep).length !== Object.keys(v).length) set[k] = keep; }
       else if (k === 'yCmd' && v && (v.done || Date.now() - v.ts > 864e5)) rm.push(k); });
     if (rm.length) await ST().remove(rm); set.tidyTs = Date.now(); await put(set); return rm.length; }
   // one entry point for the panel and the background: decides full vs light, skips if fresh, one sync at a time

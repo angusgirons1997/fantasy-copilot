@@ -250,17 +250,22 @@
   // next-week forecast from before) against Yahoo's final results. Fits how wide the forecasts should be (the spread multiplier that
   // makes them most likely given what happened) and scores them: the Brier score (0 = perfect, 0.25 = a coin flip). ----
   const resVal = (st, c) => !st ? null : c === 'fg%' ? (st['fg%'] != null ? st['fg%'] : st.fga ? st.fg / st.fga : null) : c === 'ft%' ? (st['ft%'] != null ? st['ft%'] : st.fta ? st.ft / st.fta : null) : st[c];
+  const forecastDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+  // Use the same league day boundary as sync.js. Unknown timestamps cannot establish a pre-week forecast.
+  const beforeWeek = (ts, start) => Number.isFinite(ts) && Number.isFinite(new Date(ts).getTime()) &&
+    typeof start === 'string' && forecastDay.format(new Date(ts)) < start;
   function forecastPairs(ST, lid) { const pairs = []; const weeks = new Set();
-    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams || !fc.pairs) return; weeks.add(fc.start);
+    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams || !fc.pairs || !beforeWeek(fc.ts, fc.start)) return; const count = pairs.length;
       fc.pairs.forEach(m => { const A = lw.teams[m.a], B = lw.teams[m.b]; if (!A || !B) return;
-        Object.entries(m.cp).forEach(([c, q]) => { const a = resVal(A.st, c), b = resVal(B.st, c); if (a == null || b == null || isNaN(a) || isNaN(b) || a === b) return; pairs.push({ p: q, y: (c === 'to' ? a < b : a > b) ? 1 : 0, s: fc.sdMul || 1, c, w: fc.week, src: 'league' }); }); }); });
-    Object.keys(ST).filter(k => k.startsWith('h2hfc:' + lid + ':')).forEach(k => { const st = k.split(':').pop(); if (weeks.has(st)) return; const fc = ST[k], res = ST['h2hres:' + lid + ':' + st]; if (!fc || !res || !res.me || !res.opp) return;
+        Object.entries(m.cp).forEach(([c, q]) => { const a = resVal(A.st, c), b = resVal(B.st, c); if (a == null || b == null || isNaN(a) || isNaN(b) || a === b) return; pairs.push({ p: q, y: (c === 'to' ? a < b : a > b) ? 1 : 0, s: fc.sdMul || 1, c, w: fc.start, src: 'league' }); }); });
+      if (pairs.length > count) weeks.add(fc.start); });
+    Object.keys(ST).filter(k => k.startsWith('h2hfc:' + lid + ':')).forEach(k => { const st = k.split(':').pop(); if (weeks.has(st)) return; const fc = ST[k], res = ST['h2hres:' + lid + ':' + st]; if (!fc || !res || !res.me || !res.opp || !beforeWeek(fc.ts, st)) return;
       Object.entries(fc.cats || {}).forEach(([c, q]) => { const a = resVal(res.me, c), b = resVal(res.opp, c); if (a == null || b == null || isNaN(a) || isNaN(b) || a === b) return; pairs.push({ p: q, y: (c === 'to' ? a < b : a > b) ? 1 : 0, s: fc.sdMul || 1, c, w: st, src: 'mine' }); }); });
     return pairs; }
   // ---- the field: what each team actually produced against what its roster projected before the week (streaming, lineups,
   // injuries all show up here). Per category, actual ÷ projected, for your opponents and for you. ----
   function uplift(ST, lid) { const R = { opp: {}, me: {} }; let weeks = 0;
-    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && fc.tot && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams) return; weeks++;
+    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && fc.tot && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams || !beforeWeek(fc.ts, fc.start)) return; weeks++;
       Object.entries(fc.tot).forEach(([tid, pr]) => { const a = lw.teams[tid]; if (!a || !a.st) return; const side = String(tid) === String(fc.me) ? R.me : R.opp;
         ['p', '3', 'r', 'a', 's', 'b', 'to', 'fg', 'ft', 'fga', 'fta', '2d'].forEach(c => { if (pr[c] > 0 && a.st[c] != null) { const o = side[c] = side[c] || { a: 0, p: 0, n: 0 }; o.a += a.st[c]; o.p += pr[c]; o.n++; } });
         if (pr.g && a.games && a.games.played) { const o = side.g = side.g || { a: 0, p: 0, n: 0 }; o.a += a.games.played; o.p += pr.g; o.n++; } }); });

@@ -177,13 +177,44 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function objFor(lg, y, isNext) { const sc = scoringOf(lg).mode; if (sc !== 'cats') return sc; const po = playoffWeek(lg, y); const tw = thisWeekNo(y); if (!po || !tw) return sc; return (tw + (isNext ? 1 : 0)) >= po ? 'win' : 'cats'; }
   // ---- availability: never recommend a player another team has. Three Yahoo sources, most direct last: every team's roster
   // (league scan), the transactions since that scan, and Yahoo's own roster status for each player the plan wants to add ----
-  function takenSet(y) { const out = new Set(); if (!y) return out; const me = String(y.tid);
-    const lg = ST['lgscan:' + y.lid]; const since = lg ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(lg.ts)) : '0';
-    if (lg && lg.teams && Date.now() - lg.ts < 4 * 864e5) lg.teams.forEach(t => { if (String(t.tid) !== me) (t.players || []).forEach(n => out.add(K(n))); });
-    const tx = ST['tx:' + y.lid]; if (tx && tx.rows) tx.rows.filter(r => (txDate(r) || '') >= since && String(r.tid) !== me).sort((a, b) => ((txDate(a) || '') + String(a.mins || 0).padStart(4, '0')) < ((txDate(b) || '') + String(b.mins || 0).padStart(4, '0')) ? -1 : 1)
-      .forEach(r => (r.players || []).forEach(n => { if (r.add) out.add(K(n)); else if (r.drop) out.delete(K(n)); }));
-    const av = ST['yavail:' + y.lid] || {}; Object.entries(av).forEach(([n, v]) => { const age = Date.now() - v.ts; if (v.st === 'taken' && age < 12 * 3600e3) out.add(K(n)); else if ((v.st === 'FA' || v.st === 'W') && age < 3 * 3600e3) out.delete(K(n)); });
-    return out; }
+  const yahooRosterClock = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
+  function takenSet(y) {
+    const out = new Set(); if (!y) return out;
+    const me = String(y.tid), now = Date.now(), updated = new Map();
+    const record = (name, taken, at) => {
+      const key = K(name);
+      if (taken) out.add(key); else out.delete(key);
+      updated.set(key, at);
+    };
+    const scan = ST['lgscan:' + y.lid];
+    const scanTime = scan && Number.isFinite(scan.ts) ? yahooRosterClock.format(scan.ts) : '';
+    if (scanTime && scan.teams && now - scan.ts < 4 * 864e5) {
+      scan.teams.forEach(t => {
+        if (String(t.tid) !== me) (t.players || []).forEach(n => record(n, true, scanTime));
+      });
+    }
+    const tx = ST['tx:' + y.lid];
+    ((tx && tx.rows) || []).map(r => {
+      const day = txDate(r), mins = r.mins || 0;
+      const clock = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+      return { r, at: day ? day + ' ' + clock : '' };
+    }).filter(({ r, at }) => at && at > scanTime && String(r.tid) !== me && (r.add || r.drop))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .forEach(({ r, at }) => (r.players || []).forEach(n => record(n, !!r.add, at)));
+
+    const av = ST['yavail:' + y.lid] || {};
+    Object.entries(av).forEach(([name, v]) => {
+      if (!v || !Number.isFinite(v.ts)) return;
+      const taken = v.st === 'taken', free = v.st === 'FA' || v.st === 'W';
+      if ((!taken && !free) || now - v.ts >= (taken ? 12 : 3) * 3600e3) return;
+      const at = yahooRosterClock.format(v.ts);
+      // A player lookup cannot undo a newer transaction or roster observation.
+      if (at > (updated.get(K(name)) || '')) record(name, taken, at);
+    });
+    return out;
+  }
   const availOf = (y, n) => { const v = y && (ST['yavail:' + y.lid] || {})[n]; return v && Date.now() - v.ts < (v.st === 'taken' ? 12 : 1.5) * 3600e3 ? v : null; };
   const availBusy = {};
   // ask Yahoo about the players the plan wants to add that haven't been checked lately (a few at a time; the panel re-plans when the answers land)
@@ -324,7 +355,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     { const MI = modelFor(m.league); if (BD && MI) { const vId = {}; BD.mine.forEach(x => vId[x.id] = x.val);
       const val = n => { const id = MI.find(n); return id && vId[id] != null ? vId[id] : null; };
       const cost = (f, k) => { const a = MI.find(f), d = MI.find(k); return a && d && vId[d] != null && vId[a] == null ? BD.swap(a, d).g : null; };
-      const picks = bd && bd.worth && (isNext || !bd.wait) ? [{ add: bd.add, drop: bd.dropName, season: bd.season, picked: bd.chosen }] : [];
+      const picks = bd && bd.worth && (isNext || !bd.wait) ? [{ add: bd.add, drop: bd.dropName, season: bd.season, picked: bd.chosen, waitIfWorse: !isNext && !seasonState(m.league).last }] : [];
       // the board's pick must be plannable even when Matchup Monster's free-agent list doesn't carry him (otherwise Week and Team
       // would show no pickup while Players shows one): fill him in from Basketball Monster's projections and the NBA schedule
       if (picks.length && window.CTX && window.CTX.fillRows) { const meS = s.swap ? 1 : 0; if (!model.players.some(pl => pl.side === meS && pl.type === 'fa' && K(pl.name) === K(bd.add))) { try {
@@ -338,7 +369,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!isNext && y) { const yo = yOut(y); const outIds = new Set((y.rows || []).filter(r => HARD_OUT.test(tag(r.inj)) && idmap[r.pid]).map(r => idmap[r.pid])); const meS = s.swap ? 1 : 0;
       if (yo.size) model = Object.assign({}, model, { players: model.players.map(pl => { if (pl.side !== meS || pl.type === 'fa') return pl; const t = yo.get(K(pl.name)) || (pl.bbm && outIds.has(pl.bbm) ? 'O' : null);
         return t ? Object.assign({}, pl, { inj: t, games: pl.games.map(g => g ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
-    const p = E.plan(model, opts); p.bd = bd;
+    const p = E.plan(model, opts);
+    if (bd && p.boardWait) { bd.wait = true; bd.why = 'week'; }
+    p.bd = bd;
     // self-check: the plan must carry out exactly the pickup the one measure chose (kept in Diagnostics if it ever doesn't)
     if (!isNext && bd && bd.worth && !bd.wait) { const m0 = p.moves[0]; const ok = !m0 || (K(m0.add) === K(bd.add) && K(m0.drop || '') === K(bd.dropName)); const k = 'selfcheck:uni:' + m.league;
       if (!ok && (!ST[k] || ST[k].add !== bd.add)) { ST[k] = { ts: Date.now(), add: bd.add, drop: bd.dropName, planned: m0 ? m0.add + ' for ' + m0.drop : null }; browser.storage.local.set({ [k]: ST[k] }); } }
@@ -388,9 +421,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function adviceCheck(lg) { const y = yrFor(lg); const r = y && window.ADVICE ? window.ADVICE.score(ST, { weeks: 4 })[y.lid] : null;
     const f = x => x == null || !isFinite(x) ? '–' : (x > 0 ? '+' : '') + x.toFixed(2); const pc = x => Math.round(x * 100) + '%'; const cl = x => x > 0 ? 'plus' : x < 0 ? 'minus' : '';
     const h = '<div style="margin-top:8px"><b>Does the advice win?</b>';
-    if (!r || !r.scored) return h + `<div class="sub">Builds from the end of next week: each week's top pickup is checked against what the players actually did over the following 4 weeks${r && r.decisions ? ` (${r.decisions} week${r.decisions === 1 ? '' : 's'} of advice logged so far)` : ''}.</div></div>`;
-    const vs = [['bbm', "Basketball Monster's top free agent"], ['hot', "Yahoo's most added"]].filter(([k]) => r[k]).map(([k, n]) => `<div class="sub">Against ${n}: <span class="${cl(r[k].boardMinus)}">${f(r[k].boardMinus)}</span> a week, better in ${pc(r[k].boardBetter)} of ${r[k].n} weeks.</div>`).join('');
-    return h + `<div class="sub">The co-pilot's pickup: predicted ${f(r.pick.pred)}, actually <span class="${cl(r.pick.real)}">${f(r.pick.real)}</span> categories won a week against your league; better than holding in ${pc(r.pick.positive)} of ${r.scored} weeks.</div>${vs}${r.scored < 8 ? '<div class="sub">Too few weeks to judge yet: an early signal only.</div>' : ''}</div>`; }
+    if (!r || !r.scored) return h + `<div class="sub">Waiting for finished league weeks and player results after the logged pickups${r && r.decisions ? ` (${r.decisions} week${r.decisions === 1 ? '' : 's'} of advice logged so far)` : ''}.</div></div>`;
+    const vs = [['bbm', 'top free agent'], ['hot', 'most-added player']].filter(([k]) => r[k]).map(([k, n]) => `<div class="sub">Against ${n}: <span class="${cl(r[k].boardMinus)}">${f(r[k].boardMinus)}</span> a week, better in ${pc(r[k].boardBetter)} of ${r[k].n} decisions (${r[k].weeks} shared follow-up weeks).</div>`).join('');
+    return h + `<div class="sub">The co-pilot's pickup: predicted ${f(r.pick.pred)} (${r.pick.predN} of ${r.scored} with comparable predictions), estimated <span class="${cl(r.pick.real)}">${f(r.pick.real)}</span> categories won a week against your league; better than holding in ${pc(r.pick.positive)} of ${r.scored} decisions.</div><div class="sub">${r.complete} with all ${r.horizonWeeks} follow-up weeks, ${r.partial} partial. Estimates use full-week player stats and do not account for starting slots.</div>${vs}${r.scored < 8 ? '<div class="sub">Too few weeks to judge yet: an early signal only.</div>' : ''}</div>`; }
   function forecastCheck(lg) { const y = yrFor(lg); if (!y || !window.CTX.calibrate) return ''; const c = window.CTX.calibrate(ST, y.lid); const pc = x => Math.round(x * 100);
     if (!c.n) return `<div style="margin-top:8px"><b>Forecast check</b><div class="sub">Builds from next week: every matchup in your league is forecast before it starts and checked against Yahoo's result.</div></div>` + fieldAndProjections(lg);
     const skill = c.brier != null ? Math.round((1 - c.brier / 0.25) * 100) : null;
@@ -496,6 +529,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // shortcut: with an empty roster spot the number shown is with his best drop (a plain add is at least that); the Yahoo card asks Analyze Add/Drop for the plain add
     b.list = Object.entries(best).map(([id, ds]) => { ds.sort((x, y) => y.d - x.d); return { id, drop: b.open ? null : ds[0].drop, you: Math.round(ds[0].d * 99), gain: ds[0].d * nc, atLeast: !!b.open,
       alt: ds[1] ? { drop: ds[1].drop, you: Math.round(ds[1].d * 99) } : null }; }).sort((x, y) => y.gain - x.gain).slice(0, 30);
+    b.predictedGain = (add, drop) => { const d = pair[add + '|' + drop]; return Number.isFinite(d) ? d * nc : null; };
     b.you = (add, drop) => { const d = pair[add + '|' + drop]; return d == null ? null : Math.round(d * 99); }; b.ts = F.ts; b.pool = ok;
     // shortcut: the week planner's stream costing still prices pairs Basketball Monster didn't list on the old measure; the Matchup phase replaces it
     const s0 = b.swap; b.swap = (a, d) => { const x = pair[a + '|' + d]; const r = s0(a, d); return x == null ? r : Object.assign({}, r, { g: x * nc }); };
@@ -555,10 +589,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const bar = pick99(lg); const pk = Array.isArray(s.pickAdds) ? null : (s.pickAdds || {})[0]; let chosen = pk ? B.list.find(x => K(M.P[x.id].n) === K(pk)) : null;
     const fd = chosen && (s.forceDrop || {})[K(M.P[chosen.id].n)]; let drop = chosen ? chosen.drop : null; if (fd) { const d = B.order.find(o => K(M.P[o.id].n) === fd); if (d) drop = d.id; }
     const top = chosen || B.list[0]; drop = drop || top.drop; const you = drop === top.drop ? top.you : B.you(top.id, drop);
-    // timing from Matchup Monster's game grid: adding now costs this week when the drop has more games left this week than the add
+    // Show scheduled games for context. The lineup planner decides whether the move hurts this week.
     const mw = mmWeek(lg); const ga = gamesLeft(mw, top.id), gd = drop ? gamesLeft(mw, drop) : null; const adds = A ? A.left : 1;
     // the final week has no Monday to wait for: add now or not at all
-    const last = seasonState(lg).last; const worth = (!last || adds > 0) && (!!chosen || (you != null && you >= bar)); const wait = worth && !last && (!adds || (ga != null && gd != null && gd > ga));
+    const last = seasonState(lg).last; const worth = (!last || adds > 0) && (!!chosen || (you != null && you >= bar)); const wait = worth && !last && !adds;
     // 8.5.0: over Yahoo's limit, no add is possible until the roster fits (the injured-list card names the drop); an IL drop or an
     // open spot that needs an injured player moved first says so
     const rc = rosterCheck(y); const ilDrop = !!(drop && M.ilIds && M.ilIds.has(drop)); const ilMove = rc && (ilDrop || (!drop && rc.freeNow <= 0)) ? ((ilDrop ? rc.movable[0] : rc.moves[0]) || {}).name || null : null;
@@ -567,17 +601,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // ---- advice log: the board's pick, its top 10 and two simple alternatives, once a day per league. A raw record only (it never
   // feeds advice): tools/advice-backtest.js later checks each pick on what the players actually did, against its prediction and
   // against the alternatives: Basketball Monster's top free agent and Yahoo's most added, each with its own best drop. ----
-  function logAdvice(lg) { const y = yrFor(lg); const B = boardFor(lg), M = modelFor(lg); if (!y || !y.lid || !B || !M || !B.list.length) return;
+  function logAdvice(lg, plannedPick) { const y = yrFor(lg); const B = boardFor(lg), M = modelFor(lg); if (!y || !y.lid || !B || !M || !B.list.length) return;
     const k = 'advlog:' + y.lid, day = usToday(); const old = ST[k] || { v: 1, log: [] }; if (old.log.length && old.log[old.log.length - 1].day === day) return;
-    const pk = boardPick(lg); if (!pk) return; const n = id => id ? M.P[id].n : null, r4 = x => +x.toFixed(4); const kp = boardKeep(lg, M);
+    const pk = plannedPick || boardPick(lg); if (!pk) return;
+    const rc = rosterCheck(y); const openSlot = !!(B.open && rc && rc.freeNow > 0 && !rc.illegal && !pk.over);
+    const n = id => id ? M.P[id].n : null, r4 = x => +x.toFixed(4); const kp = boardKeep(lg, M);
     const fas = M.L.fas.filter(id => !kp.block.has(id) && !kp.taken.has(K(M.P[id].n)));
-    const alt = id => { if (!id) return null; if (B.open) return { add: n(id), drop: null, gain: r4(B.swap(id, null).g) }; let b = null; B.order.slice(0, 10).forEach(o => { const g = B.swap(id, o.id).g; if (!b || g > b.g) b = { drop: o.id, g }; }); return b && { add: n(id), drop: n(b.drop), gain: r4(b.g) }; };
+    const alt = id => { if (!id) return null; if (B.open) return { add: n(id), drop: null, openSlot, gain: null }; let b = null; B.order.slice(0, 10).forEach(o => { const g = B.swap(id, o.id).g; if (!b || g > b.g) b = { drop: o.id, g }; }); return b && { add: n(id), drop: n(b.drop), gain: r4(b.g) }; };
     const bbmTop = fas.slice().sort((a, b) => window.H2H.worth(M.ctx, b, 'ros') - window.H2H.worth(M.ctx, a, 'ros'))[0];
     const hotId = fas.map(id => ({ id, t: M.trend(n(id)) })).filter(x => x.t && (x.t.net || 0) > 0).sort((a, b) => (b.t.net || 0) - (a.t.net || 0)).map(x => x.id)[0];
     const wkEnd = y.weekStart && y.weekStart <= day && y.weekEnd >= day ? y.weekEnd : addDay(day, 6 - (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7);
-    const e = { day, week: y.week || null, weekEnd: wkEnd, punt: B.punt || null, cats: M.ctx.cats, weeks: +B.weeks.toFixed(2), sdMul: M.ctx.sdMul || 1, bar: pk.bar,
-      pick: { add: pk.add, drop: pk.dropName, you: pk.you, worth: pk.worth, wait: pk.wait, chosen: pk.chosen },
-      list: B.list.slice(0, 10).map(x => ({ add: n(x.id), drop: n(x.drop), you: x.you })), bbm: alt(bbmTop), hot: alt(hotId), roster: B.mine.map(x => n(x.id)) };
+    const e = { day, week: y.week || null, weekEnd: wkEnd, punt: B.punt || null, cats: M.ctx.cats, weeks: +B.weeks.toFixed(2), sdMul: M.ctx.sdMul || 1, bar: pk.bar, gainScope: 'allCategories',
+      pick: { add: pk.add, drop: pk.dropName, openSlot: openSlot && pk.open, you: pk.you, gain: pk.drop ? B.predictedGain(pk.id, pk.drop) : null, worth: pk.worth, wait: pk.wait, chosen: pk.chosen },
+      list: B.list.slice(0, 10).map(x => ({ add: n(x.id), drop: n(x.drop), openSlot: openSlot && !x.drop, you: x.you, gain: x.drop ? x.gain : null })), bbm: alt(bbmTop), hot: alt(hotId), roster: B.mine.map(x => n(x.id)) };
     ST[k] = { v: 1, log: old.log.concat([e]).slice(-500) }; browser.storage.local.set({ [k]: ST[k] }); }
   // ---- reads on your players (owner's review 25 Nov): one verdict each, from Basketball Monster's numbers only.
   //   best: his best free agent in Find Free Agents (the same free agents Pickups offers: not your recent drops or players taken)
@@ -779,7 +815,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const tot = {}; const tw = id => { const v = window.H2H.teamWeek(M.ctx, T[id].ids, 'next'); tot[id] = Object.fromEntries(Object.entries(v.m).map(([k, x]) => [k, +x.toFixed(2)])); tot[id].g = +v.games.toFixed(1); return v; };
           const out = pr.map(([a, b]) => { const A = T[String(a)], B = T[String(b)]; if (!A || !B) return null; const r = window.H2H.matchup(M.ctx, tw(String(a)), tw(String(b))); return { a: String(a), b: String(b), cp: Object.fromEntries(M.ctx.cats.map(c => [c, +r.cp[c].toFixed(3)])) }; }).filter(Boolean);
           if (out.length) { ST[fk] = { ts: Date.now(), week: wN, start: nx.start, sdMul: M.ctx.sdMul || 1, me: M.L.me, pairs: out, tot }; browser.storage.local.set({ [fk]: ST[fk] }); } } catch (e) { console.error(e); } finally { M.ctx.valuing = was; } } } }
-    try { logAdvice(lg); } catch (e) { console.error(e); } // the advice backtest's raw material
+    try { logAdvice(lg, pThis && pThis.bd); } catch (e) { console.error(e); } // the advice backtest's raw material
     const stale = Date.now() - m.ts > 3 * 3600e3;
     // the hero is Basketball Monster's Matchup Monster for the week shown (bbmView), nothing of the planner's own odds
     const q = bbmView(pNext ? nextOf(m) : m, p); const W = q ? q.W.plan : null;
@@ -853,8 +889,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const rep = { at: new Date().toISOString(), version: (browser.runtime && browser.runtime.getManifest ? browser.runtime.getManifest().version : ''), store: Object.fromEntries(keep.map(k => [k, ST[k]])) };
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(rep)], { type: 'application/json' })); a.download = 'copilot-test-data.json'; document.body.appendChild(a); a.click(); a.remove(); toast('Saved to Downloads', 'ok'); };
     // the forecast check's and the advice backtest's raw material (allow-list: projections, rosters, schedules, forecasts, results,
-    // the advice log and player weeks; never sign-in data)
-    const fdl = $('fcDl'); if (fdl) fdl.onclick = () => { const keep = Object.keys(ST).filter(k => /^(lgweek|lgfc|h2hfc|h2hres|track|ysched|lgscan|yr|ystand|ysetp|sset|calib|bx|ytrend|ylive|advlog|pjlog|pjact):/.test(k) || /^(idmap|yidmap|activeLeague)$/.test(k));
+    // the advice log, lineups and player results; never sign-in data)
+    const fdl = $('fcDl'); if (fdl) fdl.onclick = () => { const keep = Object.keys(ST).filter(k => /^(lgweek|lgfc|h2hfc|h2hres|track|ysched|lgscan|yr|ystand|ysetp|sset|calib|bx|ytrend|ylive|advlog|pjlog|pjact|pjday|ylu):/.test(k) || /^(idmap|yidmap|activeLeague)$/.test(k));
       const rep = { at: new Date().toISOString(), version: (browser.runtime && browser.runtime.getManifest ? browser.runtime.getManifest().version : ''), store: Object.fromEntries(keep.map(k => [k, ST[k]])) };
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(rep)], { type: 'application/json' })); a.download = 'copilot-forecast-data.json'; document.body.appendChild(a); a.click(); a.remove(); toast('Saved to Downloads', 'ok'); };
     const dl = $('diagDl'); if (dl) dl.onclick = () => { const keep = Object.keys(ST).filter(k => /^(selfcheck:|bbmFail:|sync:|diag|hist:|track:|sset:|idmap|fullsync:|ysetp:|yWeek|bxTrace:|ypage|yidmap|yr:|tx:|ylive:|ystand:|nbaErr|yadds:|selftest|health$|wiped$|yFindTrace$|ymine$|leagueList$|nextDue$|syncLock$|installId$)/.test(k)); if (ST.bbmAuth) { keep.push('bbmAuthInfo'); ST.bbmAuthInfo = { user: !!ST.bbmAuth.user, lastOk: ST.bbmAuth.lastOk, lastErr: ST.bbmAuth.lastErr, fails: ST.bbmAuth.fails }; } keep.push('nbaschedInfo'); ST.nbaschedInfo = ST.nbasched ? { ts: ST.nbasched.ts, teams: Object.keys(ST.nbasched.by || {}).length } : null; const rep = { at: new Date().toISOString(), version: (browser.runtime && browser.runtime.getManifest ? browser.runtime.getManifest().version : ''), plan: p ? { W: p.W, adds: p.adds, moves: p.moves.map(x => ({ add: x.add, drop: x.drop, il: x.il, week: x.week, futWk: x.futWk, alts: (x.alts || []).map(a => a.add) })), recon: p.recon, fit: p.fit, ms: p.ms } : null, store: Object.fromEntries(keep.map(k => [k, ST[k]])) };
@@ -1126,7 +1162,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!B.list.length) return h + `<div class="strnone">Find Free Agents lists no available free agent for any player you'd drop (your keeps, injured-list spots and recent adds are never drops).</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
     if (bd && bd.over) h += `<div class="hl">Fix your roster first</div><div class="sub hls">Yahoo won't take any pickup until ${bd.over > 1 ? bd.over + ' players are' : 'one player is'} dropped: see Who to drop above.</div>`;
     else if (bd && bd.worth && !bd.wait) h += `<div class="hl">Add <b class="plus">${esc(bd.add)}</b>${bd.dropName ? `, drop <b>${esc(bd.dropName)}</b>${bd.ilDrop && bd.ilMove ? ` (injured list), then move <b>${esc(bd.ilMove)}</b> into his spot` : ''}` : bd.ilMove ? ` after moving <b>${esc(bd.ilMove)}</b> to the injured list (no drop needed)` : ' into your empty roster spot'}${mv ? ` on ${esc(fmtD(mv.date))}` : ''}</div><div class="sub hls"><b class="plus">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season${bd.chosen ? ' · your pick' : ''}</div>`;
-    else if (bd && bd.worth) h += `<div class="hl"><b>${esc(bd.add)}</b> is the best pickup: wait until Monday</div><div class="sub hls">${bd.why === 'adds' ? 'No adds left this week.' : `${esc(sur(bd.dropName))} has ${bd.gd} game${bd.gd === 1 ? '' : 's'} left this week and ${esc(sur(bd.add))} ${bd.ga}, so adding now costs games; from Monday it's ${o99(bd.you, bd.atLeast)} of 99 a week.`}</div>`;
+    else if (bd && bd.worth) h += `<div class="hl"><b>${esc(bd.add)}</b> is the best pickup: wait until Monday</div><div class="sub hls">${bd.why === 'adds' ? 'No adds left this week.' : `The pickup would leave you worse off this matchup after checking which games fit your lineup. From Monday it's ${o99(bd.you, bd.atLeast)} of 99 a week.`}</div>`;
     else h += `<div class="hl">No free agent clears your bar</div><div class="sub hls">The best, ${esc(nm(B.list[0].id))}, adds ${o99(B.list[0].you, B.list[0].atLeast)} of 99 a week${B.list[0].drop ? ' for ' + esc(sur(nm(B.list[0].drop))) : ''}; your bar is ${of99(pick99(lg))} (Settings → Advice).</div>`;
     const H = nx ? null : weekHoles(lg, M); const NMc = c => window.STRAT.name(c); const bar = pick99(lg);
     const fillsOf = id => { if (!H || !H.play.length) return []; const z = H.fas.find(q => q.id === id); if (z) return z.fills; const cv = ((M.P[id] || {}).ros || {}).cv || {}; return H.play.filter(c => (cv[c] || 0) >= 0.5); };
@@ -1437,7 +1473,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const [out, back] = W.lineup(t.ids, yw)(d.get, d.give);
       return out > 0 && back < fairMin(lg) * out ? `Yahoo's ranks make this look uneven to them: they'd see ${Math.round(back / out * 100)}% of what they give back` : ''; };
     const real = d => d.them >= tmin && !yahooNote(d);
-    const D = ((T2 && !T2.err && T2.deals) || []).filter(d => d.you >= bar && (kind === 'all' || real(d)) && d.give.every(id => own[id] === M.L.me) && d.get.every(id => own[id] && own[id] === own[d.get[0]] && own[id] !== M.L.me)).sort((a, b) => b.you - a.you || b.them - a.them);
+    const taken = takenSet(y0);
+    const extrasStillValid = d => (!d.add || (M.P[d.add] && !own[d.add] && !taken.has(K(M.P[d.add].n)))) &&
+      (!d.drop || (own[d.drop] === M.L.me && !d.give.includes(d.drop))) &&
+      (!d.theirDrop || (own[d.theirDrop] === own[d.get[0]] && !d.get.includes(d.theirDrop)));
+    const D = ((T2 && !T2.err && T2.deals) || []).filter(d => d.you >= bar && extrasStillValid(d) && (kind === 'all' || real(d)) && d.give.every(id => own[id] === M.L.me) && d.get.every(id => own[id] && own[id] === own[d.get[0]] && own[id] !== M.L.me)).sort((a, b) => b.you - a.you || b.them - a.them);
     const spot = d => d.get.length === d.give.length ? '' : d.add ? `Includes adding ${nm(d.add)} (free agent) to fill the open spot` : d.drop ? `Includes dropping ${nm(d.drop)} to make room` : d.get.length < d.give.length ? 'The open roster spot isn\'t counted' : 'The extra player you\'d have to drop isn\'t counted';
     const row = d => { const A = anchorDrops(lg, M, d.give, d.get), yn = yahooNote(d), sp1 = spot(d);
       return `<div class="mvl tmd"><span>${esc(M.teamName(own[d.get[0]]))} <i>${d.give.length}-for-${d.get.length}${d.upgrade ? ' · upgrade' : ''}</i></span><b class="plus">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99</i><div class="sub">Get ${d.get.map(nm).join(', ')} · give ${d.give.map(nm).join(', ')}</div>${sp1 ? `<div class="sub">${sp1}</div>` : ''}${d.them < tmin ? `<div class="sub">Unlikely: they lose ${Math.abs(d.them)} of 99</div>` : ''}${yn ? `<div class="sub">${esc(yn)}</div>` : ''}${A.length ? `<div class="sub minus">Warning: after this trade ${esc(dropWords(A))}</div>` : ''}</div>`; };
@@ -1490,7 +1530,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <li><b>A pickup</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Free Agents" with each of your players as the drop, every 6 hours. The number is your projected Win% change × 99: category matchups won out of 99 a week over the rest of the season. Each free agent shows with the drop that leaves you best off (never a player in an injured-list spot, one you chose to keep, or one you added in the last two weeks). The Pickups page lists the top 30, with a guard, forward and centre filter.</li>
       <li><b>A trade</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Trades" for each of your players once a day, and "Analyze Trade" for the deal you tick on Yahoo. Both teams' Win% change is shown as category matchups won out of 99 a week. A swap shows when you gain ${of99(bar99(lg))} or more; it's realistic when they lose no more than ${Math.abs(themMin(lg))} and Yahoo's ranks look fair to them: your player's Yahoo rank is no more than ${Math.round(fairMin(lg) * 100)}% below theirs (105 for 84, not 105 for 5; 105 for 200 is a win in their eyes), or the two are within one draft round.</li>
       <li><b>Multi-player deals</b> (Finder): once a day the co-pilot builds 2-for-1 to 3-for-3 deals for every team and asks Trade Monster's Analyze Trade to score them, counting the free agent that fills an open spot or the player you'd drop. It only asks about deals the other manager could take seriously: on Basketball Monster's values, their best lineup gets back at least ${Math.round(fairMin(lg) * 100)}% of what it loses. The number shown is always Trade Monster's.</li></ul>
-      <p><b>Pickups</b> (${esc(PK.t)}). ${esc(PK.w)} <b>Best pickup</b> is the list's number 1 when it clears that bar. <b>Wait until Monday</b>: it clears the bar but the drop has more games left this week than the pickup in Matchup Monster, or you have no adds left. <b>In play this week</b>: the categories Matchup Monster gives you a 20 to 80% chance to win. Each free agent's row shows his games left this week and which of those he fills (Basketball Monster category value +0.5 or more). That is timing only: it never changes the order. Matchup Monster's own picks that aren't in your season list are added at the end as <b>This week only</b>. <b>Who to drop</b> (above the list): every player of yours, least missed first, each measured against the same free agents in Find Free Agents so the free agent cancels out. Over Yahoo's limit it starts with the steps to fix your roster. Protected players and recent adds are listed with the reason but never chosen for you. <b>Stream this week only</b> still comes from the week planner until the Matchup phase.</p>
+      <p><b>Pickups</b> (${esc(PK.t)}). ${esc(PK.w)} <b>Best pickup</b> is the list's number 1 when it clears that bar. <b>Wait until Monday</b>: it clears the bar but would hurt this matchup after checking which games fit your lineup, or you have no adds left. <b>In play this week</b>: the categories Matchup Monster gives you a 20 to 80% chance to win. Each free agent's row shows his games left this week and which of those he fills (Basketball Monster category value +0.5 or more). That is timing only: it never changes the order. Matchup Monster's own picks that aren't in your season list are added at the end as <b>This week only</b>. <b>Who to drop</b> (above the list): every player of yours, least missed first, each measured against the same free agents in Find Free Agents so the free agent cancels out. Over Yahoo's limit it starts with the steps to fix your roster. Protected players and recent adds are listed with the reason but never chosen for you. <b>Stream this week only</b> still comes from the week planner until the Matchup phase.</p>
       <p><b>Your build.</b> For each category, the co-pilot counts how many teams Basketball Monster projects you to beat from here. <i class="fd n"></i>Lost: under ${pc(th.dead)}% of teams. <i class="fd a"></i>Swing: up to ${pc(th.safe)}%. <i class="fd gr"></i>Winning: up to ${pc(th.locked)}%. <i class="fd g"></i>Locked: above that. Categories you punt always count as lost. The bands describe your team; the reads below come from the one measure.</p>
       <p><b>Reading your players.</b></p>
       <ul><li><i class="fd r"></i><b>${FIT.costs[1]}</b>: his best free agent in Basketball Monster's Find Free Agents (one Pickups offers) adds at least your pickup bar in his place, and no realistic trade does more. A drop candidate. Never an injured-list player, a keep, a recent add or a top-half player.</li>
@@ -1626,8 +1666,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const chk = {}; days.forEach(d => { chk[d.date] = dayCheck(d, lid ? actualFor(lid, d.date) : null); });
     // a player Yahoo shows playing that the plan doesn't have is settled once he's where the free starting spots put him
     const extraOpen = (d, g) => { const free = Math.max(0, slots - d.start.length); return g.extra.filter((r, i) => i < free && (r.slot === 'BN' || /^IL/.test(r.slot))); }; // beyond the free spots he'd only start in place of a planned starter, which shows as a change anyway
+    const needsChange = (d, g) => chk[d.date].known && (chk[d.date].changes > 0 || extraOpen(d, g).length > 0);
     const stripF = () => days.map(d => { const c = chk[d.date]; const g0 = groups(d, c); const games = g0.playing;
-      const rs = resOf(d.date); const running = busy && (W8.days || []).includes(d.date) && !rs; const todo = !c.known ? false : c.changes || extraOpen(d, g0).length;
+      const rs = resOf(d.date); const running = busy && (W8.days || []).includes(d.date) && !rs; const todo = needsChange(d, g0);
       const st = !d.open ? 'past' : !games ? 'none' : running ? 'busy' : rs && !rs.ok && todo ? 'fail' : !c.known ? 'unk' : todo ? 'chg' : 'ok';
       const tip = { busy: 'Setting this day on Yahoo…', fail: 'Yahoo didn\'t take this day: ' + ((rs && rs.msg) || 'press Set again'), ok: 'Set on Yahoo and checked', chg: 'Needs changes on Yahoo', unk: 'Checking Yahoo…' }[st] || '';
       return `<button class="dchip ${st}${d.date === selDay ? ' sel' : ''}" data-day="${d.date}"${tip ? ` title="${esc(tip)}"` : ''}><span>${esc(fmtD(d.date).split(',')[0])}</span><b>${new Date(d.date + 'T12:00:00Z').getUTCDate()}</b><i title="${games} of your players play">${games}</i></button>`; }).join('');
@@ -1674,11 +1715,18 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     }
     }
     // actions
-    const pl = ST['plan:' + lg]; const wd = pl ? weekDays(pl) : []; const pend = days.filter(x => x.open && chk[x.date].known && chk[x.date].changes).length;
+    const pl = ST['plan:' + lg]; const wd = pl ? weekDays(pl) : []; const pend = days.filter(x => x.open && needsChange(x, groups(x, chk[x.date]))).length;
     if (busy) h += `<div class="setbar"><span class="sub">Setting lineups on Yahoo… ${W8.results.length} of ${(W8.days || []).length} days done${W8.tab ? ' (in a background Yahoo tab)' : ''}${W8.retry ? ' · second pass' : ''}</span></div>`;
     // what happened, day by day, for half an hour after a run
-    if (W8 && W8.done && W8.results && W8.results.length && Date.now() - W8.id < 30 * 60e3) { const okN = W8.results.filter(r => r.ok).length, bad = W8.results.filter(r => !r.ok);
-      h += `<div class="setres ${bad.length ? 'bad' : 'good'}"><b>${bad.length ? `${okN} of ${W8.results.length} days set on Yahoo` : `Done: all ${W8.results.length} days set on Yahoo and checked`}</b>${W8.results.map(r => `<div class="srr"><i class="${r.ok ? 'plus' : 'minus'}">${r.ok ? '✓' : '✗'}</i>${esc(fmtD(r.date))}<span class="sub">${r.ok ? (r.changes ? r.changes + ' change' + (r.changes > 1 ? 's' : '') : 'already right') : esc(r.msg || 'failed')}</span></div>`).join('')}</div>`; }
+    if (W8 && W8.done && W8.results && W8.results.length && Date.now() - W8.id < 30 * 60e3) { const pending = new Set(days.filter(d => d.open && needsChange(d, groups(d, chk[d.date]))).map(d => d.date));
+      const results = W8.results.map(r => r.ok && pending.has(r.date) ? Object.assign({}, r, { ok: false, msg: 'Lineup still needs attention' }) : r);
+      const okN = results.filter(r => r.ok).length, expected = (W8.days || []).length || results.length;
+      const complete = okN === expected && !W8.err;
+      const needsReview = W8.results.filter(r => r.ok && pending.has(r.date)).length;
+      const summary = complete ? `Done: all ${expected} days set on Yahoo and checked` :
+        needsReview ? `${needsReview} day${needsReview === 1 ? ' still needs' : 's still need'} attention on Yahoo` :
+          `${okN} of ${expected} days set on Yahoo`;
+      h += `<div class="setres ${complete ? 'good' : 'bad'}"><b>${summary}</b>${results.map(r => `<div class="srr"><i class="${r.ok ? 'plus' : 'minus'}">${r.ok ? '✓' : '✗'}</i>${esc(fmtD(r.date))}<span class="sub">${r.ok ? (r.changes ? r.changes + ' change' + (r.changes > 1 ? 's' : '') : 'already right') : esc(r.msg || 'failed')}</span></div>`).join('')}</div>`; }
     if (!busy) { if (due.length) h += `<div class="setbar"><span class="sub">Make the pickup in step 1 first (or skip it), then set the lineups.</span></div>`;
       h += `<button class="btn ${pend ? '' : 'ghost'}" id="weekB" ${y && wd.length ? '' : 'disabled'}>${pend ? `Set lineups for the rest of the week (${pend} day${pend > 1 ? 's' : ''} need changes)` : 'Set lineups for the rest of the week'}</button>${wd.length ? `<div class="sub" style="text-align:center;margin-top:4px">${esc(fmtD(wd[0].date).split(',')[0])} ${new Date(wd[0].date + 'T12:00:00Z').getUTCDate()} to ${esc(fmtD(wd[wd.length - 1].date).split(',')[0])} ${new Date(wd[wd.length - 1].date + 'T12:00:00Z').getUTCDate()}: every day left in this matchup</div>` : ''}`;
       if (d.open && games && c.changes) h += `<button class="btn quiet" id="dayB">Only set ${esc(fmtD(d.date))}</button>`; }

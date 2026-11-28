@@ -12,6 +12,8 @@
 //   (scenario A) or the drop's (scenario B). Each scenario is scored against every other team's actual totals that week, in
 //   the categories the board scores (punts left out, as the board holds them fixed). The realized gain is A's categories won
 //   minus B's, averaged over the league: the same unit as the board's prediction (expected categories a week against the league).
+// An explicitly logged open roster spot is compared with leaving it empty.
+// Also shows a separate estimate against each actual opponent when their totals are available.
 // Limits: lineup slots are ignored (a player's whole week counts; --active 0.9 counts 90% of it), double-doubles can't be
 // moved player by player, and a dropped player's stats count even if he was hurt (that is part of what the advice risks).
 'use strict';
@@ -27,14 +29,20 @@ const out = ADVICE.score(ST, { weeks: H, active: ACTIVE });
 const f = (x, d = 3) => x == null || !isFinite(x) ? '–' : (x > 0 ? '+' : '') + x.toFixed(d); const ci = c => c ? ` (80% range ${f(c[0])} to ${f(c[1])})` : '';
 const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
 if (!Object.keys(out).length) console.log('No advice log yet: the add-on starts one (advlog:<league>) the first day the season panel opens after this version.');
-Object.values(out).forEach(r => { console.log(`\n=== ${r.league}: ${r.scored} of ${r.decisions} weekly decisions scored over the next ${r.horizonWeeks} weeks`);
-  if (!r.scored) { console.log('  nothing to score yet: needs finished Yahoo weeks (lgweek) and Basketball Monster week totals (pjact) after each decision'); return; }
+Object.values(out).forEach(r => { console.log(`\n=== ${r.league}: ${r.scored} of ${r.decisions} weekly decisions have results (${r.complete} with all ${r.horizonWeeks} follow-up weeks, ${r.partial} partial)`);
+  if (!r.scored) { console.log('  nothing to score yet: needs completed matchup results and player totals after each decision'); return; }
+  console.log('  rough estimate from full-week stats. Starting slots are not modeled.');
   console.log('  units: categories a week against the league (the board\'s own unit); hold = 0');
-  console.log(`  board's pick: predicted ${f(r.pick.pred)}, realized ${f(r.pick.real)}${ci(r.pick.realCI)}; realized ÷ predicted ${f(r.pick.ratio, 2)}${ci(r.pick.ratioCI && r.pick.ratioCI.map(x => +x.toFixed(2)))}; better than holding in ${pct(r.pick.positive)}`);
+  console.log(`  board's pick: predicted ${f(r.pick.pred)} (${r.pick.predN} of ${r.scored} with comparable predictions), realized ${f(r.pick.real)}${ci(r.pick.realCI)}; realized ÷ predicted ${f(r.pick.ratio, 2)}${ci(r.pick.ratioCI && r.pick.ratioCI.map(x => +x.toFixed(2)))}; better than holding in ${pct(r.pick.positive)}`);
   console.log(`  picks above your pickup bar: ${r.worth.n}, realized ${f(r.worth.real)} · below it: ${r.notWorth.n}, realized ${f(r.notWorth.real)}`);
-  [['bbm', "Basketball Monster's top free agent"], ['hot', "Yahoo's most added"]].forEach(([b, lbl]) => { const x = r[b]; if (!x) return;
-    console.log(`  vs ${lbl}: realized ${f(x.real)}; board minus it ${f(x.boardMinus)}${ci(x.boardMinusCI)}, board better in ${pct(x.boardBetter)} of ${x.n}`); });
+  [['bbm', 'top free agent'], ['hot', 'most-added player']].forEach(([b, lbl]) => { const x = r[b]; if (!x) return;
+    console.log(`  vs ${lbl}: realized ${f(x.real)}; board minus it ${f(x.boardMinus)}${ci(x.boardMinusCI)}, board better in ${pct(x.boardBetter)} of ${x.n} decisions (${x.weeks} shared follow-up weeks)`); });
   if (r.slope != null) console.log(`  all top-10 swaps (${r.listPairs}): realized ≈ ${r.slope.toFixed(2)} × predicted (1 = predictions right on average, below 1 = overstated)`);
-  if (r.rankCorr) console.log(`  does the board's order hold up? rank correlation predicted vs realized ${r.rankCorr.mean.toFixed(2)} over ${r.rankCorr.n} decisions (0 = no better than chance)`);
-  console.log('  by decision: ' + r.rows.map(x => `wk ${x.week} ${x.add} for ${x.drop}: ${f(x.pred, 2)} → ${f(x.real, 2)}`).join(' · ')); });
+  r.rows.forEach(row => {
+    const against = row.opponents.map(o => `week ${o.week}: ${f(o.gain, 2)} across ${o.categories} categories`).join(', ');
+    console.log(`  actual opponent after week ${row.week} (${row.n}/${r.horizonWeeks} follow-up weeks): ${against || 'opponent totals unavailable'}`);
+    console.log('  daily lineup and stat records: ' + row.lineupHistory.map(w => `week ${w.week}: ${w.pairedDays}/7 days`).join(', '));
+  });
+  if (r.rankCorr) console.log(`  does the board's order hold up? rank correlation predicted vs realized ${r.rankCorr.mean.toFixed(2)} over ${r.rankCorr.n} decisions (0 = no consistent order)`);
+  console.log('  by decision: ' + r.rows.map(x => `wk ${x.week} ${x.add}${x.drop ? ` for ${x.drop}` : ' into an open roster spot'}: ${f(x.pred, 2)} → ${f(x.real, 2)}`).join(' · ')); });
 if (args.includes('--json')) fs.writeFileSync(file.replace(/\.json$/, '') + '.advice.json', JSON.stringify(out, null, 1));

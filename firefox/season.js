@@ -270,7 +270,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const MI = modelFor(league()); const idm = ST.idmap || {};
     const byId = (rows, n) => MI ? (rows || []).find(r => { const id = idm[r.pid]; return id && MI.P[id] && sameName(MI.P[id].n, n); }) : null;
     const rowOf = n => rowIn(dayRows, n) || rowIn(y.rows, n) || byId(dayRows, n) || byId(y.rows, n);
-    const val = n => { const v = (p.rosVal || []).find(x => sameName(x.name, n)); return v ? v.perWk : -9; };
     const all = d.start.map(x => ({ x, was: 'start' })).concat(d.bench.map(x => ({ x, was: 'bench' })));
     // someone Yahoo shows playing that the plan doesn't know (no projection yet): a filler after the plan's own players
     if (yInfo) dayRows.filter(r => r.hasGame && !/^IL/.test(r.slot) && !all.some(a => sameName(a.x.name, r.name))).forEach(r => all.push({ x: { name: r.name, opp: (r.game || '').replace(/^\S+ \S+ /, ''), yahooOnly: true }, was: 'extra' }));
@@ -283,11 +282,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const kind = lockedIn ? 'locked' : ((a.x.zero && !yPlays) || noGame || HARD_OUT.test(st) || lockedOut || ilY) ? 'out' : a.x.protect ? 'protect' : DOUBTFUL.test(st) ? 'doubt' : 'ok';
       const el = r && r.elig && r.elig.length ? r.elig.filter(e => isStartSlot(e)) : null;
       return Object.assign(a, { r, st, noGame, gone, ilY, yPlays, kind, name: a.x.name, elig: lockedIn ? (s => s === r.slot) : el ? (s => el.includes(s)) : (s => s === a.x.slot || s === 'Util') }); });
-    const byVal = (u, v) => (u.was === 'extra') - (v.was === 'extra') || val(v.name) - val(u.name);
-    const cands = info.filter(i => i.kind === 'locked')
-      .concat(info.filter(i => i.kind === 'ok' && i.was === 'start'))
-      .concat(info.filter(i => i.kind === 'ok' && i.was !== 'start').sort(byVal))
-      .concat(info.filter(i => i.kind === 'doubt').sort((u, v) => (v.was === 'start') - (u.was === 'start') || byVal(u, v)));
+    // the plan's starters are Basketball Monster's (or Yahoo's on a day it hasn't given): kept unless out, locked players stay where they
+    // are, and a spot left free is never filled by an order of our own (owner, 29 Nov)
+    const cands = info.filter(i => i.kind === 'locked').concat(info.filter(i => (i.kind === 'ok' || i.kind === 'doubt') && i.was === 'start'));
     const { chosen, slotOf } = fitStarters(slots, cands); const inS = new Set(chosen.map(i => i.name));
     const before = new Set(d.start.map(x => K(x.name)));
     d.start = chosen.map(i => Object.assign({}, i.x, { slot: slotOf[i.name] }));
@@ -360,10 +357,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!isNext && y) { const yo = yOut(y); const outIds = new Set((y.rows || []).filter(r => HARD_OUT.test(tag(r.inj)) && idmap[r.pid]).map(r => idmap[r.pid])); const meS = s.swap ? 1 : 0;
       if (yo.size) model = Object.assign({}, model, { players: model.players.map(pl => { if (pl.side !== meS || pl.type === 'fa') return pl; const t = yo.get(K(pl.name)) || (pl.bbm && outIds.has(pl.bbm) ? 'O' : null);
         return t ? Object.assign({}, pl, { inj: t, games: pl.games.map(g => g ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
-    // the starter order on a crowded day (owner, 29 Nov): Basketball Monster's category values per game summed over the categories you
-    // play for, the way it totals them for a punt
-    { const MI = modelFor(m.league); const kept = m.cats.filter(c => E.LBL[c] && !punt.includes(c));
-      opts.valOf = pl => { const id = MI && (pl.bbm && MI.P[pl.bbm] ? pl.bbm : MI.find(pl.name, pl.team)); const cv = id && MI.P[id].ros && MI.P[id].ros.cv; return cv ? kept.reduce((t, c) => t + (cv[c] || 0), 0) : null; }; }
+    // who starts (owner, 29 Nov): Basketball Monster's Team Lineup Schedule (bbmlu:, its active players each day); a day it hasn't
+    // given keeps Yahoo's starters for that day. Sixth Man ranks nobody.
+    if (!isNext && y) { const lu = ST['bbmlu:' + y.lid]; opts.bbmLu = lu && lu.days ? lu.days : null; opts.yStart = {};
+      (m.days || []).forEach(dd => { const a = dd.date && actualFor(y.lid, dd.date); if (a && a.rows) opts.yStart[dd.date] = a.rows.filter(r => isStartSlot(r.slot)).map(r => r.name); }); }
+    else if (isNext && y) { const lu = ST['bbmlu:' + y.lid]; opts.bbmLu = lu && lu.days ? lu.days : null; }
     const p = E.plan(model, opts);
     if (bd && p.boardConflict) bd.conflict = true;
     p.bd = bd;
@@ -382,7 +380,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     selfCheck(p, y, isNext);
     if (isNext) return p;
     planNow[m.league] = p;
-    const planRec = { league: m.league, me: p.me, opp: p.opp, days: (p.nowDays || p.days).map(d => ({ date: d.date, label: d.label, open: d.open, start: d.start.map(x => x.name), bench: d.bench.map(x => x.name), toStart: d.toStart, toBench: d.toBench })), moves: p.moves, ts: Date.now() };
+    const planRec = { league: m.league, me: p.me, opp: p.opp, days: (p.nowDays || p.days).map(d => ({ date: d.date, label: d.label, open: d.open, src: d.src, start: d.start.map(x => x.name), bench: d.bench.map(x => x.name), toStart: d.toStart, toBench: d.toBench })), moves: p.moves, ts: Date.now() };
     ST['plan:' + m.league] = planRec; browser.storage.local.set({ ['plan:' + m.league]: planRec });
     return p;
   }
@@ -1491,7 +1489,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     let h = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     if (!V.winNow) return `<div class="card strat">${h}<div class="strnone">Waiting for Basketball Monster's Analysis Monster, which comes with the next sync.<span class="skel" style="width:70%"></span><span class="skel" style="width:45%"></span></div></div>`;
     const N = c => esc(NN(c)); const nOpp = Math.max(1, V.rows.length - 1); const beat = w => w == null ? null : Math.round(w * nOpp);
-    const dt = ts => new Date(ts).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); const owner = tid => tid ? esc(M.teamName(tid)) : 'Free agent';
+    const owner = tid => tid ? esc(M.teamName(tid)) : 'Free agent';
     const tagChip = t => t && showTags(lg) ? `<span class="chip plain tagl" title="Basketball Monster analyst tag (general fantasy value, not your build): ${esc(t.text)}">${esc(t.by)}: ${esc(t.tag)}</span>` : '';
     const dot = k => `<i class="fd ${FIT[k][0]}"></i>`;
     // one player: a coloured read in words; the stats behind it on tap
@@ -1760,12 +1758,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     else h += c.known ? (c.changes ? `<div class="vd warn">${c.changes} change${c.changes > 1 ? 's' : ''} to make on Yahoo</div>` : `<div class="vd good">Lineup is set correctly</div>`) : `<div class="vd">Checking your Yahoo lineup…</div>`;
     const lat = later.filter(x => x.date <= d.date);
     if (lat.length && !due.length) h += `<div class="sub" style="margin:0 0 12px">${lat.map(x => `Pickup planned for ${esc(fmtD(x.date))}: <b>${esc(x.add)}</b>${x.drop ? ' for ' + esc(sur(x.drop)) : ''}.`).join(' ')} This day's lineup changes once you've made it.</div>`;
-    if (d.open && games) {
+    if (d.open && games) { const fr = slots - d.start.length, outB = d.bench.filter(x => x.injY && x.bbm === 'start'), lu0 = lid && ST['bbmlu:' + lid];
+      h += `<div class="sub" style="margin:0 0 10px">${d.src === 'bbm' ? `Starters: Basketball Monster's Team Lineup Schedule${lu0 && lu0.ts ? ' (read ' + esc(ago(lu0.ts)) + ')' : ''}.` : d.bad ? `Basketball Monster's lineup for this day couldn't be read (${esc(d.bad)}): Yahoo's lineup is kept.` : "Basketball Monster hasn't given this day yet: Yahoo's lineup is kept."}${outB.length ? ` ${esc(andL(outB.map(x => x.name)))} ${outB.length > 1 ? 'are' : 'is'} out on Yahoo; Basketball Monster had ${outB.length > 1 ? 'them' : 'him'} active.` : ''}${fr > 0 && c.sit.length ? ` ${fr} spot${fr > 1 ? 's' : ''} free: Sixth Man doesn't fill ${fr > 1 ? 'them' : 'it'}, your call.` : ''}</div>`;
       h += `<div class="label lbl2">Start <span>${d.start.length} of ${slots}</span></div>` + d.start.map(x => { const s0 = c.start.find(z => z.name === x.name) || {};
         return `<div class="lrow">${lnm(x.name, x.slot || '–', x.opp || '')}${G.yNo(x.name) ? '<span class="chip lost" title="Yahoo shows no game for him this day">Yahoo: no game</span>' : ''}${injOf(x.name) ? `<span class="chip ${/^(O|OUT|D)/i.test(injOf(x.name)) ? 'lost' : 'toss-up'}">${esc(injWord(injOf(x.name)).replace(/^a /, ''))}</span>` : ''}${s0.moveIn && /^IL/.test(s0.now || '') ? '<span class="chip chase" title="He is on your injured list: see Back from injury for who to drop first">Off the injured list: drop someone first</span>' : s0.moveIn ? '<span class="chip safe">Move in</span>' : s0.locked && s0.now && /^(BN|IL)/.test(s0.now) ? '<span class="chip">Locked on bench</span>' : !s0.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`; }).join('');
-      // a crowded day: Basketball Monster's value per game (categories you play for) against the lowest starter's (owner, 29 Nov)
-      const lowV = (() => { const v = d.start.map(x => x.v).filter(x => x != null); return v.length ? Math.min(...v) : null; })(); const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
-      if (c.sit.length) h += `<div class="label lbl2 bnl">Bench <span>has a game, sits</span></div>` + c.sit.map(x => `<div class="lrow sit">${lnm(x.name, 'BN', x.opp || '')}${x.doubt ? `<span class="chip toss-up" title="Yahoo lists him as ${esc(injWord(x.doubt))}: he only starts when no healthy player can take the spot">${esc(x.doubt)}: sits while a healthy player can start</span>` : x.yahooOnly ? '<span class="chip" title="Yahoo shows a game; Basketball Monster has no projection for him yet">No projection: sits</span>' : x.v != null && lowV != null ? `<span class="chip" title="Basketball Monster's value per game over the categories you play for">Value ${sg(x.v)} · lowest starter ${sg(lowV)}</span>` : ''}${x.moveOut ? '<span class="chip lost">Move to bench</span>' : x.locked && x.now && !/^(BN|IL)/.test(x.now) ? '<span class="chip">Locked in</span>' : !x.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`).join('')
+      // why a player with a game sits: Basketball Monster's own word for him that day (Team Lineup Schedule), or Yahoo's lineup on a day it hasn't given
+      const bw = x => x.bbm === 'bench' ? 'Basketball Monster: bench' : x.bbm === 'out' ? 'Basketball Monster has him out' : x.bbm === 'unlisted' ? "Not on Basketball Monster's lineup" : d.src !== 'bbm' ? 'On the bench on Yahoo' : '';
+      if (c.sit.length) h += `<div class="label lbl2 bnl">Bench <span>has a game, sits</span></div>` + c.sit.map(x => `<div class="lrow sit">${lnm(x.name, 'BN', x.opp || '')}${x.doubt ? `<span class="chip toss-up" title="Yahoo lists him as ${esc(injWord(x.doubt))}: he only starts when no healthy player can take the spot">${esc(injWord(x.doubt))} on Yahoo</span>${bw(x) ? `<span class="chip">${bw(x)}</span>` : ''}` : x.yahooOnly ? '<span class="chip" title="Yahoo shows a game; Basketball Monster has no projection for him yet">No projection: sits</span>' : bw(x) ? `<span class="chip">${bw(x)}</span>` : ''}${x.moveOut ? '<span class="chip lost">Move to bench</span>' : x.locked && x.now && !/^(BN|IL)/.test(x.now) ? '<span class="chip">Locked in</span>' : !x.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`).join('')
       if (G.extra.length) { const free = slots - d.start.length; h += `<div class="label lbl2 chkl">Check <span>Yahoo shows a game the plan doesn't have</span></div>` + G.extra.map((r, i) => `<div class="lrow sit">${lnm(r.name, r.slot, (r.game || '').replace(/^\S+ \S+ /, ''))}${i < free ? '<span class="chip safe" title="A starting spot is empty this day">Spot free: start him</span>' : r._known ? '<span class="chip toss-up" title="Yahoo shows a game this day; Basketball Monster\'s schedule doesn\'t, so the plan left him out">Basketball Monster shows no game: your call</span>' : '<span class="chip toss-up" title="Yahoo shows a game, but Basketball Monster has no projection for him yet, so the plan can\'t weigh him">No projection: your call</span>'}</div>`).join(''); }
       if (G.out.length || G.noGame.length || G.il.length) h += `<div class="label lbl2">Not playing</div>` + G.out.map(x => `<div class="lrow dim">${lnm(x.name, 'BN', x.opp || '')}${x.gone ? '<span class="chip">Not on your roster</span>' : x.noGameY ? '<span class="chip">No game</span>' : `<span class="chip lost">${x.il ? 'Injured list' : x.injY ? 'Out on Yahoo (' + esc(x.injY) + ')' : 'Out'}</span>`}</div>`).join('')
         + G.noGame.map(n => `<div class="lrow dim">${lnm(n, 'BN', '')}<span class="chip">No game</span></div>`).join('')

@@ -12,6 +12,17 @@ const a = global.SYNC.parseAnalyze(html('bbm-analyze.html'));
 assert.deepStrictEqual(a.before, { 'Team A': 0.576, 'Team B': 0.384 }); assert.deepStrictEqual(a.after, { 'Team A': 0.606, 'Team B': 0.404 });
 assert.deepStrictEqual(a.gains, { p: 0.42, 3: 0.72, r: -0.13, to: -0.43 });
 console.log('✓ Analyze: Win% before and after for every team (with or without a leading column), and the Gains row');
+{ // Team Lineup Schedule (bbm_teamschedule.html, real markup, trimmed): beige = active, unshaded = bench, pink = out; checked against its Active row
+  const t = global.SYNC.parseTLS(html('bbm_teamschedule.html'), '2026-11-23'); const nm = (d, w) => t.days[d][w].map(p => p.name);
+  assert.deepStrictEqual(Object.keys(t.days), ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']);
+  assert.deepStrictEqual(nm('2026-11-23', 'start'), ['Donovan Clingan', "Ja'Kobe Walter"]); assert.deepStrictEqual(nm('2026-11-23', 'bench'), ['Isaiah Stewart', 'Cam Spencer']);
+  assert.deepStrictEqual(nm('2026-11-23', 'out'), ['Jaylen Brown']); assert.deepStrictEqual(nm('2026-11-25', 'bench'), ['Cam Spencer']);
+  assert.ok(Object.values(t.days).every(d => !d.bad), 'every day agrees with the Active row'); assert.strictEqual(t.order[0].id, '6940');
+  const bad = html('bbm_teamschedule.html'); bad.querySelectorAll('tr td[style*="beige"]')[0].setAttribute('style', ''); // one shading lost
+  assert.ok(global.SYNC.parseTLS(bad, '2026-11-23').days['2026-11-23'].bad, 'a day that disagrees with the Active row is marked unreadable');
+  const jan = html('bbm_teamschedule.html'); jan.querySelectorAll('th').forEach(th => { th.innerHTML = th.innerHTML.replace(/^11\/(\d+)/, (x, dd) => (+dd > 26 ? '12/' + (+dd + 2) : '12/' + (+dd + 5))); });
+  assert.ok(Object.keys(global.SYNC.parseTLS(jan, '2027-01-04').days).every(d => d.startsWith('2026-12')), 'December dates read against a January week stay in 2026');
+  console.log("✓ Team Lineup Schedule: Basketball Monster's active, benched and out players each day, unreadable days marked, year boundary"); }
 { // Matchup Monster ticked to the planned lineup (7.53.0): started = ticked, benched = unticked; played days and unplanned players untouched
   const d = new w.DOMParser().parseFromString('<form>' + ['a1', 'a2', 'b1', 'b2', 'c1'].map(id => `<input type="checkbox" name="MD_${id}" id="${id}"${/1$/.test(id) || id === 'b2' ? ' checked' : ''}>`).join('') + '</form>', 'text/html');
   const days = [{ date: '2026-11-20' }, { date: '2026-11-21' }]; const G = (cb, day, fin) => ({ cb, day, fin: !!fin });

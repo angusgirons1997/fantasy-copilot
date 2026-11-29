@@ -49,24 +49,29 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   ok(outNames.every(n => !starts(a.plan, n).length), 'nobody Yahoo tags out is planned to start', outNames.map(n => n + ': ' + starts(a.plan, n).join(',')).join('; '));
   const today = od[0]; if (!today) { console.log('\nno open day with games in this export: the rest needs one'); process.exit(bad ? 1 : 0); }
   const healthy = today.start.filter(n => { const r = y0.rows.find(x => x.name === n); return r && !tagOf(r) && !r.locked; }); // a locked player (game under way) can't be moved
+  // Basketball Monster's Team Lineup Schedule for the open days (owner, 29 Nov: it chooses): the export's own copy if it has one, else
+  // this plan's starters, so every check below runs on Basketball Monster's lineup
+  if (!base['bbmlu:' + lid]) base['bbmlu:' + lid] = { ts: Date.parse(NOW), days: Object.fromEntries(od.map(d => [d.date, { start: d.start.map(n => ({ name: n })), bench: d.bench.map(n => ({ name: n })), out: [] }])) };
+  { const c0 = await run(clone(base)); ok(openDays(c0.plan).every(d => d.src === 'bbm'), "every open day's starters come from Basketball Monster's lineup", openDays(c0.plan).map(d => d.date + ':' + d.src).join(', '));
+    ok(/Starters: Basketball Monster's Team Lineup Schedule/.test(c0.team.textContent), 'the Lineup page names Basketball Monster as the source'); }
 
   // ---- 3. a healthy starter turns out on Yahoo ----
   if (healthy.length) { const s = clone(base); const n = healthy[0]; latestRoster(s).find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
     ok(!starts(b.plan, n).length, `${n} tagged out on Yahoo: no longer planned to start on any day`, starts(b.plan, n).join(','));
     const row = [...b.team.querySelectorAll('.lu .lrow')].find(el => el.textContent.includes(n));
-    ok(row && /Out on Yahoo \(O\)/.test(row.textContent), 'the Team page says why: "Out on Yahoo (O)"'); }
+    ok(row && /Out on Yahoo \(O\)/.test(row.textContent), 'the Team page says why: "Out on Yahoo (O)"');
+    ok(b.team.textContent.includes(n + ' is out on Yahoo; Basketball Monster had him active'), 'the page says Basketball Monster had him active');
+    ok(!b.plan.days.find(d => d.date === today.date).start.some(x => !today.start.includes(x)), 'nobody is moved up into his spot by an order of ours'); }
 
-  // ---- 4. game-time decisions: sit while a healthy player can take the spot, start into a spare one ----
-  if (healthy.length >= 3) { const n = healthy[0];
+  // ---- 4. Basketball Monster decides who sits: a game-time decision it starts, starts; a player it benches sits even with a spot free ----
+  if (healthy.length) { const n = healthy[0];
     { const s = clone(base); latestRoster(s).find(r => r.name === n).inj = 'GTD'; const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
-      const spare = (base['ysetp:' + lid].slots.length) > healthy.length; ok(!spare || d.start.includes(n), `${n} GTD with spare spots (${healthy.length} healthy for ${base['ysetp:' + lid].slots.length}): still starts`, JSON.stringify(d.start)); }
-    // one spot fewer than healthy players with games: k Util spots, plus a C spot (settings need at least 5 spots) that none of them
-    // can play, so only k of them fit
-    const canC = healthy.filter(h => ((y0.rows.find(r => r.name === h) || {}).elig || []).includes('C'));
-    if (!canC.length) { const s = clone(base); latestRoster(s).find(r => r.name === n).inj = 'GTD'; const k = healthy.length - 1; s['ysetp:' + lid] = Object.assign({}, s['ysetp:' + lid], { slots: new Array(k).fill('Util').concat(new Array(Math.max(0, 5 - k)).fill('C')) });
-      const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
-      ok(d && !d.start.includes(n) && healthy.filter(x => x !== n).every(x => d.start.includes(x)), `${n} GTD with only ${k} spots for ${healthy.length} healthy players: sits, and the healthy ones start`, d && JSON.stringify(d.start));
-      ok(/GTD: sits while a healthy player can start/.test(b.team.textContent), 'the Team page says why he sits'); } }
+      ok(d && d.start.includes(n), `${n} GTD on Yahoo, active on Basketball Monster: starts`, d && JSON.stringify(d.start)); }
+    { const s = clone(base); const bd = s['bbmlu:' + lid].days[today.date]; bd.start = bd.start.filter(x => x.name !== n); bd.bench = bd.bench.concat([{ name: n }]); const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
+      ok(d && !d.start.includes(n) && d.bench.includes(n), `${n} benched by Basketball Monster: sits, with his spot left free`, d && JSON.stringify(d.start));
+      ok(/Basketball Monster: bench/.test(b.team.textContent) && /spots? free: Sixth Man doesn't fill/.test(b.team.textContent),'the Lineup page says "Basketball Monster: bench" and that the spot is free'); }
+    { const s = clone(base); s['bbmlu:' + lid].days[today.date].bad = 'Basketball Monster shows 9 active, 8 shaded'; const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
+      ok(d && d.src === 'yahoo' && /couldn't be read .*Yahoo's lineup is kept/.test(b.team.textContent), "an unreadable Basketball Monster day keeps Yahoo's lineup and says so", d && d.src); } }
 
   // ---- 5. a starter you've dropped on Yahoo (Basketball Monster still lists him) ----
   if (healthy.length) { const s = clone(base); const n = healthy[healthy.length - 1]; s[yk].rows = latestRoster(s).filter(r => r.name !== n); const b = await run(s);

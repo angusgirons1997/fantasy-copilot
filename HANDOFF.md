@@ -35,7 +35,7 @@ actionable pickup" fail identically at 8b5a82e, so they come from the newer data
    drops, and the `STRAT.bands` snapshot code is still stored. Nothing on screen uses them; trace and remove.
 2. **Small display follow-ups**: the Yahoo trade-page companion rows still say "strong in / weak in" with the old 0.5 rule; a player's
    "Best in" values can include a punted category (BBM's value as given; owner may prefer to hide punted ones).
-3. **Unverified**: BBM's Lineup Monster and Matchup Monster's Save Selections were never looked at. They may pick or score lineups
+3. **Done (step 7):** lineups come from Basketball Monster's Team Lineup Schedule (see CLAUDE.md). Was: **Unverified**: BBM's Lineup Monster and Matchup Monster's Save Selections were never looked at. They may pick or score lineups
    natively. Looking needs the owner to sign in to BBM in the browser pane.
 4. **Before release**: owner reviews the whole series on the phone page; then version bump (8.9.0 by the numbering rule, or 9.0.0 if
    the owner calls it wholesale), push, and give the .xpi as a clickable link. "Set lineups" on Yahoo should be watched once with the

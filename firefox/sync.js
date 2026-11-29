@@ -544,6 +544,35 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (val(d, 'DateFilterControl') && val(d, 'DateFilterControl') !== 'RemainingProjections') d = await postAt(AM, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'RemainingProjections' }, null, 'Analysis Monster rest of season');
     let r = parseAM(d); if (!r) { d = await postAt(AM, d, { StandingsControlH2H: 'on' }, null, 'Analysis Monster H2H standings'); r = parseAM(d); }
     trace('Analysis Monster standings', !!r, r ? r.teams.length + ' teams' : 'standings table not found'); if (!r) throw new Error('Analysis Monster standings not found'); return r; }
+  // ---- Basketball Monster's Team Lineup Schedule (owner, 29 Nov): who it has active each day from your active roster spots. A game cell
+  // shaded beige is active, unshaded is benched, pink (#ffcccc) is out on Basketball Monster's injury news. Sixth Man ranks nobody: these
+  // are the starters. A day whose beige count doesn't match the page's own Active row is not used (unreadable). ----
+  const TLS = 'https://basketballmonster.com/teamschedule.aspx';
+  function parseTLS(d, ref) {
+    const tb = [...d.querySelectorAll('table')].find(t => { const h = t.querySelector('tr'); return h && /^\s*Player\s*$/.test((h.cells[0] || {}).textContent || '') && [...h.cells].some(c => /^\d{1,2}\/\d{1,2}/.test((c.textContent || '').trim())); });
+    if (!tb) return null; const head = [...tb.querySelector('tr').cells]; const ry = +ref.slice(0, 4), rm = +ref.slice(5, 7);
+    const cols = head.map((c, i) => { const m = (c.textContent || '').trim().match(/^(\d{1,2})\/(\d{1,2})/); if (!m) return null; const mo = +m[1];
+      const yr = mo - rm > 6 ? ry - 1 : rm - mo > 6 ? ry + 1 : ry; return { i, date: yr + '-' + String(mo).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0') }; }).filter(Boolean);
+    const days = {}; cols.forEach(c => days[c.date] = { start: [], bench: [], out: [] }); const order = []; let activeRow = null;
+    [...tb.querySelectorAll('tr')].slice(1).forEach(tr => { const td = [...tr.cells]; const a = td[0] && td[0].querySelector('a[href*="playerinfo"]');
+      if (!a) { if (/^\s*Active\s*$/.test((td[0] || {}).textContent || '')) activeRow = td; return; }
+      const p = { id: ((a.getAttribute('href') || '').match(/[?&]i=(\d+)/) || [])[1] || null, name: (a.textContent || '').trim() }; order.push(p);
+      cols.forEach(c => { const cell = td[c.i]; if (!cell || !(cell.textContent || '').trim()) return; const bg = (cell.getAttribute('style') || '').toLowerCase().replace(/\s/g, '');
+        days[c.date][/background-color:beige/.test(bg) ? 'start' : /background-color:#ffcccc/.test(bg) ? 'out' : 'bench'].push(p); }); });
+    cols.forEach(c => { const n = activeRow && activeRow[c.i] ? +((activeRow[c.i].textContent || '').trim()) : NaN; if (!(n === days[c.date].start.length)) days[c.date].bad = 'Basketball Monster shows ' + (isNaN(n) ? 'no' : n) + ' active, ' + days[c.date].start.length + ' shaded'; });
+    return order.length ? { days, order } : null; }
+  async function bbmLineups(y, team) { let d = await bbmOpen(TLS, y.league, 'Team Lineup Schedule'); const tag = 'Team Lineup Schedule';
+    const sel = [...d.querySelectorAll('select[name="TEAMDD"] option')]; const mine = sel.find(o => strip(o.textContent) === strip(team));
+    if (!mine) { trace(tag + ' team', false, 'no team called "' + team + '"'); throw new Error('Team Lineup Schedule has no team called "' + team + '"'); }
+    const was = val(d, 'TEAMDD'); if (was !== mine.getAttribute('value')) d = await postAt(TLS, d, { __EVENTTARGET: 'TEAMDD', TEAMDD: mine.getAttribute('value') }, null, tag + ' team');
+    const btn = (doc, w) => { const b = [...doc.querySelectorAll('input[type=submit]')].find(x => (x.getAttribute('value') || '').trim() === w); return b ? [b.getAttribute('name'), b.getAttribute('value')] : null; };
+    const ref = y.weekStart || mondayOf(y.date || usToday()); const out = { ts: Date.now(), team, days: {}, order: [] };
+    const take = r => { if (!r) return; Object.assign(out.days, r.days); r.order.forEach(p => { if (!out.order.some(q => q.id === p.id)) out.order.push(p); }); };
+    // this week as the page opens; next week from Saturday, then the page is put back on This Week (owner's rule: restore BBM settings)
+    take(parseTLS(d, ref));
+    if (new Date(usToday() + 'T12:00:00Z').getUTCDay() % 6 === 0) { const nw = btn(d, 'Next Week'); if (nw) { try { const dn = await postAt(TLS, d, {}, nw, tag + ' next week'); take(parseTLS(dn, addDay(ref, 7))); const tw2 = btn(dn, 'This Week'); if (tw2) d = await postAt(TLS, dn, {}, tw2, tag + ' back to this week'); } catch (e) { trace(tag + ' next week', false, e.message); } } }
+    if (was && was !== mine.getAttribute('value')) { try { await postAt(TLS, d, { __EVENTTARGET: 'TEAMDD', TEAMDD: was }, null, tag + ' team restored'); } catch (e) { trace(tag + ' team restored', false, e.message); } }
+    const n = Object.keys(out.days).length; trace(tag, n > 0, n + ' days, ' + out.order.length + ' players'); if (!n) throw new Error('Team Lineup Schedule table not found'); return out; }
   // ---- Basketball Monster's Trade Monster "Find Trades": for each of your players, every one-for-one swap in the league at a similar
   // BBM trade value, with how much the swap changes your projected Win% and the other team's (Team1+ / Team2+, in % points: × 0.99
   // is category matchups out of 99). The Trades page starts from this list (7.50.0). Team 2 is left blank so the whole league is searched. ----
@@ -868,6 +897,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const latest = await ST().get([scanKey, rulesKey, txKey]);
           return nativeInputs(y, latest[scanKey], latest[rulesKey], latest[txKey]);
         };
+        // Basketball Monster's own lineup for each day (Team Lineup Schedule): every 2 hours, after a roster change, and next week from Saturday
+        { const k = 'bbmlu:' + y.lid, o = all[k]; const team = (((all['ystand:' + y.lid] || {}).teams || []).find(t => String(t.tid) === String(y.tid)) || {}).name || y.teamName;
+          const sig = (y.rows || []).map(r => r.name).sort().join('|'), wkend = new Date(usToday() + 'T12:00:00Z').getUTCDay() % 6 === 0;
+          const noNext = !o || !Object.keys(o.days || {}).some(d => d >= addDay(start, 7));
+          if (team && (!o || Date.now() - o.ts >= 2 * 3600e3 || o.sig !== sig || (wkend && noNext && Date.now() - o.ts >= 20 * 60e3))) { try { log('Team Lineup Schedule'); const r = await bbmLineups(y, team); r.sig = sig; await put({ [k]: r }); } catch (e) { trace('Team Lineup Schedule', false, e.message); } } }
         if (old('bbmstand:' + y.lid, 12)) { try { log('projected standings'); const sd = await bbmStand(y); await put({ ['bbmstand:' + y.lid]: sd }); } catch (e) { trace('Analysis Monster standings', false, e.message); } } // never stops the rest of the sync
         // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed)
         { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || [], txSig = t0[0] ? t0[0].pid + '|' + t0[0].when : ''; const fa0 = all['bbmfa:' + y.lid];
@@ -1025,5 +1059,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

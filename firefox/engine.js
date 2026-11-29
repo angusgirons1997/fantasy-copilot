@@ -1,4 +1,4 @@
-// Season engine: matches Yahoo and Basketball Monster rosters and plans the week's lineups by Basketball Monster value. Pure functions (no DOM).
+// Season engine: matches Yahoo and Basketball Monster rosters and places Basketball Monster's own daily lineup in legal Yahoo spots. Pure functions (no DOM).
 (function (root) {
   const LBL = { p: 'points', 3: '3-pointers', r: 'rebounds', a: 'assists', s: 'steals', b: 'blocks', to: 'turnovers', '2d': 'double-doubles', fg: 'field goals made', ft: 'free throws made', 'fg%': 'field goal %', 'ft%': 'free throw %' } // full names: the panel shows no abbreviations;
   const NM = root.NAMES || require('./names.js'); const key = NM.key; // one name rule for every page (names.js)
@@ -74,15 +74,17 @@
     return ctx;
   }
 
-  // ---------- the week's lineups (owner, 29 Nov: no week model of Sixth Man's own) ----------
-  // Every player with a game goes into a legal Yahoo position; nobody Yahoo lists as out or keeps on the injured list starts. On a day
-  // with more players than spots, Basketball Monster's value per game over the categories you play for decides (val, from season.js).
-  function lineup(ctx, roster, val) {
+  // ---------- the week's lineups (owner, 29 Nov: Basketball Monster chooses, Sixth Man ranks nobody) ----------
+  // Who starts each day is Basketball Monster's Team Lineup Schedule (src(date) = its active players). A day it hasn't given keeps the
+  // starters Yahoo has (or Matchup Monster's ticks when no Yahoo copy is read). Nobody Yahoo lists as out or keeps on the injured list
+  // starts, and nobody is moved up into a spot that leaves free: the page says so instead.
+  function lineup(ctx, roster, src) {
     const out = [];
     for (let d = 0; d < ctx.nd; d++) {
       const avail = roster.filter(r => d >= r.from && d <= r.to).map(r => r.pl).filter(pl => pl.games[d]);
       if (!ctx.open[d]) { avail.forEach(pl => { if (pl.games[d].on) out.push({ pl, g: pl.games[d] }); }); continue; } // played days stay as Yahoo had them
-      const cand = avail.filter(pl => !pl.games[d].zero && pl.type !== 'ir').sort((a, b) => val(b) - val(a));
+      const want = src(ctx.model.days[d].date); const picked = pl => want ? want.has(key(pl.name)) : !!pl.games[d].on;
+      const cand = avail.filter(pl => !pl.games[d].zero && pl.type !== 'ir' && picked(pl));
       const chosen = []; for (const pl of cand) { if (chosen.length >= ctx.slots.length) break; if (canFit(chosen.concat([pl]), ctx.slots, ctx.eligOf)) chosen.push(pl); }
       chosen.forEach(pl => out.push({ pl, g: pl.games[d] }));
     }
@@ -90,7 +92,10 @@
   }
   function plan(model, opts) {
     opts = opts || {}; const ctx = build(model, opts); const nd = ctx.nd;
-    const V = new Map(); const val = pl => { if (!V.has(pl)) { const v = opts.valOf ? opts.valOf(pl) : null; V.set(pl, v == null ? -99 : v); } return V.get(pl); };
+    // opts.bbmLu: { date: { start: [names], bench, out, bad } } from Team Lineup Schedule; opts.yStart: { date: [names] } Yahoo's starters
+    const setOf = a => new Set((a || []).map(x => key(typeof x === 'string' ? x : x.name)));
+    const srcOf = date => { const b = opts.bbmLu && opts.bbmLu[date]; if (b && !b.bad) return 'bbm'; return opts.yStart && opts.yStart[date] ? 'yahoo' : 'ticks'; };
+    const src = date => { const w = srcOf(date); return w === 'bbm' ? setOf(opts.bbmLu[date].start) : w === 'yahoo' ? setOf(opts.yStart[date]) : null; };
     const full = pl => ({ pl, from: 0, to: nd - 1 }); const roster0 = ctx.mine.map(full); let roster = roster0;
     const firstOpen = ctx.open.indexOf(true); const moves = [];
     const waitTill = {}; Object.entries((opts.rules || {}).waiverUntil || {}).forEach(([k, d]) => waitTill[key(k)] = d);
@@ -109,14 +114,14 @@
       if (k) mv.dropOpts = [{ name: k.pl.name, score: mv.score, futWk: mv.futWk, day: d, date: mv.date, label: mv.label, injured: false, rank: k.pl.sr || k.pl.rank, games: mv.dropGames, addGames: mv.games, catWeek: [], catLater: [], verdict: 'long', next: null, note: noteView(k.pl), why: null }];
       moves.push(mv);
     }
-    const list = lineup(ctx, roster, val); const keyOf = L => new Set(L.map(x => x.pl.name + '|' + x.g.day)); const setK = keyOf(ctx.setMine), planK = keyOf(list);
-    const vOf = pl => { const v = val(pl); return v === -99 ? null : +v.toFixed(2); };
+    const list = lineup(ctx, roster, src); const keyOf = L => new Set(L.map(x => x.pl.name + '|' + x.g.day)); const setK = keyOf(ctx.setMine), planK = keyOf(list);
+    const bbmSaid = (date, pl) => { const b = opts.bbmLu && opts.bbmLu[date]; if (!b || b.bad) return null; const k = key(pl.name); return ['start', 'bench', 'out'].find(w => (b[w] || []).some(x => key(x.name) === k)) || 'unlisted'; };
     const days = model.days.map((dd, d) => {
       const pool = roster.filter(r => d >= r.from && d <= r.to && r.pl.games[d]).map(r => r.pl);
       const start = pool.filter(pl => planK.has(pl.name + '|' + d)), bench = pool.filter(pl => !planK.has(pl.name + '|' + d));
       const asg = canFit(start, ctx.slots, ctx.eligOf) || {};
-      return { label: dd.label, date: dd.date, open: ctx.open[d], start: start.map(pl => ({ name: pl.name, slot: asg[pl.name], opp: pl.games[d].opp, v: vOf(pl) })),
-        bench: bench.map(pl => ({ name: pl.name, opp: pl.games[d].opp, zero: pl.games[d].zero || pl.type === 'ir', il: pl.type === 'ir', v: vOf(pl) })),
+      return { label: dd.label, date: dd.date, open: ctx.open[d], src: srcOf(dd.date), bad: (opts.bbmLu && opts.bbmLu[dd.date] && opts.bbmLu[dd.date].bad) || null, start: start.map(pl => ({ name: pl.name, slot: asg[pl.name], opp: pl.games[d].opp, bbm: bbmSaid(dd.date, pl) })),
+        bench: bench.map(pl => ({ name: pl.name, opp: pl.games[d].opp, zero: pl.games[d].zero || pl.type === 'ir', il: pl.type === 'ir', bbm: bbmSaid(dd.date, pl) })),
         toStart: start.filter(pl => !setK.has(pl.name + '|' + d)).map(pl => pl.name), toBench: ctx.setMine.filter(x => x.g.day === d && !planK.has(x.pl.name + '|' + d)).map(x => x.pl.name + (roster.some(r => r.pl.name === x.pl.name && d >= r.from && d <= r.to) ? '' : ' (dropped)')) };
     });
     // Matchup Monster's game ticks for your side (free-agent rows of planned adds included), so its numbers read the planned lineup
@@ -126,7 +131,7 @@
     const W = model.bbmWin || {}; const cats = ctx.cats.filter(c => W[c] != null).map(c => { const p = opts.swap ? 1 - W[c] : W[c]; return { c, label: LBL[c], bbm: p, p }; });
     return { league: model.league, me: ctx.meName, opp: ctx.oppName, start: model.start, end: model.end, need: ctx.need, ncat: ctx.cats.length, obj: ctx.obj, Ecats: cats.reduce((t, x) => t + x.p, 0),
       cats, moves, boardConflict: false, boardImpact: null, holds: [], test: null, streams: null, W: {},
-      rosVal: roster0.map(r => ({ name: r.pl.name, perWk: val(r.pl), il: r.pl.type === 'ir' })), myGames: { set: ctx.setMine.length, plan: list.length },
+myGames: { set: ctx.setMine.length, plan: list.length },
       faNames: [...new Set(ctx.fas.map(f => f.name))].sort(), rosterNames: roster.filter(r => r.to === nd - 1).map(r => r.pl.name), mineNames: ctx.mine.map(p => p.name), recon: ctx.recon, days, select, slots: ctx.slots };
   }
   const api = { plan, build, noteView, key, LBL, matchPlayers };

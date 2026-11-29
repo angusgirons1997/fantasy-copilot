@@ -16,15 +16,23 @@ console.log('Fresh Yahoo injury status blocks stale starters and preserves locke
 
 const { at, store } = fakeLeague();
 const matchup = store['mm:Test League'];
-// owner, 29 Nov: no week model of our own. A crowded day starts the players with the highest Basketball Monster value (valOf);
-// the pickup is placed on the first day he has a game.
-const val = { 'Avery Ashby': -3, 'Indy Ashby': -2, 'Emery Brook': -1 }; const options = { today: at.slice(0, 10), slots: Array(10).fill('Util'), addsLeft: 1, valOf: pl => val[pl.name] != null ? val[pl.name] : 1 };
-const p0 = plan(matchup, options); const mon = p0.days[0];
-assert.equal(mon.start.length, 10); assert.deepEqual(mon.bench.map(x => x.name).sort(), ['Avery Ashby', 'Avery Irwin', 'Indy Ashby']); assert.ok(mon.bench.find(x => x.name === 'Avery Irwin').zero, 'Avery Irwin is out, so he sits whatever his value');
-assert.equal(mon.bench.find(x => x.name === 'Avery Ashby').v, -3); assert.equal(p0.boardImpact, null); assert.equal(p0.streams, null);
+// owner, 29 Nov: Basketball Monster chooses the lineup (Team Lineup Schedule, opts.bbmLu); a day it hasn't given keeps Yahoo's starters
+// (opts.yStart). Nobody out starts, nobody is moved up into a free spot, and the pickup is placed on the first day he has a game.
+const names = matchup.players.filter(p => p.side === 0 && p.type !== 'fa').map(p => p.name); const nm = n => ({ name: n });
+const bbmStart = names.filter(n => !['Emery Hale', 'Indy Glenn', 'Avery Crane', 'Indy Crane'].includes(n)); // 9 listed, Avery Irwin (injured list) among them
+const options = { today: at.slice(0, 10), slots: Array(10).fill('Util'), addsLeft: 1,
+  bbmLu: { '2026-11-23': { start: bbmStart.map(nm), bench: ['Emery Hale', 'Indy Glenn', 'Avery Crane', 'Indy Crane'].map(nm), out: [] }, '2026-11-25': { start: [], bench: [], out: [], bad: 'Basketball Monster shows 10 active, 0 shaded' } },
+  yStart: { '2026-11-25': names.slice(0, 10) } };
+const p0 = plan(matchup, options); const mon = p0.days[0], wed = p0.days[2];
+assert.deepEqual(mon.start.map(x => x.name).sort(), bbmStart.filter(n => n !== 'Avery Irwin').sort(), "Monday: exactly Basketball Monster's active players, less the injured-list one");
+assert.equal(mon.src, 'bbm'); assert.ok(mon.bench.find(x => x.name === 'Avery Irwin').zero, 'Avery Irwin is out, so he sits though Basketball Monster lists him');
+assert.equal(mon.start.length, 8, 'two spots stay free: Basketball Monster benched the others and Sixth Man ranks nobody');
+assert.equal(mon.bench.find(x => x.name === 'Emery Hale').bbm, 'bench');
+assert.equal(wed.src, 'yahoo'); assert.ok(wed.bad); assert.deepEqual(wed.start.map(x => x.name).sort(), names.slice(0, 10).filter(n => n !== 'Avery Irwin').sort(), "Wednesday (unreadable on Basketball Monster): Yahoo's starters kept");
+assert.equal(p0.boardImpact, null); assert.equal(p0.streams, null);
 const withPick = plan(matchup, { ...options, board: { picks: [{ add: 'Indy Irwin', drop: 'Avery Ashby' }] } });
 assert.equal(withPick.moves[0].add, 'Indy Irwin'); assert.equal(withPick.moves[0].drop, 'Avery Ashby'); assert.equal(withPick.moves[0].date, '2026-11-23');
-console.log('Crowded days start by Basketball Monster value; the pickup goes on his first day with a game');
+console.log("Basketball Monster's lineup starts as given, an unreadable day keeps Yahoo's, the pickup goes on his first day with a game");
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
 const addStates = source.slice(source.indexOf('  function addConstraint('), source.indexOf('  function recentMoves('));

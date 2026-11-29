@@ -447,6 +447,16 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
   `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
   thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 4 done (29 Nov, not released): the lineup planner. `engine.js` (534 to ~135 lines) keeps roster matching and legal placement
+  only: every healthy player with a game starts in a legal Yahoo spot; on a crowded day the order is `opts.valOf` = Basketball Monster
+  category values per game summed over the categories you play for (season.js). Gone: own category odds, Monte Carlo, spread
+  calibration (`CTX.calibrate`, `trackCal`, `calib:`, `sdMul`), the 0.4% keep-Yahoo rule, ratio protection, streams (`streamOpts`),
+  the "This matchup estimate" timing line, opponent-games guesses, `leagueFit`, `h2hfc`/`lgfc` logging, "Your opponents against their
+  projections". The pickup is still Find Free Agents' pick; the plan places it on his first day with a game. `p.cats`/`p.Ecats` are
+  Matchup Monster's chances; Track record compares Matchup Monster's pre-week expected categories with the result (weeks before
+  30 Nov were the old model). Bench rows on a crowded day show "Value X · lowest starter Y". Tests: t_decisions (crowded day, pickup
+  day), t_lineup skips locked players (fixes the Franz Wagner mismatch); t_cal deleted. Still to retire: `h2h.js` board scaffold
+  values (`B.mine` val, `B.swap`, `B.order`, `H2H.worth`) used by `logAdvice` and forced drops, the `STRAT.bands` snapshot code, and step 5.
   Step 3 done (29 Nov, not released): Yahoo fairness. The one-for-one rank filter (`tradeRankScreen(give, get, share)`, your
   Settings share, default 80%) stays as the owner's own filter but without the one-draft-round exception. Multi-player deals lose
   Sixth Man's Yahoo lineup estimate (`yahooNote` on `worthOf`): realistic = your bar + their loss limit; every player shows his Yahoo

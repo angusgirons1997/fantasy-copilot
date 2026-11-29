@@ -72,33 +72,6 @@ assert.equal(board.list.length, 30);
 assert.equal(board.candidates.length, 35);
 assert.equal(board.candidates[34].id, '35');
 console.log('Trade rank exceptions, playoff date counts and the full available pickup list checked');
-const start = source.indexOf('  function multiDeals(');
-const end = source.indexOf('  // a block player', start);
-assert.ok(start >= 0 && end > start);
-const held = new Set();
-const trades = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
-  bar99: () => 3, themMin: () => -1, yrFor: () => null, window: {}, esc: String,
-  takenSet: () => held, K: n => n.toLowerCase(),
-});
-const teams = [{ tid: '1', ids: ['a', 'b', 'd'] }, { tid: '2', ids: ['c', 'e'] }, { tid: '3', ids: [] }];
-const deal = { give: ['a', 'b'], get: ['c'], add: 'f', theirDrop: 'e', you: 5, them: 0 };
-const model = { P: { f: { n: 'Free Agent' } }, L: { me: '1', teams }, tm2: { deals: [deal] } };
-const count = () => trades('league', model, 'all').D.length;
-assert.equal(count(), 1);
-teams[2].ids.push('f');
-assert.equal(count(), 0);
-teams[2].ids.pop();
-held.add('free agent');
-assert.equal(count(), 0);
-held.clear();
-teams[1].ids.pop();
-assert.equal(count(), 0);
-teams[1].ids.push('e');
-teams[0].ids.pop();
-Object.assign(deal, { give: ['a'], get: ['c', 'e'], add: null, theirDrop: null, drop: 'd' });
-assert.equal(count(), 0);
-teams[0].ids.push('d');
-assert.equal(count(), 1);
 console.log('Uneven trade estimates require the extra add and drops to remain available');
 const sync = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'sync.js'), 'utf8');
 const from = sync.indexOf('  function finishedLineupDate');

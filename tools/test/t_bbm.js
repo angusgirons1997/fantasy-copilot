@@ -89,7 +89,7 @@ const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
   assert.equal(complete.batchRead[2], undefined);
   console.log('Find Free Agents keeps earlier usable rows after partial sync and retries only missing rows');
   const tradeStart = sync.indexOf('  async function bbmTrades(');
-  const tradeEnd = sync.indexOf('  // ---- multi-player deals', tradeStart);
+  const tradeEnd = sync.indexOf('  // Trade Monster\'s "Analyze Trade" for one deal', tradeStart);
   const tradeLists = vm.runInNewContext(sync.slice(tradeStart, tradeEnd) + '\n' + 'bbmTrades', {
     TM: 'fixture', trace: () => {}, parseTM: page => page,
     Date: class extends Date { static now() { return now; } },

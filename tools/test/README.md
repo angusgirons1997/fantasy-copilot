@@ -32,9 +32,8 @@ Browser-free checks (run from the repo root):
   as healthy.
 - `node tools/test/t_bbm_only.js` checks step 2 of retiring Sixth Man's own judgment (29 Nov): no anchors, bands, fit labels, needs, in-play cut-off or top-half rule on screen; roster reads and punt list from Basketball Monster only
   named, a player the best free agent covers isn't, and no anchor sits in a sell group.
-- `node tools/test/t_multi.js` checks multi-player deals (8.4.0): the lineup fairness rule (Coward + Suggs for Luka is cut), the
-  shortlist, daily scoring against a fake Trade Monster (one page per team, the add/drop self-check, kept scores, a failure)
-  and the Finder.
+- `node tools/test/t_multi.js` checks step 5 of retiring Sixth Man's own judgment (29 Nov): the overnight multi-player shortlist
+  (value curve, 80% screen, guesses) is gone and an old saved batch shows nowhere; a ticked deal on Yahoo is still scored live.
 - `node tools/test/t_season_end.js` rehearses the end of the season on a made-up league (`fixtures/fake_league.js`, built by
   `season_end.js`): the trade deadline, the first playoff week, knocked out, the last day and the day after the season. No page
   errors or nonsense, no trade advice after the deadline, no week, lineup or pickup advice once your matchups are over.

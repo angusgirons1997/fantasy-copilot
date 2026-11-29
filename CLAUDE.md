@@ -447,6 +447,12 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
   `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
   thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 5 done (29 Nov, not released, owner picked option A): the overnight multi-player run is retired. On the 28 Nov run it asked
+  Analyze Trade about 104 deals (~120 BBM page loads a night) and found 1 realistic deal over the bar; its value-curve screen and
+  summed-one-for-one guess did not predict Analyze Trade. Gone: sync.js `worthOf`, `fair`, `multiCands`, `bbmMulti`, `analyzeOpen`,
+  `analyzeOn` and the nightly `bbmtm2:` call; season.js `multiDeals`, `multiBlock`, the Finder's Multi-player deals list, the saved
+  "Analysed packages" group, multi-player deals in the trade-block verdict. A deal ticked on Yahoo's trade page is still scored live
+  (`bbmAnalyze`). `fairMin` now means only the one-for-one Yahoo rank share. Old `bbmtm2:` keys in storage are ignored.
   Step 4 done (29 Nov, not released): the lineup planner. `engine.js` (534 to ~135 lines) keeps roster matching and legal placement
   only: every healthy player with a game starts in a legal Yahoo spot; on a crowded day the order is `opts.valOf` = Basketball Monster
   category values per game summed over the categories you play for (season.js). Gone: own category odds, Monte Carlo, spread

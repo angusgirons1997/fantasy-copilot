@@ -12,7 +12,6 @@ async function checkLeague(input, league, lid) {
   const store = { ...(input.store || input), activeLeague: league };
   const trade = store['bbmtm:' + lid];
   const pickup = store['bbmfa:' + lid];
-  const packages = store['bbmtm2:' + lid];
   const total = cache => Object.values((cache || {}).by || {}).reduce((n, rows) => n + rows.length, 0);
 
   // All native rows must survive without projections, matchup, standings or strategy inputs.
@@ -38,7 +37,7 @@ async function checkLeague(input, league, lid) {
   assert.ok(Object.values(result.pages).every(p => !p.broken));
   const trades = result.pages.trades, pickups = result.pages.players, week = result.pages.week;
   assert.equal(count(trades.html, 'trade'), total(trade));
-  assert.equal(count(trades.html, 'package'), (packages && packages.deals || []).length);
+  assert.equal(count(trades.html, 'package'), 0, 'the retired overnight multi-player run shows nothing');
   assert.equal(count(pickups.html, 'pickup'), total(pickup));
   if (give) {
     assert.match(trades.text, /Earlier rows shown/);
@@ -48,12 +47,11 @@ async function checkLeague(input, league, lid) {
     assert.match(trades.text, /Basketball Monster update time unavailable/);
   } else {
     assert.match(trades.text, /No saved lists available/);
-    assert.match(trades.text, /No saved package batch available/);
   }
   assert.match(week.text, /appeared on your Yahoo roster/);
   assert.match(week.text, /Published test update/);
   assert.doesNotMatch(week.text, /Old test update/);
-  console.log(`${league}: ${total(trade)} trades, ${count(trades.html, 'package')} packages, ${total(pickup)} pickups; no unrelated inputs needed`);
+  console.log(`${league}: ${total(trade)} trades, ${total(pickup)} pickups; no unrelated inputs needed`);
 }
 
 (async () => {

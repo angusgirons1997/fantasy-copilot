@@ -76,10 +76,13 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   { const s = clone(base); const t0 = Date.parse(NOW); const lu = {};
     // each open day as Yahoo shows it, with one planned starter left on the bench so the day needs a change
     od.forEach(d => { const rows = s[yk].rows.map(r => Object.assign(luRow(r), { hasGame: d.date === y0.date ? !!r.hasGame : d.start.concat(d.bench).includes(r.name) })); lu[d.date] = { ts: t0 - 60e3, rows, empty: [] }; });
-    const n0 = today.start.find(n => { const r = lu[today.date].rows.find(x => x.name === n); return r && r.slot !== 'BN' && !/^IL/.test(r.slot) && !r.locked; });
-    if (n0) { const r = lu[today.date].rows.find(x => x.name === n0); r.slot = 'BN'; }
+    // the day to test on: the first open day with a planned starter whose game hasn't locked (on a day where every starter is
+    // locked, nothing can be moved, so the day needs no change and is rightly never red)
+    const movable = d => d.start.find(n => { const r = lu[d.date].rows.find(x => x.name === n); return r && r.slot !== 'BN' && !/^IL/.test(r.slot) && !r.locked; });
+    const td = od.find(d => movable(d)) || today; const n0 = movable(td);
+    if (n0) { const r = lu[td.date].rows.find(x => x.name === n0); r.slot = 'BN'; }
     s['ylu:' + lid] = lu; const b = await run(s); const chip = c => (b.chips.find(x => x.date === c) || {}).cls || '';
-    ok(!n0 || / chg/.test(chip(today.date)), `before: ${today.date} needs a change (${n0} is on the bench on Yahoo)`, chip(today.date));
+    ok(!n0 || / chg/.test(chip(td.date)), `before: ${td.date} needs a change (${n0} is on the bench on Yahoo)`, chip(td.date));
     // what "Set lineups" sends, applied the way Yahoo would
     const sent = openDays(b.plan); const after = clone(lu);
     sent.forEach(d => { const e = after[d.date]; if (!e) return; const { asg } = assign(e.rows, d.start, d.bench, [], e.empty); e.rows.forEach(r => { if (asg[r.pid]) r.slot = asg[r.pid]; }); e.ts = t0 + 30e3; });
@@ -88,8 +91,9 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
     { const s3 = clone(s); s3.yWeek = { id, lid, days: sent.map(d => d.date), done: false, results: [], beat: id }; const c = await run(s3);
       ok(sent.every(d => / busy/.test((c.chips.find(x => x.date === d.date) || {}).cls || '') || !d.start.length), 'while Set runs, each day still to do pulses', JSON.stringify(c.chips)); }
     // a day Yahoo refused: red
-    { const s4 = clone(s); s4.yWeek = { id, lid, days: [today.date], done: true, results: [{ date: today.date, ok: false, msg: 'Yahoo said: test refusal' }] }; const c = await run(s4);
-      ok(/ fail/.test((c.chips.find(x => x.date === today.date) || {}).cls || ''), 'a day Yahoo refused shows red', JSON.stringify(c.chips)); }
+    if (n0) { const s4 = clone(s); s4.yWeek = { id, lid, days: [td.date], done: true, results: [{ date: td.date, ok: false, msg: 'Yahoo said: test refusal' }] }; const c = await run(s4);
+      ok(/ fail/.test((c.chips.find(x => x.date === td.date) || {}).cls || ''), 'a day Yahoo refused shows red', JSON.stringify(c.chips)); }
+    else console.log('  - refused-day check skipped: every planned starter on every open day is locked');
     s2.yWeek = { id, lid, days: sent.map(d => d.date), done: true, results: sent.map(d => ({ date: d.date, ok: true, changes: 1 })) };
     const c = await run(s2); const greens = sent.filter(d => d.start.length).map(d => ({ d: d.date, cls: (c.chips.find(x => x.date === d.date) || {}).cls || '' }));
     const pending = greens.filter(g => / chg/.test(g.cls));

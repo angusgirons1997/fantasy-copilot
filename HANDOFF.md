@@ -31,7 +31,7 @@ newer store copy, t_lineup "a day Yahoo refused shows red" (both leagues) and t_
 actionable pickup" fail identically at 8b5a82e, so they come from the newer data, not step 5. Not yet looked into.
 
 ## Left to do
-1. **Leftover scaffolding**: `h2h.js` board values (`B.mine` val, `B.swap`, `B.order`, `H2H.worth`) still feed `logAdvice` and forced
+1. **Done (step 6):** leftover scaffolding removed. Was: **Leftover scaffolding**: `h2h.js` board values (`B.mine` val, `B.swap`, `B.order`, `H2H.worth`) still feed `logAdvice` and forced
    drops, and the `STRAT.bands` snapshot code is still stored. Nothing on screen uses them; trace and remove.
 2. **Small display follow-ups**: the Yahoo trade-page companion rows still say "strong in / weak in" with the old 0.5 rule; a player's
    "Best in" values can include a punted category (BBM's value as given; owner may prefer to hide punted ones).

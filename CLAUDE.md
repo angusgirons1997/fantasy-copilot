@@ -216,14 +216,14 @@ is NumberFlow 0.6.2, readable and unchanged apart from what its README lists; ke
 - **In-app fit:** `CTX.calibrate` fits the spread multiplier `ctx.sdMul` from those pairs, eased in until
   200 results. It applies to every probability, including the one measure. Settings → Forecast check shows
   the Brier score and the calibration bins.
-- **Offline:** `node tools/backtest.js copilot-forecast-data.json` (Settings → Diagnostics → Download
+- **Offline (retired 29 Nov, tool deleted):** `node tools/backtest.js copilot-forecast-data.json` (Settings → Diagnostics → Download
   forecast data) gives:
   - out-of-sample scores
   - a league-wide retro (current rosters × actual games, so it is optimistic about width)
   - per-category fits and actual ÷ projected means
 - The pickup and trade bars are in units of the one measure. If the spread moves a lot, check the bars
   against the owner's stated trade bar.
-- **Spread per category:** `SCALE` in `h2h.js`, measured on the 2025-26 season (`tools/spread-study.js`). This
+- **Spread per category:** `SCALE` in `h2h.js`, measured on the 2025-26 season (`tools/spread-study.js`, deleted 29 Nov). This
   replaced a single 2.5.
 - **The field:** `lgfc` also stores each team's projected totals. `CTX.uplift` compares them with actual totals
   (streaming and lineups). It is shown in Settings only, not used in advice, until about four weeks of data.
@@ -447,6 +447,14 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
   `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
   thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 6 done (29 Nov, not released): leftover scaffolding. `H2H.board` is gone: `boardFor` is your roster (with keeps) and
+  Find Free Agents' lists only. A drop you choose is found on your roster. The advice log's "projected-value pick" is Basketball
+  Monster's highest-value free agent with games left (was value x games, which picked a player with 0 games), its drop and gain from
+  Find Free Agents, else logged unscored; no `sdMul`. No band snapshot (`strat:` no longer written, `STRAT.bands/weights/snapshot/TH0`
+  and the threshold settings code deleted); Build reads your punt and today's Analysis Monster. `h2h.js` keeps only `live` (the live
+  card's "now" totals) until step 2. Deleted: tools/backtest.js, tools/test/mkfake.js, tools/spread-study.js. t_lineup tests the
+  refused day on the first open day with an unlocked starter (it failed when every starter that day was locked: a test gap).
+  Next: live card "Sixth Man's category labels" (85/60/40/15% cut-offs) and next-week "streams" go with the step-2 display fixes.
   Step 5 done (29 Nov, not released, owner picked option A): the overnight multi-player run is retired. On the 28 Nov run it asked
   Analyze Trade about 104 deals (~120 BBM page loads a night) and found 1 realistic deal over the bar; its value-curve screen and
   summed-one-for-one guess did not predict Analyze Trade. Gone: sync.js `worthOf`, `fair`, `multiCands`, `bbmMulti`, `analyzeOpen`,

@@ -39,8 +39,6 @@ Browser-free checks (run from the repo root):
   errors or nonsense, no trade advice after the deadline, no week, lineup or pickup advice once your matchups are over.
   `season_end.js` can also move a real export forward by hand (keep the output out of the repo).
 - `node tools/test/t_tags.js` tests Basketball Monster analyst-tag parsing. It needs `npm i jsdom`.
-- `node tools/test/mkfake.js <store.json> [out.json]` adds synthetic finished weeks, forecasts and projection logs to a store
-  export, for `node tools/backtest.js out.json`.
 - Lint: `npx eslint --no-eslintrc -c tools/test/eslintrc.json firefox/*.js`. The `eslint_unused.json` config also
   flags unused variables.
 

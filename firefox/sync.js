@@ -565,12 +565,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const sel = [...d.querySelectorAll('select[name="TEAMDD"] option')]; const mine = sel.find(o => strip(o.textContent) === strip(team));
     if (!mine) { trace(tag + ' team', false, 'no team called "' + team + '"'); throw new Error('Team Lineup Schedule has no team called "' + team + '"'); }
     const was = val(d, 'TEAMDD'); if (was !== mine.getAttribute('value')) d = await postAt(TLS, d, { __EVENTTARGET: 'TEAMDD', TEAMDD: mine.getAttribute('value') }, null, tag + ' team');
+    if (val(d, 'TEAMDD') !== mine.getAttribute('value')) { trace(tag + ' team', false, 'the page stayed on another team'); throw new Error('Team Lineup Schedule would not show your team'); } // never read another team's lineup as yours
     const btn = (doc, w) => { const b = [...doc.querySelectorAll('input[type=submit]')].find(x => (x.getAttribute('value') || '').trim() === w); return b ? [b.getAttribute('name'), b.getAttribute('value')] : null; };
     const ref = y.weekStart || mondayOf(y.date || usToday()); const out = { ts: Date.now(), team, days: {}, order: [] };
     const take = r => { if (!r) return; Object.assign(out.days, r.days); r.order.forEach(p => { if (!out.order.some(q => q.id === p.id)) out.order.push(p); }); };
-    // this week as the page opens; next week from Saturday, then the page is put back on This Week (owner's rule: restore BBM settings)
+    // this week as the page opens. Next week from Saturday: checked live 29 Nov, the page only moves on the second Next Week postback
+    // (the first returns the same week), so it is pressed until next Monday's column shows, at most twice. A fresh page load always
+    // opens on this week again, so nothing needs putting back.
     take(parseTLS(d, ref));
-    if (new Date(usToday() + 'T12:00:00Z').getUTCDay() % 6 === 0) { const nw = btn(d, 'Next Week'); if (nw) { try { const dn = await postAt(TLS, d, {}, nw, tag + ' next week'); take(parseTLS(dn, addDay(ref, 7))); const tw2 = btn(dn, 'This Week'); if (tw2) d = await postAt(TLS, dn, {}, tw2, tag + ' back to this week'); } catch (e) { trace(tag + ' next week', false, e.message); } } }
+    if (new Date(usToday() + 'T12:00:00Z').getUTCDay() % 6 === 0) { try { const mon = addDay(ref, 7); let dn = d;
+      for (let i = 0; i < 2; i++) { const nw = btn(dn, 'Next Week'); if (!nw) break; dn = await postAt(TLS, dn, {}, nw, tag + ' next week'); const r = parseTLS(dn, mon); if (r && r.days[mon]) { take(r); break; } }
+      if (!out.days[mon]) trace(tag + ' next week', false, 'the page did not move to next week'); } catch (e) { trace(tag + ' next week', false, e.message); } }
     if (was && was !== mine.getAttribute('value')) { try { await postAt(TLS, d, { __EVENTTARGET: 'TEAMDD', TEAMDD: was }, null, tag + ' team restored'); } catch (e) { trace(tag + ' team restored', false, e.message); } }
     const n = Object.keys(out.days).length; trace(tag, n > 0, n + ' days, ' + out.order.length + ' players'); if (!n) throw new Error('Team Lineup Schedule table not found'); return out; }
   // ---- Basketball Monster's Trade Monster "Find Trades": for each of your players, every one-for-one swap in the league at a similar

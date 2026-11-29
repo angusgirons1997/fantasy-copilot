@@ -450,16 +450,17 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Step 7 done (29 Nov, not released, owner said "yes, as described"): lineups from Basketball Monster. Its Team Lineup Schedule
   (teamschedule.aspx, Members menu) shades each game it counts active from your positional active spots: beige = start, unshaded = bench,
   pink #ffcccc = out on its injury news. `bbmLineups`/`parseTLS` in sync.js read it (team picked by your Yahoo team name in TEAMDD, put
-  back after; next week from Saturday via its Next Week button, then This Week again) every 2 hours, after a roster change, as
+  back after; next week from Saturday: checked live 29 Nov, the page only moves on the second Next Week postback, so it is pressed
+  until next Monday shows, at most twice; a fresh load always opens on this week, so nothing is put back) every 2 hours, after a roster change, as
   `bbmlu:<lid>`. A day whose shaded count doesn't match the page's Active row is unreadable (`bad`). The planner (`engine.js` lineup,
   `opts.bbmLu`) starts exactly its active players; a day it hasn't given (or unreadable) keeps Yahoo's starters (`opts.yStart`).
   Supersedes the 7.37.0 lineup rules: no DOUBTFUL "sits for a healthy player" rule (Basketball Monster decides), `resolveDay` never
   fills a free spot (the page says "N spots free: Sixth Man doesn't fill them, your call"), `valOf` and "Value X · lowest starter Y" gone.
   Kept: Yahoo's HARD_OUT tags, injured-list spots, no game, not on the roster and locked players; the page says "X is out on Yahoo;
   Basketball Monster had him active". Bench chips: "Basketball Monster: bench" / "has him out" / "Not on Basketball Monster's lineup".
-  Matchup Monster has no lineup chooser (Save/Load/Import Provider Selections only). Not verified live: the sync read itself (the
-  browser pane was signed out after a restart; the parser is tested on the live page's markup, fixture bbm_teamschedule.html), whether
-  Basketball Monster re-picks when a starter is out on its own news, and the next-week button restore. Tests: t_bbm (parser),
+  Matchup Monster has no lineup chooser (Save/Load/Import Provider Selections only). Checked live 29 Nov on both leagues (in the browser pane, same steps
+  as the sync): your team picked by name, 14 days read (this and next week), every day matching the Active row, Basketball Monster's
+  active spots equal to Yahoo's in both leagues, the site league left on Mad dogs. Not yet seen: the Firefox background sync doing it (8.8.0). Tests: t_bbm (parser),
   t_decisions (planner), t_lineup (Basketball Monster source, benched-with-free-spot, unreadable day).
   Step 6 done (29 Nov, not released): leftover scaffolding. `H2H.board` is gone: `boardFor` is your roster (with keeps) and
   Find Free Agents' lists only. A drop you choose is found on your roster. The advice log's "projected-value pick" is Basketball

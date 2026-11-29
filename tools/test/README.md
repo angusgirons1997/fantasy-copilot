@@ -7,7 +7,6 @@ Browser-free checks (run from the repo root):
 - `node tools/test/t_yahoo.js` reads saved Yahoo markup (`fixtures/`). When Yahoo changes a page, save a trimmed copy there
   (no tokens or league links) and fix the reader until this passes.
 
-- `node tools/test/t_cal.js` checks that the forecast check recovers a known spread error on synthetic results.
 - `node tools/test/t_ilback2.js firefox/season.js` checks the injured-list card on the real Boomers vs Brits roster of 24 Nov (8.5.0):
   players counted against spots, Yahoo's injured-list marks and counter, drops on Find Free Agents, injured players included,
   and (8.6.0) a Questionable player in a plain injured-list spot.

@@ -16,24 +16,18 @@ console.log('Fresh Yahoo injury status blocks stale starters and preserves locke
 
 const { at, store } = fakeLeague();
 const matchup = store['mm:Test League'];
-const options = { today: at.slice(0, 10), slots: store['ysetp:1'].slots, addsLeft: 1 };
-function pickup(drop, reviewTiming) {
-  return plan(matchup, { ...options, board: { picks: [{ add: 'Indy Irwin', drop, reviewTiming }] } });
-}
-const better = pickup('Avery Ashby', true);
-assert.equal(better.boardConflict, false);
-assert.ok(better.moves[0].week > 0);
-const worse = pickup('Emery Brook', true);
-assert.equal(worse.boardConflict, true);
-assert.equal(worse.moves.length, 0);
-assert.ok(worse.boardImpact.from > worse.boardImpact.to);
-assert.ok(worse.boardImpact.beforeStarts > 0 && worse.boardImpact.afterStarts > 0);
-assert.ok(worse.boardImpact.date >= options.today);
-assert.ok(pickup('Emery Brook', false).moves[0].week < 0);
-console.log('Pickup timing compares eligible lineups and leaves conflicting moves for the owner to decide');
+// owner, 29 Nov: no week model of our own. A crowded day starts the players with the highest Basketball Monster value (valOf);
+// the pickup is placed on the first day he has a game.
+const val = { 'Avery Ashby': -3, 'Indy Ashby': -2, 'Emery Brook': -1 }; const options = { today: at.slice(0, 10), slots: Array(10).fill('Util'), addsLeft: 1, valOf: pl => val[pl.name] != null ? val[pl.name] : 1 };
+const p0 = plan(matchup, options); const mon = p0.days[0];
+assert.equal(mon.start.length, 10); assert.deepEqual(mon.bench.map(x => x.name).sort(), ['Avery Ashby', 'Avery Irwin', 'Indy Ashby']); assert.ok(mon.bench.find(x => x.name === 'Avery Irwin').zero, 'Avery Irwin is out, so he sits whatever his value');
+assert.equal(mon.bench.find(x => x.name === 'Avery Ashby').v, -3); assert.equal(p0.boardImpact, null); assert.equal(p0.streams, null);
+const withPick = plan(matchup, { ...options, board: { picks: [{ add: 'Indy Irwin', drop: 'Avery Ashby' }] } });
+assert.equal(withPick.moves[0].add, 'Indy Irwin'); assert.equal(withPick.moves[0].drop, 'Avery Ashby'); assert.equal(withPick.moves[0].date, '2026-11-23');
+console.log('Crowded days start by Basketball Monster value; the pickup goes on his first day with a game');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'season.js'), 'utf8');
-const addStates = source.slice(source.indexOf('  function addConstraint('), source.indexOf('  // what the streaming check needs:'));
+const addStates = source.slice(source.indexOf('  function addConstraint('), source.indexOf('  function recentMoves('));
 const constraint = vm.runInNewContext(addStates + '\naddConstraint');
 assert.equal(constraint({ yahooLimit: 2, limit: 2, used: 2 }), 'Yahoo weekly add limit reached');
 assert.equal(constraint({ yahooLimit: 3, limit: 3, used: 2 }), 'One add reserved for injuries');

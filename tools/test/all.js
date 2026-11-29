@@ -3,7 +3,6 @@
 const { spawnSync } = require('child_process');
 const steps = [
   ['lint', 'npx', ['eslint', '--no-eslintrc', '-c', 'tools/test/eslintrc.json', 'firefox/*.js']],
-  ['t_cal', 'node', ['tools/test/t_cal.js']],
   ['t_ilback2', 'node', ['tools/test/t_ilback2.js', 'firefox/season.js']],
   ['t_tags', 'node', ['tools/test/t_tags.js']],
   ['t_advice', 'node', ['tools/test/t_advice.js']],

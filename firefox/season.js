@@ -50,13 +50,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const sp = y && ST['ysetp:' + y.lid]; if (sp) { if (sp.addLimit > 0) base.addLimit = sp.addLimit; if (sp.ilSlots > 0) base.ilSlots = sp.ilSlots; if (sp.waiverDays != null) base.waiverDays = sp.waiverDays; if (sp.poWeeks && sp.poWeeks.length) base.poWeeks = sp.poWeeks; const pd = poDates(sp); if (pd) base.playoffs = pd; if (sp.slots && sp.bench != null) base.spots = sp.slots.length + sp.bench; base.fromYahoo = true; }
     return base; }
   const txDate = r => { if (!r) return null; if (r.date) return r.date; const w = r.when; if (!w) return null; const m = w.match(/([A-Z][a-z]{2}) (\d{1,2})/); if (!m) return null; const mo = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3; if (mo < 0) return null; const t = usToday(); let yr = +t.slice(0, 4); if (mo > +t.slice(5, 7) - 1 + 1) yr--; return yr + '-' + String(mo + 1).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0'); };
-  // projections for league-wide strength: your loaded draft data file if any, else the built-in one
-  // league-wide strength from live BBM rest-of-season values when synced; the preseason file only as a last resort
-  function zSource(ncat, lid) { const bx = lid && ST['bx:' + lid]; const R = bx && bx.views && bx.views.ros;
-    if (R && Object.keys(R).length > 100) { const by = new Map(); Object.values(R).forEach(r => { if (r.n) by.set(K(r.n), { v: r.lv || 0, z: r.cv || {} }); }); return n => by.get(K(n)) || null; }
-    return zSourceFile(ncat); }
-  function zSourceFile(ncat) { const P0 = (ST.mdfData && Array.isArray(ST.mdfData.P)) ? ST.mdfData.P : (window.P || []); const ORD = ncat === 11 ? ['fg%', 'ft', '3', 'p', 'r', 'a', 's', 'b', 'to', 'fg', '2d'] : ['fg%', 'ft%', '3', 'p', 'r', 'a', 's', 'b', 'to'];
-    const by = new Map(); P0.forEach(p => { const zz = ncat === 11 ? p.z11 : p.z; if (!zz) return; const z = {}; ORD.forEach((c, i) => z[c] = zz[i]); by.set(K(p.n), { v: ncat === 11 ? (p.v11 != null ? p.v11 : p.v) : p.v, z }); }); return n => by.get(K(n)) || null; }
   const S = lg => { const k = 'sset:' + lg; ST[k] = ST[k] || {}; return ST[k]; };
   const saveS = lg => { DV++; return browser.storage.local.set({ ['sset:' + lg]: S(lg) }); };
   function leaguesKnown() { const seen = {};
@@ -125,19 +118,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (A.used >= A.limit) return 'No adds left under the current limit';
     return 'One add reserved for injuries';
   }
-  // what the streaming check needs: how many adds it may use (one is always kept for injuries, until the weekend), the opponent's
-  // known weak and strong categories (their Yahoo results so far; Basketball Monster's team values while there are fewer than 3
-  // weeks of results), and which of your players Yahoo managers are dropping in numbers
-  function streamOpts(m, y, oppTid, A) { if (!y) return null; const cats = (m.cats || []).filter(c => E.LBL[c]); const weak = [], strong = [];
-    const PR = window.CTX && window.CTX.profiles ? (() => { try { return window.CTX.profiles(ST, y.lid, cats); } catch (e) { return null; } })() : null; const ot = oppTid && PR && PR.teams[String(oppTid)];
-    const bs = ST['bbmstand:' + y.lid];
-    const am = bs && oppTid ? amMatch(y.lid, y.tid)[String(oppTid)] || null : null;
-    cats.forEach(c => { const k = ot && ot.cat[c]; if (k && k.n >= 3) { const lr = (k.l + k.t / 2) / k.n, wr = (k.w + k.t / 2) / k.n; if (lr >= 0.7) weak.push(c); else if (wr >= 0.7) strong.push(c); return; }
-      const v = am && am.val[c]; if (v != null) { if (v <= -1) weak.push(c); else if (v >= 1) strong.push(c); } });
-    const tm = ST['ytrendMy:' + y.lid]; const trendDrop = {}; if (tm && tm.players && Date.now() - tm.ts < 2 * 864e5) Object.entries(tm.players).forEach(([n, v]) => { if (v.drops >= 500 && v.drops >= 2 * v.adds) trendDrop[n] = v.drops; });
-    // the swing band comes from the strategy's cut-offs, so a category is "in play" by the same definition everywhere
-    const th = Object.assign({ dead: 0.25, safe: 0.75 }, (S(m.league) || {}).th || {});
-    return { cap: A.left, pattern: { weak, strong }, trendDrop, bands: { dead: th.dead, safe: th.safe }, src: { history: !!ot, bbm: !!am } }; }
   function recentMoves(y, H) { const tx = y && ST['tx:' + y.lid]; const cut = addDay(usToday(), -14);
     if (tx && tx.rows && tx.src === 'page') { const mine = tx.rows.filter(r => String(r.tid) === String(y.tid) && (txDate(r) || '') >= cut); return { adds: mine.filter(r => r.add).map(r => r.players[0]), drops: mine.filter(r => r.drop).map(r => r.players[0]) }; }
     const rec = t => H.log.filter(e => e.t === t && Date.now() - e.ts < 14 * 864e5).map(e => e.k); return { adds: rec('add'), drops: rec('drop') }; }
@@ -165,16 +145,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const y = yrFor(lg); const sp = y && ST['ysetp:' + y.lid]; if (sp && (sp.scoring === 'cats' || sp.scoring === 'win')) return { mode: sp.scoring, src: 'Yahoo settings' }; const sd = y && ST['ystand:' + y.lid]; if (sd && sd.teams && sd.teams.length) { const avg = sd.teams.reduce((t, x) => t + (x.w || 0) + (x.l || 0) + (x.t || 0), 0) / sd.teams.length;
       if (avg >= 2) return { mode: 'cats', src: 'standings' }; if (avg >= 0.5) return { mode: 'win', src: 'standings' }; }
     return { mode: 'cats', src: 'default' }; }
-  // learned from finished weeks: compare each week's pre-week category forecasts with Yahoo's final results and find how much
-  // wider or narrower the forecasts should be (needs about three weeks of results before it moves away from 1)
-  function trackCal(lg) { const pairs = []; Object.keys(ST).filter(k => k.startsWith('track:' + lg + ':') && ST[k] && ST[k].actual && ST[k].first).forEach(k => { const t = ST[k];
-      Object.entries(t.actual).forEach(([c, a]) => { const q = (t.first.cats || {})[c]; if (q != null && a !== 0.5) pairs.push([q, a]); }); });
-    if (pairs.length < 25) return { mul: 1, n: pairs.length };
-    const inv = p => { p = Math.min(0.995, Math.max(0.005, p)); let lo = -6, hi = 6; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (E.Phi(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; };
-    let best = { mul: 1, ll: Infinity }; for (let m = 0.6; m <= 1.81; m += 0.05) { let ll = 0; pairs.forEach(([p, y]) => { const q = Math.min(0.995, Math.max(0.005, E.Phi(inv(p) / m))); ll -= y ? Math.log(q) : Math.log(1 - q); }); if (ll < best.ll) best = { mul: +m.toFixed(2), ll }; }
-    return { mul: best.mul, n: pairs.length }; }
-  // regular season: every category counts, so maximise categories won; playoffs: one matchup a week, so maximise the chance
-  // of winning the majority. The switch happens in the first playoff week from Yahoo's settings.
   // how many of their possible games managers actually play (final games played ÷ Yahoo's pre-week possible), from finished weeks
   function utilOf(lg) { let a = 0, b = 0; Object.keys(ST).filter(k => k.startsWith('track:' + lg + ':') && ST[k] && ST[k].final && ST[k].first).forEach(k => { const t = ST[k], F = t.final;
       [[t.first.oppPossible, F.opGames], [t.first.mePossible, F.meGames]].forEach(([pos, pl]) => { if (pos > 0 && pl && pl.played != null) { a += pl.played; b += pos; } }); });
@@ -349,12 +319,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (RL.waiverDays && tx && tx.rows) tx.rows.filter(r => r.drop).forEach(r => { const d = txDate(r); if (!d) return; const until = addDay(d, RL.waiverDays + 1); if (until > usToday()) r.players.forEach(n => waiverUntil[n] = until); });
     // Yahoo's Transaction Trends page shows the real waiver date for the most-added free agents: it wins over the estimate from drops
     { const tw = y && RL.waiverDays && ST['ytrend:' + y.lid]; if (tw && tw.src === 'page' && tw.players && Date.now() - tw.ts < 12 * 3600e3) Object.entries(tw.players).forEach(([n, v]) => { const wd = wvDate(v.wv); if (wd && wd > usToday()) waiverUntil[n] = wd; else if (v.fa) delete waiverUntil[n]; }); }
-    const oppTid = (m.t2 && m.t2.id) || (y && y.oppTid); let oppAdds = 0; if (tx && tx.rows && oppTid) { const cut = addDay(usToday(), -28); oppAdds = tx.rows.filter(r => r.add && String(r.tid) === String(oppTid) && (!txDate(r) || txDate(r) >= cut)).length / 4; }
-    // how much each category is worth to you from here: the same Analysis Monster numbers the Strategy bands come from (one
-    // mechanism for every long-term value). Without them yet, fall back to the league scan.
-    let leagueFit = null; { const MI0 = modelFor(m.league); const V0 = MI0 && strategyState(m.league, MI0); const wc = V0 && V0.snap && window.STRAT ? window.STRAT.weights(V0.snap.win, m.cats.filter(c => E.LBL[c]), puntFor(m.league) || []) : null;
-      if (wc) leagueFit = { w: wc, teams: V0.rows.length, src: 'Analysis Monster ' + new Date(V0.snap.ts).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) };
-      else { const lgs = y && ST['lgscan:' + y.lid]; if (lgs && lgs.teams) { try { leagueFit = E.leagueFit(lgs.teams, zSource(m.cats.length, y.lid), m.cats.filter(c => E.LBL[c]), y.tid); if (leagueFit) leagueFit.src = 'league scan'; } catch (e) { console.error(e); } } } }
+    const oppTid = (m.t2 && m.t2.id) || (y && y.oppTid);
     // Basketball Monster player news (injury status and notes) joins the analyst notes for each player
     const NW = ST.bbmnews && ST.bbmnews.items || []; const byId = {}; NW.forEach(n => { (byId[n.bbm] = byId[n.bbm] || []).push(n); });
     let model = NW.length ? Object.assign({}, m, { players: m.players.map(pl => { const ns = pl.bbm && byId[pl.bbm]; if (!ns) return pl;
@@ -371,8 +336,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const lv = y && ST['ylive:' + y.lid]; const liveOk = lv && lv.me && lv.opp && lv.start === m.start && (Object.values(lv.me.st || {}).some(v => v > 0) || Object.values(lv.opp.st || {}).some(v => v > 0));
     const punt = puntFor(m.league) || [];
     const opts = { live: liveOk ? { me: lv.me.st, opp: lv.opp.st } : null, punt, slots: slotsFrom(y), yahooRows: y ? y.rows : [], addsLeft: A.left, roster: (yNewer || (y && Date.now() - y.ts < 2 * 3600e3)) && !m.synthetic ? y.rows.map(r => ({ name: r.name, team: r.team, pid: r.pid })) : null, idmap,
-      rules: { ilSlots: RL.ilSlots, ilUsed, ilEligible, waiverUntil }, sched: ST.nbasched || window.NBA_SCHED || null, obj: objFor(m.league, y, isNext), oppGames: lvG && !isNext ? Object.assign({ util: utilOf(m.league) }, lvG) : null, sdMul: trackCal(m.league).mul, scale: (ST['calib:' + m.league] || {}).scale || null, actual: y ? Object.fromEntries(Object.entries(ST['ylu:' + y.lid] || {}).filter(([d, e]) => e && e.rows && e.rows.length && Date.now() - e.ts < 6 * 3600e3).map(([d, e]) => [d, e.rows.filter(r => r.slot !== 'BN' && !/^IL/.test(r.slot)).map(r => r.name)])) : null, playoffs: RL.playoffs || null, leagueFit, oppAdds, recentAdds: rm.adds, recentDrops: rm.drops, oppMode: s.oppMode || 'max', today: usToday(), dropRank: s.dropRank, protect: s.protect || [], exclude: s.exclude || [], allowDrop: s.allowDrop || [], swap: m.synthetic ? false : !!s.swap, lookAhead: 4, next: isNext ? null : nextModel(m), forceDrop: s.forceDrop || {}, pickAdds: Array.isArray(s.pickAdds) ? {} : s.pickAdds || {}, test: s.test || null, streams: streamOpts(m, y, oppTid, A) };
-    { const PK = pickOf(m.league); opts.minGain = PK.min; opts.swapMin = PK.swap; }
+      rules: { ilSlots: RL.ilSlots, ilUsed, ilEligible, waiverUntil }, sched: ST.nbasched || window.NBA_SCHED || null, obj: objFor(m.league, y, isNext), oppGames: lvG && !isNext ? Object.assign({ util: utilOf(m.league) }, lvG) : null, actual: y ? Object.fromEntries(Object.entries(ST['ylu:' + y.lid] || {}).filter(([d, e]) => e && e.rows && e.rows.length && Date.now() - e.ts < 6 * 3600e3).map(([d, e]) => [d, e.rows.filter(r => r.slot !== 'BN' && !/^IL/.test(r.slot)).map(r => r.name)])) : null, playoffs: RL.playoffs || null, recentAdds: rm.adds, recentDrops: rm.drops, today: usToday(), dropRank: s.dropRank, protect: s.protect || [], exclude: s.exclude || [], allowDrop: s.allowDrop || [], swap: m.synthetic ? false : !!s.swap, forceDrop: s.forceDrop || {}, pickAdds: Array.isArray(s.pickAdds) ? {} : s.pickAdds || {}, test: s.test || null };
     // rest-of-season facts for every player (Basketball Monster's projected games left and per-game stats), the end of your
     // playoffs, and how many players the league rosters: what each drop is judged on
     { const MI = modelFor(m.league); const V1 = MI && strategyState(m.league, MI); const BR = (V1 && V1.brank) || {}; // rank by Basketball Monster's value with no punt (its own Rank column follows its site's punt settings)
@@ -383,40 +347,36 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const bd = boardPick(m.league, isNext ? null : A); const BD = boardFor(m.league);
     const current = isNext && usToday() <= m0.end && compute();
     if (bd && current && current.bd && current.bd.conflict && current.bd.id === bd.id && current.bd.drop === bd.drop) bd.conflict = true;
-    { const MI = modelFor(m.league); if (BD && MI) { const vId = {}; BD.mine.forEach(x => vId[x.id] = x.val);
-      const val = n => { const id = MI.find(n); return id && vId[id] != null ? vId[id] : null; };
-      const cost = (f, k) => { const a = MI.find(f), d = MI.find(k); return a && d && vId[d] != null && vId[a] == null ? BD.swap(a, d).g : null; };
+    { const MI = modelFor(m.league); if (BD && MI) {
       const picks = bd && bd.worth && !bd.wait && !bd.conflict ? [{ add: bd.add, drop: bd.dropName, season: bd.season, picked: bd.chosen, reviewTiming: !isNext && !seasonState(m.league).last }] : [];
       // the board's pick must be plannable even when Matchup Monster's free-agent list doesn't carry him (otherwise Week and Team
       // would show no pickup while Players shows one): fill him in from Basketball Monster's projections and the NBA schedule
       if (picks.length && window.CTX && window.CTX.fillRows) { const meS = s.swap ? 1 : 0; if (!model.players.some(pl => pl.side === meS && pl.type === 'fa' && K(pl.name) === K(bd.add))) { try {
         const add = window.CTX.fillRows(MI, ST, model, [{ name: bd.add, team: (MI.P[bd.id] || {}).t || '' }], meS, usToday()).map(x => Object.assign(x, { type: 'fa' }));
         if (add.length) model = Object.assign({}, model, { players: model.players.concat(add) }); } catch (e) { console.error(e); } } }
-      opts.board = { val, cost, picks }; opts.pickAdds = {}; opts.forceDrop = {}; opts.exclude = [];
-      if (opts.streams) { const pa = new Set(picks.map(x => K(x.add))), pd = new Set(picks.filter(x => x.drop).map(x => K(x.drop)));
-        if (bd && bd.conflict) pa.add(K(bd.add));
-        Object.assign(opts.streams, { only: BD.list.map(x => MI.P[x.id].n).filter(n => !pa.has(K(n))), pool: BD.order.map(x => MI.P[x.id].n).filter(n => !pd.has(K(n))), cost }); } } }
+      opts.board = { picks }; opts.pickAdds = {}; opts.forceDrop = {}; opts.exclude = []; } }
     // Yahoo is the word on who's out: a player of yours Yahoo tags out (O, INJ, SUSP, NA) has no game to start this week, whatever
     // Basketball Monster projects (its projections can lag Yahoo's injury news), so the planner picks who plays in his place
     if (!isNext && y) { const yo = yOut(y); const outIds = new Set((y.rows || []).filter(r => HARD_OUT.test(tag(r.inj)) && idmap[r.pid]).map(r => idmap[r.pid])); const meS = s.swap ? 1 : 0;
       if (yo.size) model = Object.assign({}, model, { players: model.players.map(pl => { if (pl.side !== meS || pl.type === 'fa') return pl; const t = yo.get(K(pl.name)) || (pl.bbm && outIds.has(pl.bbm) ? 'O' : null);
         return t ? Object.assign({}, pl, { inj: t, games: pl.games.map(g => g ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
+    // the starter order on a crowded day (owner, 29 Nov): Basketball Monster's category values per game summed over the categories you
+    // play for, the way it totals them for a punt
+    { const MI = modelFor(m.league); const kept = m.cats.filter(c => E.LBL[c] && !punt.includes(c));
+      opts.valOf = pl => { const id = MI && (pl.bbm && MI.P[pl.bbm] ? pl.bbm : MI.find(pl.name, pl.team)); const cv = id && MI.P[id].ros && MI.P[id].ros.cv; return cv ? kept.reduce((t, c) => t + (cv[c] || 0), 0) : null; }; }
     const p = E.plan(model, opts);
     if (bd && p.boardConflict) bd.conflict = true;
     p.bd = bd;
     // self-check: the plan must carry out exactly the pickup the one measure chose (kept in Diagnostics if it ever doesn't)
     if (!isNext && bd && bd.worth && !bd.wait && !bd.conflict) { const m0 = p.moves[0]; const ok = !m0 || (K(m0.add) === K(bd.add) && K(m0.drop || '') === K(bd.dropName)); const k = 'selfcheck:uni:' + m.league;
       if (!ok && (!ST[k] || ST[k].add !== bd.add)) { ST[k] = { ts: Date.now(), add: bd.add, drop: bd.dropName, planned: m0 ? m0.add + ' for ' + m0.drop : null }; browser.storage.local.set({ [k]: ST[k] }); } }
-    if (opts.board && p.rosVal) { p.rosVal.forEach(x => { const v = opts.board.val(x.name); if (v != null) x.season = +v.toFixed(4); }); p.rosVal.sort((a, b) => a.season - b.season); }
     // the lineup always follows the roster you actually have: planned pickups are step 1, and the lineup is re-planned once Yahoo shows them
-    if (!isNext && p.moves.length) { try { const p0 = E.plan(model, Object.assign({}, opts, { addsLeft: 0, next: null, lookAhead: 0, pickAdds: {}, forceDrop: {}, test: null, streams: null, board: null })); p.nowDays = p0.days; p.nowSlots = p0.slots; } catch (e) { console.error(e); } }
-    p.live = !!liveOk; p.filled = filled.map(x => x.name); p.punt = punt; p.ms = Math.round(performance.now() - t0); p.waiverSrc = p0src.w; p.newsN = NW.length; p.mmTs = m.ts; p.rules = RL; p.ilUsed = ilUsed; p.leagueFitInfo = leagueFit; p.txRows = tx && tx.rows ? tx.rows.length : null; p.adds = A;
+    if (!isNext && p.moves.length) { try { const p0 = E.plan(model, Object.assign({}, opts, { addsLeft: 0, board: null })); p.nowDays = p0.days; p.nowSlots = p0.slots; } catch (e) { console.error(e); } }
+    p.live = !!liveOk; p.filled = filled.map(x => x.name); p.punt = punt; p.ms = Math.round(performance.now() - t0); p.waiverSrc = p0src.w; p.newsN = NW.length; p.mmTs = m.ts; p.rules = RL; p.ilUsed = ilUsed; p.txRows = tx && tx.rows ? tx.rows.length : null; p.adds = A;
     if (p.recon && p.recon.pairs && p.recon.pairs.length) { const im = Object.assign({}, idmap); let ch = false; p.recon.pairs.forEach(x => { if (im[x.pid] !== x.bbm) { im[x.pid] = x.bbm; ch = true; } }); if (ch) { ST.idmap = im; browser.storage.local.set({ idmap: im }); } }
     { const tk = 'track:' + m.league + ':' + m.start; const tr = ST[tk] || { league: m.league, start: m.start, opp: p.opp, oppTid };
-      const snap = { ts: Date.now(), W: p.W.plan, Wmaj: p.Wmaj, Ecats: p.Ecats, obj: p.obj, oppPossible: lvG ? lvG.total : null, mePossible: (() => { const l = y && ST['ylive:' + y.lid]; return l && l.start === m.start && l.me && l.me.games ? l.me.games.total : null; })(), cats: Object.fromEntries(p.cats.map(c => [c.c, +c.p.toFixed(3)])) };
+      const snap = { ts: Date.now(), Ecats: p.Ecats, obj: p.obj, oppPossible: lvG ? lvG.total : null, mePossible: (() => { const l = y && ST['ylive:' + y.lid]; return l && l.start === m.start && l.me && l.me.games ? l.me.games.total : null; })(), cats: Object.fromEntries(p.cats.map(c => [c.c, +c.p.toFixed(3)])) };
       if (!tr.first) tr.first = snap; if (!tr.last || Date.now() - tr.last.ts > 30 * 60e3) { tr.last = snap; ST[tk] = tr; browser.storage.local.set({ [tk]: tr }); } }
-    // remember this league's pre-week calibration for mid-week and next-week plans
-    if (!isNext && p.calibrated && p.scale) { const ck = 'calib:' + m.league; if (!ST[ck] || ST[ck].start !== m.start || Date.now() - ST[ck].ts > 6 * 3600e3) { ST[ck] = { ts: Date.now(), start: m.start, scale: p.scale }; browser.storage.local.set({ [ck]: ST[ck] }); } }
     p.playoffs = p.obj === 'win' && scoringOf(m.league).mode === 'cats';
     p.week = isNext ? 'next' : 'this'; p.synthetic = !!m.synthetic; p.start = m.start; p.end = m.end;
     selfCheck(p, y, isNext);
@@ -435,12 +395,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const safe = p.cats.filter(c => c.p > 0.7).map(c => c.label), gone = p.cats.filter(c => c.p < 0.3).map(c => c.label);
       return `<b>${(p.Ecats || 0).toFixed(1)} of ${p.ncat}</b> categories expected (you need ${p.need} to take the week).` + (push.length ? ` Most to gain in <b>${list(push)}</b>.` : '') + (safe.length ? ` Safe: ${list(safe)}.` : '') + (gone.length ? ` Unlikely: ${list(gone)}.` : ''); }
   }
-  // the forecast check, in Settings: how good the pre-week category forecasts have been against Yahoo's final results
-  // what the field really does (actual ÷ projected per category) and which projections are closer (Basketball Monster, Yahoo, average)
-  function fieldAndProjections(lg) { const y = yrFor(lg); if (!y || !window.CTX.uplift) return ''; const u = window.CTX.uplift(ST, y.lid), ps = window.CTX.projScore(ST); const NM = c => window.STRAT ? window.STRAT.name(c) : c; let h = '';
-    const pct = r => (r >= 1 ? '+' : '−') + Math.abs(Math.round((r - 1) * 100)) + '%';
-    if (u.weeks) { const L = Object.entries(u.opp).filter(([c]) => !/^(fga|fta)$/.test(c)); h += `<div style="margin-top:8px"><b>Your opponents against their projections</b><div class="sub">${u.weeks} week${u.weeks === 1 ? '' : 's'}. ${L.map(([c, o]) => `${c === 'g' ? 'games' : NM(c)} ${pct(o.ratio)}`).join(' · ')}</div>${Object.keys(u.me).length ? `<div class="sub">You: ${Object.entries(u.me).filter(([c]) => !/^(fga|fta)$/.test(c)).map(([c, o]) => `${c === 'g' ? 'games' : NM(c)} ${pct(o.ratio)}`).join(' · ')}</div>` : ''}<div class="sub">Above 0% means teams beat what their rosters projected (streaming, lineups). Not used in the advice yet: it needs about four weeks first.</div></div>`; }
-    else h += `<div style="margin-top:8px"><b>Your opponents against their projections</b><div class="sub">Builds from next week.</div></div>`;
+  // Settings: which projections are closer (Basketball Monster, Yahoo, average), then whether the advice wins. Sixth Man's own forecast
+  // check and its self-tuning were retired with its week model (owner, 29 Nov).
+  function fieldAndProjections(lg) { const y = yrFor(lg); if (!y || !window.CTX.projScore) return ''; const ps = window.CTX.projScore(ST); const NM = c => window.STRAT ? window.STRAT.name(c) : c; let h = '';
     if (ps.weeks) { const C = Object.keys(ps.bbm).filter(c => ps.bbm[c] != null); const f = (src, c) => ps[src][c] == null ? '–' : /%/.test(c) ? (ps[src][c] * 100).toFixed(1) : ps[src][c].toFixed(2);
       h += `<div style="margin-top:8px"><b>Projection scorecard</b><div class="sub">${ps.weeks} week${ps.weeks === 1 ? '' : 's'}: typical miss per game (lower is better), Basketball Monster / Yahoo / the average of both.</div><div class="sub">${C.map(c => `${NM(c)} ${f('bbm', c)} / ${f('yh', c)} / <b>${f('blend', c)}</b>`).join(' · ')}</div><div class="sub">The average is ${ps.blendWins >= Math.ceil(ps.cats * 2 / 3) ? 'clearly' : 'not clearly'} better in ${ps.blendWins} of ${ps.cats} categories. Basketball Monster stays the base all season: this is tracked for review only.</div></div>`; }
     else h += `<div style="margin-top:8px"><b>Projection scorecard</b><div class="sub">Builds from next week: Basketball Monster's and Yahoo's projections are saved before each Monday and scored against what players did.</div></div>`;
@@ -452,22 +409,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!r || !r.scored) return h + `<div class="sub">Waiting for finished league weeks and player results after the logged pickups${r && r.decisions ? ` (${r.decisions} week${r.decisions === 1 ? '' : 's'} of advice logged so far)` : ''}.</div></div>`;
     const vs = [['bbm', 'projected-value pick'], ['hot', 'most-added player']].filter(([k]) => r[k]).map(([k, n]) => `<div class="sub">Against ${n}: <span class="${cl(r[k].boardMinus)}">${f(r[k].boardMinus)}</span> a week, better in ${pc(r[k].boardBetter)} of ${r[k].n} decisions (${r[k].weeks} shared follow-up weeks).</div>`).join('');
     return h + `<div class="sub">The co-pilot's pickup: predicted ${f(r.pick.pred)} (${r.pick.predN} of ${r.scored} with comparable predictions), estimated <span class="${cl(r.pick.real)}">${f(r.pick.real)}</span> categories won a week against your league; better than holding in ${pc(r.pick.positive)} of ${r.scored} decisions.</div><div class="sub">${r.complete} with all ${r.horizonWeeks} follow-up weeks, ${r.partial} partial. Estimates use full-week player stats and do not account for starting slots.</div>${vs}${r.scored < 8 ? '<div class="sub">Too few weeks to judge yet: an early signal only.</div>' : ''}</div>`; }
-  function forecastCheck(lg) { const y = yrFor(lg); if (!y || !window.CTX.calibrate) return ''; const c = window.CTX.calibrate(ST, y.lid); const pc = x => Math.round(x * 100);
-    if (!c.n) return `<div style="margin-top:8px"><b>Forecast check</b><div class="sub">Builds from next week: every matchup in your league is forecast before it starts and checked against Yahoo's result.</div></div>` + fieldAndProjections(lg);
-    const skill = c.brier != null ? Math.round((1 - c.brier / 0.25) * 100) : null;
-    return `<div style="margin-top:8px"><b>Forecast check</b><div class="sub">${c.n} category forecasts over ${c.weeks} week${c.weeks === 1 ? '' : 's'}. Brier score ${c.brier.toFixed(3)} (0.25 is a coin flip${skill != null ? `; ${skill >= 0 ? skill + '% better' : -skill + '% worse'} than one` : ''}).</div>
-      <div class="sub">${c.bins.filter(b => b.n).map(b => `forecast ${pc(b.r[0])}–${Math.min(100, pc(b.r[1]))}%: won ${pc(b.won)}% (${b.n})`).join(' · ')}</div>
-      <div class="sub">${c.n >= 25 ? `Forecast width ×${c.mul}${c.fit !== c.mul ? ` (best fit ×${c.fit}, eased in until there are 200 results)` : ''}. It applies to every number, the season measure included.` : `The width starts adjusting at 25 results.`}</div></div>` + fieldAndProjections(lg); }
   function trackHtml(lg) {
-    const T = Object.keys(ST).filter(k => k.startsWith('track:' + lg + ':') && ST[k] && ST[k].actual).map(k => ST[k]).sort((a, b) => a.start < b.start ? 1 : -1); if (!T.length) return forecastCheck(lg) + '<div class="sub" style="margin-top:8px"><b>Track record</b>: builds from the end of week 1.</div>';
+    const T = Object.keys(ST).filter(k => k.startsWith('track:' + lg + ':') && ST[k] && ST[k].actual).map(k => ST[k]).sort((a, b) => a.start < b.start ? 1 : -1); if (!T.length) return fieldAndProjections(lg) + '<div class="sub" style="margin-top:8px"><b>Track record</b>: builds from the end of week 1.</div>';
     const b = [[0, .4], [.4, .6], [.6, .8], [.8, 1.01]].map(r => ({ r, n: 0, w: 0 }));
     // judged on the forecast made before each week started (the honest test), not the end-of-week one
     T.forEach(t => { const pr = (t.first || t.last || {}).cats || {}; Object.entries(t.actual).forEach(([c, a]) => { const q = pr[c]; if (q == null) return; const bk = b.find(x => q >= x.r[0] && q < x.r[1]); bk.n++; bk.w += a; }); });
     const wk = T.slice(0, 6).map(t => { const won = Object.values(t.actual).reduce((x, y) => x + y, 0), n = Object.keys(t.actual).length; const f = t.first || t.last || {};
       const exp = f.Ecats != null ? f.Ecats : Object.values(f.cats || {}).reduce((a, b) => a + b, 0);
       return `${esc(t.start.slice(5))} vs ${esc(t.opp || '')}: forecast ${exp.toFixed(1)} of ${n} categories · result ${won}-${n - won} ${won > n / 2 ? '✓' : won < n / 2 ? '✗' : '='}`; }).join('<br>');
-    const cal = trackCal(lg); const calLine = cal.n >= 25 ? ` Forecast width adjusted ×${cal.mul} from ${cal.n} results.` : ` Learning from results (${cal.n} of 25 so far).`;
-    return forecastCheck(lg) + `<div style="margin-top:8px"><b>Track record</b><div class="sub">${wk}</div><div class="sub" style="margin-top:4px">Categories forecast ${b.filter(x => x.n).map(x => Math.round(x.r[0] * 100) + '–' + Math.min(100, Math.round(x.r[1] * 100)) + '%: won ' + Math.round(x.w) + '/' + x.n).join(' · ')}.${calLine}</div></div>`;
+    return fieldAndProjections(lg) + `<div style="margin-top:8px"><b>Track record</b><div class="sub">${wk}</div><div class="sub" style="margin-top:4px">Categories forecast ${b.filter(x => x.n).map(x => Math.round(x.r[0] * 100) + '–' + Math.min(100, Math.round(x.r[1] * 100)) + '%: won ' + Math.round(x.w) + '/' + x.n).join(' · ')}. From the week of 30 Nov the forecast is Matchup Monster's expected categories before the week; earlier weeks were Sixth Man's retired model.</div></div>`;
   }
   function diagHtml(lg, p) {
     const y = leaguesKnown().find(l => l.league === lg); const st = y && ST['sync:' + y.lid];
@@ -1028,15 +978,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // check on Yahoo that the players the plan wants to add are really free (re-plans by itself when the answers arrive)
     { const yv = yrFor(m.league); const cand = []; [pThis, pNext].forEach(pp0 => pp0 && pp0.moves.forEach(x => { cand.push(x.add); (x.alts || []).forEach(a => cand.push(a.add)); })); { const B0 = boardFor(m.league), M0 = modelFor(m.league); if (B0 && M0) B0.list.slice(0, 5).forEach(x => cand.push(M0.P[x.id].n)); } verifyAvail(yv, cand); }
     const p = pNext || pThis; const s = S(m.league); const lg = m.league; const M = modelFor(lg);
-    // one scale everywhere: long-term value from the BBM projections model (same numbers as trades and the player list)
-    { const yF0 = yrFor(lg); const yF = yF0 ? Object.assign({}, yF0, { next: ynextOf(yF0) }) : null; if (M && yF && yF.next && yF.next.oppTid && M.ctx.has.next) { const fk = 'h2hfc:' + yF.lid + ':' + yF.next.start; if (!ST[fk]) { const me = M.L.teams.find(t => t.tid === M.L.me), op = M.L.teams.find(t => t.tid === String(yF.next.oppTid)); if (me && op) { try { const r = window.H2H.nextWeek(M.ctx, me.ids, op.ids); ST[fk] = { ts: Date.now(), W: r.W, sdMul: M.ctx.sdMul || 1, cats: Object.fromEntries(r.cats.map(c => [c.c, +c.p.toFixed(3)])) }; browser.storage.local.set({ [fk]: ST[fk] }); } catch (e) {} } } } }
-    // every matchup in the league next week, forecast before it starts (kept fresh until it does): the forecast check's raw material
-    { const yL = yrFor(lg); const nx = yL && ynextOf(yL); const sch = yL && ST['ysched:' + yL.lid]; const wN = yL && yL.week ? yL.week + 1 : null; const pr = sch && wN && sch.weeks && sch.weeks[wN];
-      if (M && nx && nx.start && pr && pr.length && M.ctx.has.next && usToday() < nx.start) { const fk = 'lgfc:' + yL.lid + ':' + nx.start; const old = ST[fk];
-        if (!old || Date.now() - old.ts > 6 * 3600e3) { const was = M.ctx.valuing; try { M.ctx.valuing = false; const T = {}; M.L.teams.forEach(t => T[t.tid] = t);
-          const tot = {}; const tw = id => { const v = window.H2H.teamWeek(M.ctx, T[id].ids, 'next'); tot[id] = Object.fromEntries(Object.entries(v.m).map(([k, x]) => [k, +x.toFixed(2)])); tot[id].g = +v.games.toFixed(1); return v; };
-          const out = pr.map(([a, b]) => { const A = T[String(a)], B = T[String(b)]; if (!A || !B) return null; const r = window.H2H.matchup(M.ctx, tw(String(a)), tw(String(b))); return { a: String(a), b: String(b), cp: Object.fromEntries(M.ctx.cats.map(c => [c, +r.cp[c].toFixed(3)])) }; }).filter(Boolean);
-          if (out.length) { ST[fk] = { ts: Date.now(), week: wN, start: nx.start, sdMul: M.ctx.sdMul || 1, me: M.L.me, pairs: out, tot }; browser.storage.local.set({ [fk]: ST[fk] }); } } catch (e) { console.error(e); } finally { M.ctx.valuing = was; } } } }
     try { logAdvice(lg, pThis && pThis.bd); } catch (e) { console.error(e); } // the advice backtest's raw material
     const stale = Date.now() - m.ts > 3 * 3600e3;
     // the hero is Basketball Monster's Matchup Monster for the week shown (bbmView), nothing of the planner's own odds
@@ -1152,9 +1093,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <div class="row">Weekly adds <input id="adds" type="number" min="0" max="10" placeholder="${sp && sp.addLimit ? sp.addLimit : A.limit}" value="${s.addLimit != null ? s.addLimit : ''}"> <span class="sub">empty: use Yahoo's</span></div>
       ${(() => { const sc = scoringOf(lg); return `<div class="row" style="margin-top:8px">Scoring<select id="scoring"><option value="auto" ${!s.scoring ? 'selected' : ''}>Use Yahoo's${sc.src !== 'set' ? ' (' + (sc.mode === 'cats' ? 'each category counts' : 'most categories wins') + ')' : ''}</option><option value="cats" ${s.scoring === 'cats' ? 'selected' : ''}>Each category counts</option><option value="win" ${s.scoring === 'win' ? 'selected' : ''}>Most categories wins the week</option></select></div>`; })()}</details></details>`;
     // 2. your build
-    const cur = puntFor(lg) || []; const MM = modelFor(lg); const bb = MM && MM.ctx.puntBbm || []; const th = Object.assign({}, STR ? STR.TH0 : {}, s.th || {}); const pc = x => Math.round(x * 100);
-    const l = leaguesKnown().find(x => x.league === lg); const snap = l && ST['strat:' + l.lid];
-    h += `${fold('build', 'Your build')}
+    const cur = puntFor(lg) || []; const MM = modelFor(lg); const bb = MM && MM.ctx.puntBbm || [];    h += `${fold('build', 'Your build')}
       <div class="sub">Tap categories to punt. This is the only place your punt is set: Basketball Monster's own punt settings don't change anything here.</div>
       <div class="trypick">${cats.map(c => `<button class="pchip${cur.includes(c) ? ' on' : ''}" data-punt="${c}">${esc(NM(c))}</button>`).join('')}</div>
       ${bb.length && bb.slice().sort().join() !== cur.slice().sort().join() ? `<div class="sub"><button class="lnk" id="puntCopy">Copy Basketball Monster's punt (${esc(bb.map(NM).join(', '))})</button></div>` : ''}
@@ -1387,7 +1326,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function boardCard(p, lg, M) {
     const B = boardFor(lg); if (!B || !M) return `<div class="card"><div class="h"><span>Free agents</span></div><div class="strnone">Your free-agent list appears once Basketball Monster's rest-of-season projections are in.</div></div>`;
     const bd = p.bd; const A = p.adds || {}; const y = yrFor(lg); const nx = p.week === 'next'; const nm = id => id ? M.P[id].n : '';
-    const SL = new Map(((p.streams && p.streams.list) || []).map(x => [K(x.add), x])); const mv = (p.moves || []).find(x => bd && K(x.add) === K(bd.add));
+    const mv = (p.moves || []).find(x => bd && K(x.add) === K(bd.add));
     const o99 = (v, al) => v == null ? '–' : (al ? '≥ ' : '') + of99(v);
     let h = `<div class="card prim fal"><div class="h"><span>Free agents</span><span class="sub">${nx ? 'next week' : `${Math.max(0, A.left || 0)} of ${A.limit || 0} adds left this week${A.spare ? ' (1 kept spare)' : ''}`}</span></div>`;
     if (!B.bbm) return h + `<div class="strnone">Basketball Monster's Find Free Agents is being read for this league. The background sync reads it every 2 to 3 hours and after every add or drop in the league.</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
@@ -1403,13 +1342,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     else if (B.open && B.unscored) h += '<div class="hl">An empty roster spot is available</div><div class="sub hls">Check an add below to see its impact without dropping anyone.</div>';
     else if (coverage && coverage.pending.length) h += '<div class="hl">No checked move clears your bar yet</div>';
     else h += `<div class="hl">No free agent clears your bar</div><div class="sub hls">The best, ${esc(nm(B.list[0].id))}, adds ${o99(B.list[0].you, B.list[0].atLeast)} of 99 a week${B.list[0].drop ? ' for ' + esc(sur(nm(B.list[0].drop))) : ''}; your bar is ${of99(pick99(lg))} (Settings → Advice).</div>`;
-    if (!nx && bd && bd.worth && p.boardImpact) {
-      const impact = p.boardImpact, label = impact.cats ? 'estimated categories won' : 'estimated chance to win';
-      const display = v => impact.cats ? (v * impact.cats).toFixed(2) : (v * 100).toFixed(1) + '%';
-      const date = esc(fmtD(impact.date));
-      const same = bd.conflict && display(impact.from) === display(impact.to);
-      h += `<div class="sub hls">This matchup estimate: keep your roster, ${display(impact.from)} ${label}. Pick up on ${date}, ${display(impact.to)}.${impact.punt ? ' Timing accounts for your punt settings.' : ''} Projected remaining starts: ${impact.beforeStarts} if you hold, ${impact.afterStarts} with the pickup.${same ? ' The estimated difference rounds away at this precision.' : ''}${bd.conflict ? ' Someone else could add him while you wait.' : ''}</div>`;
-    }
     const H = nx ? null : weekHoles(lg, M); const NMc = c => window.STRAT.name(c); const bar = pick99(lg);
     const fillsOf = id => { if (!H || !H.behind.length) return ''; const z = H.fas.find(q => q.id === id); return behindW(H, z ? z.cv : ((M.P[id] || {}).ros || {}).cv || {}); };
     if (H && H.cats.length) h += `<div class="sub" style="margin-top:6px">This week, Matchup Monster's chance you win each category: ${H.cats.map(c => `<b${H.W[c] < 0.5 ? ' class="minus"' : ''}>${esc(NMc(c))} ${Math.round(H.W[c] * 100)}%</b>`).join(', ')}.</div>`;
@@ -1419,8 +1351,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const mw = mmWeek(lg);
     const shown = (B.candidates || B.list).map((x, i) => ({ x, i })).filter(({ x }) => posOK(x.id));
     const renderRow = ({ x, i }) => { const name = nm(x.id); const sel = bd && !bd.over && K(bd.add) === K(name); const drop = sel ? bd.drop : x.drop; const you = sel ? bd.you : x.you;
-      const st = SL.get(K(name)); const av = availOf(y, name); const ga = gamesLeft(mw, x.id), gd = drop ? gamesLeft(mw, drop) : null;
-      const tags = []; if (sel && bd.worth) tags.push(bd.conflict ? ['a', 'Review timing'] : bd.wait ? ['a', addConstraint(A)] : ['g', bd.chosen ? 'Your pick' : 'Best pickup']); if (st) tags.push(['a', 'Stream this week only']); if (!x.atLeast && you === bar) tags.push(['n', 'At your bar (' + of99(bar) + ')']);
+      const av = availOf(y, name); const ga = gamesLeft(mw, x.id), gd = drop ? gamesLeft(mw, drop) : null;
+      const tags = []; if (sel && bd.worth) tags.push(bd.conflict ? ['a', 'Review timing'] : bd.wait ? ['a', addConstraint(A)] : ['g', bd.chosen ? 'Your pick' : 'Best pickup']); if (!x.atLeast && you === bar) tags.push(['n', 'At your bar (' + of99(bar) + ')']);
       if (av && av.st === 'W') { const wd = wvDate(av.wv); tags.push(['n', 'On waivers' + (wd ? ' until ' + fmtD(wd) : '')]); }
       const cm = cvSwap(M, x.id, drop); const P = M.P[x.id], D = M.P[drop]; const alt = !sel && x.alt ? x.alt : null;
       const check = x.check;
@@ -1430,7 +1362,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${esc(teamN(P.t))}${P.inj ? ` · <span class="minus">${esc(injChip(P.inj))}</span>` : ''} · ${drop ? 'drop ' + esc(sur(nm(drop))) : bd && bd.over ? 'after your roster fits' : 'no drop: empty spot'}</div>${ga != null || fillsOf(x.id) ? `<div class="ln"><span>This week</span> ${ga != null ? ga + ' game' + (ga === 1 ? '' : 's') : ''}${ga != null && fillsOf(x.id) ? ' · ' : ''}${fillsOf(x.id) ? 'where you trail: ' + esc(fillsOf(x.id)) : ''}</div>` : ''}${cm.up.length ? `<div class="ln"><span>Helps</span> ${esc(listW(cm.up.slice(0, 4)))}</div>` : ''}${cm.dn.length ? `<div class="ln"><span>Costs</span> ${esc(listW(cm.dn.slice(0, 3)))}</div>` : ''}</div></summary>
         <div class="ld"><div class="sub">${drop ? `Add ${esc(sur(name))}, drop <b>${esc(nm(drop))}</b>${sel && bd.drop !== x.drop ? ' (your choice)' : `: Trade Monster's best drop for him`}.` : `Add ${esc(sur(name))} into your empty roster spot, nobody dropped.`}</div>
           <div class="gains"><div><span>This week</span>${ga != null ? `<span class="gnum">${ga} game${ga === 1 ? '' : 's'} left${gd != null ? `, ${esc(sur(nm(drop)))} ${gd}` : ''}</span>` : '<span class="sub">–</span>'}</div><div><span>Rest of season</span><span class="gnum ${you >= 0 ? 'plus' : 'minus'}">${o99(you, x.atLeast)} of 99</span></div></div>
-          ${st ? `<div class="sub" style="margin-top:4px"><b>As a stream:</b> drop ${esc(st.drop)} for ${st.games} game${st.games === 1 ? '' : 's'} from ${esc(fmtD(st.date))}.</div>` : ''}
           ${check && check.outlook ? window.CTX.tradeDetails(check, M.ctx.cats, 'Pickup impact') : drop === x.drop && Number.isFinite(x.after) ? `<div class="sub">Projected win rate after the pickup ${(x.after * 100).toFixed(1)}%</div>` : ''}
           ${alt ? `<div class="sub" style="margin-top:4px">Or drop ${esc(nm(alt.drop))}: ${of99(alt.you)} of 99.</div>` : ''}
           ${drop ? statsVs(name, nm(drop)) : ''}
@@ -1644,7 +1575,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         else h += (D.length ? D.slice(0, 15).map(row).join('')
           : `<div class="strnone">None of the ${T2.deals.length} deals Trade Monster scored clears ${of99(bar)}${kind === 'all' ? '' : ' as a realistic deal'}.</div>`)
           + `<div class="sub tcf">Scored by Trade Monster's Analyze Trade (${esc(ago(T2.ts))}): ${T2.tried || 0} new today${T2.fails ? `, ${T2.fails} couldn't be scored` : ''}. Sixth Man shortlists deals before scoring. Its lineup-value screen requires an estimated ${Math.round(fairMin(lg) * 100)}% return for the other team.</div>`; }
-    } else if (window.STAB === 'how') h += howItWorks(lg, V);
+    } else if (window.STAB === 'how') h += howItWorks(lg);
     // the rules behind the reads: kept out of the sub-tab row, at the foot of the card
     return `<div class="card strat">${h}</div>`; }
   // ---- one block player's Trade Monster swaps, as Best trades showed them before 8.2.0: the teams with a realistic deal (best deal
@@ -1703,7 +1634,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function multiBlock(lg, M, r) { const { T2, D, row, real } = multiDeals(lg, M, 'all'); if (!T2 || T2.err) return ''; const mine = D.filter(d => d.give.includes(r.id)); const ok = mine.filter(real), no = mine.filter(d => !real(d));
     return `<div class="h mvh"><span>Multi-player deals with him</span><span class="sub">Trade Monster's Analyze Trade, ${of99(bar99(lg))} of 99 or more</span></div>` + (mine.length ? ok.slice(0, 5).map(row).join('') + (no.length ? `<details class="more"><summary>Good for you, with trade flags (${no.length})</summary>${no.slice(0, 5).map(row).join('')}</details>` : '') :`<div class="strnone">${(n => n ? `None of the ${n} deal${n === 1 ? '' : 's'} Trade Monster scored with him clears ${of99(bar99(lg))}.` : 'Trade Monster scored no multi-player deal with him today.')(T2.deals.filter(d => d.give.includes(r.id)).length)}</div>`); }
   // the rules behind every read, in plain words (the same thresholds the code uses)
-  function howItWorks(lg, V) { const th = V.th; const pc = x => Math.round(x * 100); const PK = pickOf(lg);
+  function howItWorks(lg) { const PK = pickOf(lg);
     return `<div class="how"><p><b>Where the numbers come from.</b> Basketball Monster's rest-of-season projections (they already take in this season's games), its Analysis Monster team projections, and Yahoo's rosters, injury statuses and league settings. Nothing else, and no forecasts of the co-pilot's own.</p>
       <p><b>One measure, every page.</b> Your expected categories won a week over the rest of the season, through the end of your playoffs, against every other team in your league, on Basketball Monster's projections (games each player is expected to play, times his per-game stats). Punted categories count as a usual loss, whatever the move. Every decision is a change in that one number: Matchup, Lineup, Pickups, Trades and the cards on Yahoo's pages all read the same result, so they can't disagree. Changes are shown as categories over the rest of the season.</p>
       <ul><li><b>A player's value to you</b>: what the number loses without him. A player who holds up a category you win is worth a lot to you even if his overall rank is modest, because taking him out costs that category.</li>
@@ -1873,7 +1804,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (d.open && games) {
       h += `<div class="label lbl2">Start <span>${d.start.length} of ${slots}</span></div>` + d.start.map(x => { const s0 = c.start.find(z => z.name === x.name) || {};
         return `<div class="lrow">${lnm(x.name, x.slot || '–', x.opp || '')}${G.yNo(x.name) ? '<span class="chip lost" title="Yahoo shows no game for him this day">Yahoo: no game</span>' : ''}${injOf(x.name) ? `<span class="chip ${/^(O|OUT|D)/i.test(injOf(x.name)) ? 'lost' : 'toss-up'}">${esc(injWord(injOf(x.name)).replace(/^a /, ''))}</span>` : ''}${s0.moveIn && /^IL/.test(s0.now || '') ? '<span class="chip chase" title="He is on your injured list: see Back from injury for who to drop first">Off the injured list: drop someone first</span>' : s0.moveIn ? '<span class="chip safe">Move in</span>' : s0.locked && s0.now && /^(BN|IL)/.test(s0.now) ? '<span class="chip">Locked on bench</span>' : !s0.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`; }).join('');
-      if (c.sit.length) h += `<div class="label lbl2 bnl">Bench <span>has a game, sits</span></div>` + c.sit.map(x => `<div class="lrow sit">${lnm(x.name, 'BN', x.opp || '')}${x.protect ? `<span class="chip toss-up" title="Sitting him protects a close ${esc(x.protect)}">Sit: protects ${esc(x.protect)}</span>` : x.doubt ? `<span class="chip toss-up" title="Yahoo lists him as ${esc(injWord(x.doubt))}: he only starts when no healthy player can take the spot">${esc(x.doubt)}: sits while a healthy player can start</span>` : x.yahooOnly ? '<span class="chip" title="Yahoo shows a game; Basketball Monster has no projection for him yet">No projection: sits</span>' : ''}${x.moveOut ? '<span class="chip lost">Move to bench</span>' : x.locked && x.now && !/^(BN|IL)/.test(x.now) ? '<span class="chip">Locked in</span>' : !x.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`).join('')
+      // a crowded day: Basketball Monster's value per game (categories you play for) against the lowest starter's (owner, 29 Nov)
+      const lowV = (() => { const v = d.start.map(x => x.v).filter(x => x != null); return v.length ? Math.min(...v) : null; })(); const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+      if (c.sit.length) h += `<div class="label lbl2 bnl">Bench <span>has a game, sits</span></div>` + c.sit.map(x => `<div class="lrow sit">${lnm(x.name, 'BN', x.opp || '')}${x.doubt ? `<span class="chip toss-up" title="Yahoo lists him as ${esc(injWord(x.doubt))}: he only starts when no healthy player can take the spot">${esc(x.doubt)}: sits while a healthy player can start</span>` : x.yahooOnly ? '<span class="chip" title="Yahoo shows a game; Basketball Monster has no projection for him yet">No projection: sits</span>' : x.v != null && lowV != null ? `<span class="chip" title="Basketball Monster's value per game over the categories you play for">Value ${sg(x.v)} · lowest starter ${sg(lowV)}</span>` : ''}${x.moveOut ? '<span class="chip lost">Move to bench</span>' : x.locked && x.now && !/^(BN|IL)/.test(x.now) ? '<span class="chip">Locked in</span>' : !x.onY && act ? '<span class="chip chase">After pickup</span>' : ''}</div>`).join('')
       if (G.extra.length) { const free = slots - d.start.length; h += `<div class="label lbl2 chkl">Check <span>Yahoo shows a game the plan doesn't have</span></div>` + G.extra.map((r, i) => `<div class="lrow sit">${lnm(r.name, r.slot, (r.game || '').replace(/^\S+ \S+ /, ''))}${i < free ? '<span class="chip safe" title="A starting spot is empty this day">Spot free: start him</span>' : r._known ? '<span class="chip toss-up" title="Yahoo shows a game this day; Basketball Monster\'s schedule doesn\'t, so the plan left him out">Basketball Monster shows no game: your call</span>' : '<span class="chip toss-up" title="Yahoo shows a game, but Basketball Monster has no projection for him yet, so the plan can\'t weigh him">No projection: your call</span>'}</div>`).join(''); }
       if (G.out.length || G.noGame.length || G.il.length) h += `<div class="label lbl2">Not playing</div>` + G.out.map(x => `<div class="lrow dim">${lnm(x.name, 'BN', x.opp || '')}${x.gone ? '<span class="chip">Not on your roster</span>' : x.noGameY ? '<span class="chip">No game</span>' : `<span class="chip lost">${x.il ? 'Injured list' : x.injY ? 'Out on Yahoo (' + esc(x.injY) + ')' : 'Out'}</span>`}</div>`).join('')
         + G.noGame.map(n => `<div class="lrow dim">${lnm(n, 'BN', '')}<span class="chip">No game</span></div>`).join('')

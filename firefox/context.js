@@ -82,7 +82,6 @@
     ctx.punt = Array.isArray(o.punt) && o.punt.filter(c => cats.includes(c)).length ? o.punt.filter(c => cats.includes(c)) : null;
     ctx.puntBbm = bx.punt && !bx.punt.unsure && bx.punt.cats ? bx.punt.cats.filter(c => cats.includes(c)) : null;
     // self-correction: how sure the model should be, learned from past weeks' forecasts against Yahoo's final results
-    const cal = calibrate(ST, lid); ctx.sdMul = cal.mul;
     // Observed player activity across Yahoo leagues.
     const TR = (ST['ytrend:' + lid] || {}).players || {}; const trByName = {}; Object.entries(TR).forEach(([n, v]) => trByName[nk(n)] = v); const trend = n => trByName[nk(n)] || null;
     // one of the 10 most-added free agents on Yahoo today (net adds across all Yahoo leagues), or the API's ownership jump
@@ -93,7 +92,7 @@
     // Yahoo player ids: from the league's team pages, then anything seen on Yahoo pages (players you've looked at, trends)
     const yidOf = {}; ((lg && lg.teams) || []).forEach(t => Object.entries(t.yids || {}).forEach(([n, y]) => { const id = find(n); if (id) yidOf[id] = y; }));
     Object.entries(yidmap).forEach(([y, id]) => { if (!yidOf[id]) yidOf[id] = y; }); Object.entries((ST['ytrend:' + lid] || {}).players || {}).forEach(([n, v]) => { const id = v.yid && find(n); if (id && !yidOf[id]) yidOf[id] = v.yid; });
-    return { ilIds, historyWarning: past.warning, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, cal, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
+    return { ilIds, historyWarning: past.warning, yid: id => yidOf[id] || null, yrank: id => yrk[id] || null, prof: profiles(ST, lid, cats), bx, P, ctx, L, standing, trend, hot, find, ofYid, yidmap, com, teamName: tid => (teams.find(t => t.tid === String(tid)) || {}).name || ('team ' + tid) };
   }
   // ---- the league so far, from Yahoo's final matchup results (raw results only: they don't feed the recommendations) ----
   const curWeek = (ST, lid, y) => (ST['ylive:' + lid] || {}).week || (y && y.src !== 'page' ? y.week : null) || null;
@@ -223,8 +222,7 @@
       if (own === M.L.me || (!own && side === 'give')) { if (!give.includes(id)) give.push(id); } else if (own || side === 'get') { if (!get.includes(id)) get.push(id); } });
     const owners = [...new Set(get.map(ownerOf).filter(Boolean))]; if (owners.length === 1) them = owners[0];
     const name = them ? M.teamName(them) : 'another team';
-    const L = cs => cs.map(c => (root.STRAT ? root.STRAT.name(c) : H.LBL[c])); const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
-    const sn = id => esc(sur((M.P[id] || {}).n || id));
+    const L = cs => cs.map(c => (root.STRAT ? root.STRAT.name(c) : H.LBL[c]));
     let h = `<div class="h"><span>${offer ? 'Offer from ' : 'Trade with '}${esc(name)}</span><span class="sub" id="ctxAge"></span></div>`;
     const missH = miss.length ? `<div class="sub minus">Not found in Basketball Monster, left out: ${esc(miss.join(', '))}</div>` : '';
     // building a trade: the companion (Trade Monster's one-for-ones for every player on both rosters, and the deal as ticked)
@@ -239,7 +237,6 @@
   // (their player: for the one of yours you've ticked, or your best; your player: his best swap with this team). Once both sides
   // are ticked, Trade Monster's Analyze Trade answers for the deal as it stands. ----
   function companion(M, them, give, get, L) {
-    const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const team = M.L.teams.find(t => t.tid === them), me = M.L.teams.find(t => t.tid === M.L.me); const name = M.teamName(them);
     if (!team || !team.ids.length || !me) return `<div class="sub">Couldn't find ${esc(name)}'s roster yet. It arrives with the next sync.</div>`;
     const nm = id => esc((M.P[id] || {}).n || id); const LB = c => esc(L([c])[0]);
@@ -306,28 +303,6 @@
   // ---- forecast check: every pre-week category forecast (every matchup in the league, logged before the week starts, plus your own
   // next-week forecast from before) against Yahoo's final results. Fits how wide the forecasts should be (the spread multiplier that
   // makes them most likely given what happened) and scores them: the Brier score (0 = perfect, 0.25 = a coin flip). ----
-  const resVal = (st, c) => !st ? null : c === 'fg%' ? (st['fg%'] != null ? st['fg%'] : st.fga ? st.fg / st.fga : null) : c === 'ft%' ? (st['ft%'] != null ? st['ft%'] : st.fta ? st.ft / st.fta : null) : st[c];
-  const forecastDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
-  // Use the same league day boundary as sync.js. Unknown timestamps cannot establish a pre-week forecast.
-  const beforeWeek = (ts, start) => Number.isFinite(ts) && Number.isFinite(new Date(ts).getTime()) &&
-    typeof start === 'string' && forecastDay.format(new Date(ts)) < start;
-  function forecastPairs(ST, lid) { const pairs = []; const weeks = new Set();
-    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams || !fc.pairs || !beforeWeek(fc.ts, fc.start)) return; const count = pairs.length;
-      fc.pairs.forEach(m => { const A = lw.teams[m.a], B = lw.teams[m.b]; if (!A || !B) return;
-        Object.entries(m.cp).forEach(([c, q]) => { const a = resVal(A.st, c), b = resVal(B.st, c); if (a == null || b == null || isNaN(a) || isNaN(b) || a === b) return; pairs.push({ p: q, y: (c === 'to' ? a < b : a > b) ? 1 : 0, s: fc.sdMul || 1, c, w: fc.start, src: 'league' }); }); });
-      if (pairs.length > count) weeks.add(fc.start); });
-    Object.keys(ST).filter(k => k.startsWith('h2hfc:' + lid + ':')).forEach(k => { const st = k.split(':').pop(); if (weeks.has(st)) return; const fc = ST[k], res = ST['h2hres:' + lid + ':' + st]; if (!fc || !res || !res.me || !res.opp || !beforeWeek(fc.ts, st)) return;
-      Object.entries(fc.cats || {}).forEach(([c, q]) => { const a = resVal(res.me, c), b = resVal(res.opp, c); if (a == null || b == null || isNaN(a) || isNaN(b) || a === b) return; pairs.push({ p: q, y: (c === 'to' ? a < b : a > b) ? 1 : 0, s: fc.sdMul || 1, c, w: st, src: 'mine' }); }); });
-    return pairs; }
-  // ---- the field: what each team actually produced against what its roster projected before the week (streaming, lineups,
-  // injuries all show up here). Per category, actual ÷ projected, for your opponents and for you. ----
-  function uplift(ST, lid) { const R = { opp: {}, me: {} }; let weeks = 0;
-    Object.keys(ST).filter(k => k.startsWith('lgfc:' + lid + ':')).forEach(k => { const fc = ST[k], lw = fc && fc.tot && ST['lgweek:' + lid + ':' + fc.week]; if (!lw || !lw.teams || !beforeWeek(fc.ts, fc.start)) return; weeks++;
-      Object.entries(fc.tot).forEach(([tid, pr]) => { const a = lw.teams[tid]; if (!a || !a.st) return; const side = String(tid) === String(fc.me) ? R.me : R.opp;
-        ['p', '3', 'r', 'a', 's', 'b', 'to', 'fg', 'ft', 'fga', 'fta', '2d'].forEach(c => { if (pr[c] > 0 && a.st[c] != null) { const o = side[c] = side[c] || { a: 0, p: 0, n: 0 }; o.a += a.st[c]; o.p += pr[c]; o.n++; } });
-        if (pr.g && a.games && a.games.played) { const o = side.g = side.g || { a: 0, p: 0, n: 0 }; o.a += a.games.played; o.p += pr.g; o.n++; } }); });
-    const fin = S => Object.fromEntries(Object.entries(S).map(([c, o]) => [c, { ratio: +(o.a / o.p).toFixed(3), n: o.n }]));
-    return { weeks, opp: fin(R.opp), me: fin(R.me) }; }
   // ---- projection scorecard: Basketball Monster, Yahoo and their average, each against what players did per game over the
   // same Monday-to-Sunday week. Error is games-weighted root mean square per category; lower is better. ----
   const nkey = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z]/g, '');
@@ -342,18 +317,6 @@
           [['fg%', 7, 8], ['ft%', 9, 10]].forEach(([c, mi, ai]) => { if (!a[ai] || !P[ai]) return; const e = P[mi] / P[ai] - a[mi] / a[ai]; acc[src][c].e += a[ai] * e * e; acc[src][c].w += a[ai]; }); }); }); });
     const out = { weeks: weeks.length }; ['bbm', 'yh', 'blend'].forEach(src => out[src] = Object.fromEntries(CATS.map(c => [c, acc[src][c].w ? Math.sqrt(acc[src][c].e / acc[src][c].w) : null])));
     out.blendWins = CATS.filter(c => out.blend[c] != null && out.bbm[c] != null && out.blend[c] < out.bbm[c] * 0.98).length; out.cats = CATS.length; return out; }
-  function calibrate(ST, lid) {
-    const pairs = forecastPairs(ST, lid); const n = pairs.length; const weeks = new Set(pairs.map(x => x.w)).size;
-    const inv = p => { p = Math.min(0.995, Math.max(0.005, p)); let lo = -6, hi = 6; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (H.Phi(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; };
-    const at = (x, m) => Math.min(0.995, Math.max(0.005, H.Phi(inv(x.p) * x.s / m))); // the forecast as it would have been with spread multiplier m
-    const brier = f => pairs.reduce((a, x) => a + (f(x) - x.y) ** 2, 0) / (n || 1);
-    const bins = [[0, 0.2], [0.2, 0.4], [0.4, 0.6], [0.6, 0.8], [0.8, 1.01]].map(r => { const B = pairs.filter(x => x.p >= r[0] && x.p < r[1]); return { r, n: B.length, p: B.reduce((a, x) => a + x.p, 0) / (B.length || 1), won: B.reduce((a, x) => a + x.y, 0) / (B.length || 1) }; });
-    const out = { mul: 1, n, weeks, brier: n ? brier(x => x.p) : null, bins };
-    if (n < 25) return out;
-    let best = { mul: 1, ll: Infinity }; for (let m = 0.4; m <= 2.51; m += 0.05) { let ll = 0; pairs.forEach(x => { const q = at(x, m); ll -= x.y ? Math.log(q) : Math.log(1 - q); }); if (ll < best.ll) best = { mul: +m.toFixed(2), ll }; }
-    // shrink toward no change while there are few results (a week of one league is about 50 categories)
-    const k = Math.min(1, n / 200); out.mul = +(1 + (best.mul - 1) * k).toFixed(2); out.fit = best.mul; out.brierFit = brier(x => at(x, out.mul)); return out;
-  }
   const ordinal = n => n ? n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th') : '–';
   // ---- trade finder ----
   // ---- live matchup ----
@@ -449,5 +412,5 @@
     if (streams.length) h += `<div class="label" style="margin-top:12px">Four-game free agents next week</div>` + streams.map(id => `<div class="pr"><b>${nm(id)}</b><span>${M.P[id].next.g} games</span></div>`).join('');
     return h + '</div>';
   }
-  root.CTX = { periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, calibrate, forecastPairs, uplift, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

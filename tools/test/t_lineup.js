@@ -48,7 +48,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   const od = openDays(a.plan); console.log(`  open days: ${od.map(d => d.date).join(', ') || 'none'} · out on Yahoo: ${outNames.join(', ') || 'nobody'}`);
   ok(outNames.every(n => !starts(a.plan, n).length), 'nobody Yahoo tags out is planned to start', outNames.map(n => n + ': ' + starts(a.plan, n).join(',')).join('; '));
   const today = od[0]; if (!today) { console.log('\nno open day with games in this export: the rest needs one'); process.exit(bad ? 1 : 0); }
-  const healthy = today.start.filter(n => { const r = y0.rows.find(x => x.name === n); return r && !tagOf(r); });
+  const healthy = today.start.filter(n => { const r = y0.rows.find(x => x.name === n); return r && !tagOf(r) && !r.locked; }); // a locked player (game under way) can't be moved
 
   // ---- 3. a healthy starter turns out on Yahoo ----
   if (healthy.length) { const s = clone(base); const n = healthy[0]; latestRoster(s).find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
@@ -76,7 +76,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   { const s = clone(base); const t0 = Date.parse(NOW); const lu = {};
     // each open day as Yahoo shows it, with one planned starter left on the bench so the day needs a change
     od.forEach(d => { const rows = s[yk].rows.map(r => Object.assign(luRow(r), { hasGame: d.date === y0.date ? !!r.hasGame : d.start.concat(d.bench).includes(r.name) })); lu[d.date] = { ts: t0 - 60e3, rows, empty: [] }; });
-    const n0 = today.start.find(n => { const r = lu[today.date].rows.find(x => x.name === n); return r && r.slot !== 'BN' && !/^IL/.test(r.slot); });
+    const n0 = today.start.find(n => { const r = lu[today.date].rows.find(x => x.name === n); return r && r.slot !== 'BN' && !/^IL/.test(r.slot) && !r.locked; });
     if (n0) { const r = lu[today.date].rows.find(x => x.name === n0); r.slot = 'BN'; }
     s['ylu:' + lid] = lu; const b = await run(s); const chip = c => (b.chips.find(x => x.date === c) || {}).cls || '';
     ok(!n0 || / chg/.test(chip(today.date)), `before: ${today.date} needs a change (${n0} is on the bench on Yahoo)`, chip(today.date));

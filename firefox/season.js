@@ -489,23 +489,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // the model also carries what the trade tools need: regular-season weeks left, the bar a deal must clear, Trade Monster's results
   function modelFor(lg) { return memo('model|' + lg, () => { const M = modelForRaw(lg); if (!M) return M; const l = leaguesKnown().find(x => x.league === lg), y = yrFor(lg);
     const sp = (l && ST['ysetp:' + l.lid]) || {}; const po = (sp.poWeeks || [])[0] || null; const cw = l && window.CTX.curWeek(ST, l.lid, y);
-    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tm = l ? ST['bbmtm:' + l.lid] || null : null; M.tm2 = l ? ST['bbmtm2:' + l.lid] || null : null; M.fa = l ? ST['bbmfa:' + l.lid] || null : null; M.finish = null; M.needs = tid => teamNeeds(lg, M, tid); return M; }); }
+    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tm = l ? ST['bbmtm:' + l.lid] || null : null; M.tm2 = l ? ST['bbmtm2:' + l.lid] || null : null; M.fa = l ? ST['bbmfa:' + l.lid] || null : null; M.finish = null; return M; }); }
   function modelForRaw(lg) { const l = leaguesKnown().find(x => x.league === lg); if (!l || !window.CTX) return null; const y = yrFor(lg); const m = mm(); const same = m && m.league === lg;
     try { return window.CTX.model(ST, l.lid, { punt: puntFor(lg), yr: y, obj: scoringOf(lg).mode, today: usToday(), rules: rulesFor(lg, y), cats: same ? m.cats.filter(c => E.LBL[c]) : null, weekEnd: same ? m.end : null }); } catch (e) { console.error(e); return null; } }
   // ---- the one measure (every page reads it): expected categories won a week over the rest of the season, against every other
   // team in your league, from Basketball Monster's rest-of-season projections. A player's value to you is what that number loses
   // without him; a pickup is what it gains when he replaces one of your players; a trade is what it gains after the swap. ----
   function boardKeep(lg, M) { const y = yrFor(lg); const s = S(lg); const rm = recentMoves(y, ST['hist:' + lg] || { log: [] }); const ids = ns => (ns || []).map(n => M.find(n)).filter(Boolean);
-    // the top-half rank rule protects higher-ranked players from a drop recommendation.
-    // 8.5.0: on Basketball Monster's value over the rest of the season (per game above the last rostered player, times his share of
-    // games left), so a player out for weeks can fall out of the top half
-    const N = M.L.teams.reduce((a, t) => a + t.ids.length, 0); const all0 = Object.values(M.P).filter(q => q.ros && q.ros.lv != null && (q.ros.g || 0) > 0).sort((a, b) => b.ros.lv - a.ros.lv);
-    const gMax = Math.max(1, ...all0.map(q => q.ros.g)), repl = (all0[Math.min(all0.length - 1, N)] || { ros: { lv: 0 } }).ros.lv; const rv = q => (q.ros.lv - repl) * Math.min(1, q.ros.g / gMax);
-    const all = all0.slice().sort((a, b) => rv(b) - rv(a)); const top = new Set(all.slice(0, Math.round(N / 2)).map(q => q.id));
-    const mine = (M.L.teams.find(t => t.tid === M.L.me) || { ids: [] }).ids; const claim = mine.filter(id => top.has(id));
     // injured-list players are drops only when that frees a spot: all IL spots taken and an injured player of yours waiting for one
-    const rc = rosterCheck(y); const ilDrop = !!rc && rc.ilOpen === 0 && rc.movable.length > 0 && !rc.drops; const hold = new Set(ids(s.protect).concat(ids(rm.adds), claim));
-    return { keep: new Set([...(ilDrop ? [] : (M.ilIds || []))].concat([...hold])), hold, ilDrop, claim: new Set(claim), block: new Set(ids(rm.drops)), taken: takenSet(y) }; }
+    const rc = rosterCheck(y); const ilDrop = !!rc && rc.ilOpen === 0 && rc.movable.length > 0 && !rc.drops; const hold = new Set(ids(s.protect)); // your keeps only (owner, 29 Nov: no top-half rule; recent adds are tagged, not held)
+    return { keep: new Set([...(ilDrop ? [] : (M.ilIds || []))].concat([...hold])), hold, ilDrop, recent: new Set(ids(rm.adds)), block: new Set(ids(rm.drops)), taken: takenSet(y) }; }
   // ---- who to drop (owner's review 25 Nov): every player of yours, least missed first. A dropped player usually isn't replaced
   // (over the limit, his spot goes to the player coming off the injured list), so each player is measured against the same
   // replacement: Basketball Monster's Find Free Agents numbers averaged over the free agents it tested against every one of your
@@ -517,9 +510,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const lists = me.map(id => F[id]).filter(r => r && r.length); const common = lists.length ? lists.map(r => new Set(r.map(x => x.id))).reduce((a, b) => new Set([...a].filter(x => b.has(x)))) : new Set();
     const typ = id => { const r = (F[id] || []).filter(x => common.has(x.id)); return r.length ? r.reduce((a, x) => a + x.d, 0) / r.length * 99 : null; };
     const best = id => { const r = (F[id] || []).filter(x => !pool || pool.has(x.id)); if (!r.length) return null; const b = r.reduce((a, x) => x.d > a.d ? x : a); return { id: b.id, you: Math.round(b.d * 99) }; };
-    const prot = new Set(((S(lg).protect) || []).map(n => M.find(n)).filter(Boolean));
-    const why = id => !k.hold.has(id) ? null : prot.has(id) ? 'your keep' : k.claim.has(id) ? 'protected by your top-half rank rule' : 'a recent add';
-    const D = me.map(id => { const t = typ(id), x = (M.P[id] || {}).ros; return { id, name: (M.P[id] || {}).n || id, il: !!(M.ilIds && M.ilIds.has(id)), typ: t, cost: t != null ? -t : x && x.lv != null ? 100 - x.lv * (x.g || 0) : 999, best: best(id), held: why(id) }; }).sort((a, b) => a.cost - b.cost);
+    const why = id => k.hold.has(id) ? 'your keep' : null;
+    const D = me.map(id => { const t = typ(id), rk = (M.P[id] || {}).rank; return { id, name: (M.P[id] || {}).n || id, il: !!(M.ilIds && M.ilIds.has(id)), typ: t, cost: t != null ? -t : rk ? 1000 - rk : 999, best: best(id), held: why(id), recent: k.recent.has(id) }; }).sort((a, b) => a.cost - b.cost);
     D.common = common.size; return D; }
   // empty roster spots outside the injured list: Yahoo's roster size (starting spots + bench) less the players not on the injured
   // list; else the empty non-injured-list spots Yahoo's team page shows. A pickup into one needs no drop.
@@ -566,7 +558,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const fas = M.L.fas.filter(id => !k.block.has(id) && !k.taken.has(K(M.P[id].n)));
     const pu = punt === undefined ? M.ctx.punt : (punt && punt.length ? punt : null); const open = openSpots(lg);
     const sig = [...k.keep].sort().join(',') + '|' + fas.join(',').length + '|' + fas.length + '|' + (pu || []).join(',') + '|' + open + '|' + (M.fa ? M.fa.ts : 0);
-    return memo('board|' + lg + '|' + sig, () => { const was = M.ctx.punt; M.ctx.punt = pu; try { const b = window.H2H.board(M.ctx, M.L, { keepIds: k.keep, fas, n: 30, open }); if (b) { b.keep = k.keep; b.claim = k.claim; b.punt = pu; bbmBoard(b, M, fas, open ? plainAddResults(lg, yrFor(lg), M.fa) : {}); } return b; } catch (e) { console.error(e); return null; } finally { M.ctx.punt = was; } }); }
+    return memo('board|' + lg + '|' + sig, () => { const was = M.ctx.punt; M.ctx.punt = pu; try { const b = window.H2H.board(M.ctx, M.L, { keepIds: k.keep, fas, n: 30, open }); if (b) { b.keep = k.keep; b.punt = pu; bbmBoard(b, M, fas, open ? plainAddResults(lg, yrFor(lg), M.fa) : {}); } return b; } catch (e) { console.error(e); return null; } finally { M.ctx.punt = was; } }); }
   // ---- pickups start from Basketball Monster (7.52.0): Trade Monster's "Find Free Agents" with each of your players as the drop
   // (bbmfa:<lid>, every 2.5 hours and after any league add/drop). Your Win% change x 99 = category matchups won out of 99 a week over the rest of the season. The
   // board keeps its drop rules (never an injured-list spot, a keep, a recent add or a top-half player) and only sifts BBM's lists. ----
@@ -610,14 +602,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return Object.assign({}, p, { cats, ncat: n, need: Math.floor(n / 2) + 1, Ecats, lean: evenLean(Ecats, n), bbm: m }); }
   // ahead / even / behind: Matchup Monster's expected categories against half the categories (owner, 29 Nov: no week odds of our own)
   function evenLean(E, n) { const d = E - n / 2; return d > 0.05 ? { k: 'g', t: 'Ahead' } : d < -0.05 ? { k: 'r', t: 'Behind' } : { k: 'a', t: 'Even' }; }
-  function weekHoles(lg, M) { const m = mmWeek(lg); if (!m || !m.bbmWin) return null; const W = m.bbmWin; const cats = (m.cats || []).filter(c => W[c] != null && !(M.ctx.punt || []).includes(c));
-    // in play: Basketball Monster gives you 20 to 80% to win it this week; behind: under 50%
-    const play = cats.filter(c => W[c] >= 0.2 && W[c] <= 0.8).sort((a, b) => W[a] - W[b]); const wt = c => W[c] < 0.5 ? 1 : 0.5; const seen = new Set();
+  // Matchup Monster's week, as it gives it (owner, 29 Nov: no in-play cut-off or pickup score of our own): every category you play
+  // for with its chance, lowest first; behind = under 50%. Its free agents in its own order, with games left and their category
+  // values where you're behind.
+  function weekHoles(lg, M) { const m = mmWeek(lg); if (!m || !m.bbmWin) return null; const W = m.bbmWin;
+    const cats = (m.cats || []).filter(c => W[c] != null && !(M.ctx.punt || []).includes(c)).sort((a, b) => W[a] - W[b]); const behind = cats.filter(c => W[c] < 0.5); const seen = new Set();
     const side = m.t2 && m.me && m.t2.name === m.me ? 1 : 0; // your team's list
-    const fas = m.players.filter(p => p.type === 'fa' && p.side === side && p.bbm && !seen.has(p.bbm) && seen.add(p.bbm)).map(p => { const g = gamesLeft(m, p.bbm); const cv = p.catV || {};
-      const fills = play.filter(c => (cv[c] || 0) >= 0.5); return { id: p.bbm, n: p.name, g, fills, inj: p.inj, score: (g || 0) * play.reduce((a, c) => a + wt(c) * Math.max(0, cv[c] || 0), 0) }; })
-      .filter(x => x.g && x.fills.length).sort((a, b) => b.score - a.score);
-    return { m, W, play, fas, n: seen.size }; }
+    const fas = m.players.filter(p => p.type === 'fa' && p.side === side && p.bbm && !seen.has(p.bbm) && seen.add(p.bbm)).map(p => ({ id: p.bbm, n: p.name, g: gamesLeft(m, p.bbm), inj: p.inj, cv: p.catV || {} })).filter(x => x.g);
+    return { m, W, cats, behind, fas, n: seen.size }; }
+  // his Basketball Monster values in the categories Matchup Monster has you behind in: "steals +0.8, blocks −0.2"
+  const behindW = (H, cv) => H.behind.filter(c => cv[c] != null).map(c => window.STRAT.name(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1)).join(', ');
   // ---- trades start from Basketball Monster (7.50.0): Trade Monster's "Find Trades" list for each of your players and its Win% change
   // for both teams, as category matchups won out of 99 (Win% x 99: 11 opponents x 9 categories, or 9 x 11). The co-pilot only checks
   // them: your gain clears the bar (+1 or +2 is inside forecast noise), they don't lose more than themMin, and the two
@@ -685,8 +679,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   //   costs ("A free agent does more"): that free agent clears your pickup bar in his place, and no trade does more
   //   sell: Trade Monster has a realistic swap for him that clears your trade bar, worth at least as much as the free agent
   //   keep: everything else
-  // Never a drop candidate: injured-list players, your keeps, recent adds and top-half players (boardKeep). Other teams' players
-  // are read from their Basketball Monster category values only (fitOf). ----
+  // Never a drop candidate: injured-list players and your keeps (boardKeep). Other teams' players
+  // are read from their Basketball Monster category values only. ----
   function readsFor(lg) { const M = modelFor(lg); const B = boardFor(lg); if (!M || !B) return null; const TD = tmDeals(lg, M);
     return memo('reads|' + lg + '|' + (B.ts || 0) + '|' + (TD ? TD.ts + '|' + TD.bar + '|' + TD.tmin + '|' + TD.gap : ''), () => {
       const pbar = pick99(lg); const F = (M.fa && M.fa.by) || {}; const pool = B.pool || new Set();
@@ -825,7 +819,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (y) y.rows.filter(r => /^IL/.test(r.slot) && !/^(O|INJ|OUT|IL|NA|SUSP)/i.test(r.inj || '')).forEach(r => rows.push(['warn', `<b>${esc(r.name)}</b> is back from injury but still on IL: he'll need a roster spot`]));
     // 3 · the best realistic swap from Trade Monster (the same list as the Trades page)
     const ss = seasonState(lg); if (ss.tradesShut) rows.push(['good', `<b>3 · Trade:</b> trades closed on ${esc(ss.tradeEnd)} (Yahoo's trade deadline)`]);
-    else if (M) try { const TD = tmDeals(lg, M); if (TD) { let bt = null; Object.values(TD.by).forEach(x => { const d = x.ok[0]; if (d && !anchorDrops(lg, M, d.give, d.id).length && (!bt || Math.min(d.you, d.them) > Math.min(bt.you, bt.them))) bt = d; });
+    else if (M) try { const TD = tmDeals(lg, M); if (TD) { let bt = null; Object.values(TD.by).forEach(x => { const d = x.ok[0]; if (d && (!bt || Math.min(d.you, d.them) > Math.min(bt.you, bt.them))) bt = d; });
       if (bt) rows.push(['warn', `<b>3 · Trade:</b> Sixth Man's trade filters found scored swaps for <b>${esc((M.P[bt.give] || {}).n || bt.give)}</b>, the best <b>${of99(bt.you)}</b> of 99 for you and ${of99(bt.them)} for them · <button class="lnk" data-gostab="trades:block" data-blockadd="${esc(bt.give)}">Put him on the trade block</button>`]);
       else rows.push(['good', `<b>3 · Trade:</b> no saved swap cleared Sixth Man's minimum and filters (${of99(TD.bar)} of 99 minimum)`]); } } catch (e) { console.error('brief trade', e); }
     const A = p.adds; rows.push(['', `${Math.max(0, A.limit - A.used)} of ${A.limit} adds left this week`]);
@@ -881,9 +875,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return exactResult(k, l.lid, () => window.SYNC.bbmAnalyzeAdd({ lid: l.lid, league: l.league }, add, drop)); };
     { const mw = mmWeek(l.league); M.gl = id => gamesLeft(mw, id); }
     let body; try { if (yp.kind === 'trade') body = window.CTX.tradeCard(M, yp); else if (yp.kind === 'add') body = window.CTX.addCard(M, yp); else body = window.CTX.listCard(M, yp).html; } catch (e) { console.error(e); body = `<div class="sub">Couldn't read this page: ${esc(e.message)}</div>`; }
-    // 8.3.0: the anchor warning on Yahoo's trade page (the remove-him test with what comes back)
-    if (yp.kind === 'trade') try { const ids = ys => (ys || []).map(y => { const p = (yp.players || {})[y]; return p && M.find(p.n, p.t); }).filter(Boolean);
-      const D = anchorDrops(l.league, M, ids(yp.give), ids(yp.get)); if (D.length) body += `<div class="sub minus">Warning: after this trade ${esc(dropWords(D))}</div>`; } catch (e) { console.error('anchor', e); }
 
     if (Object.keys(M.yidmap).length !== Object.keys(ST.yidmap || {}).length) { ST.yidmap = M.yidmap; browser.storage.local.set({ yidmap: M.yidmap }); }
     const fr = window.CTX.freshness(M.bx, yp.kind === 'players' ? ['rest', 'ros'] : ['rest', 'ros', 'po']);
@@ -1140,7 +1131,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     std: { min: 0.03, swap: 0.05, b99: 2, t: 'Standard', w: 'A pickup has to add at least +2 of 99 a week over the rest of the season in Basketball Monster\'s Find Free Agents.' },
     more: { min: 0.015, swap: 0.03, b99: 1, t: 'More moves', w: 'A pickup has to add at least +1 of 99 a week over the rest of the season in Basketball Monster\'s Find Free Agents.' } };
   const pickOf = lg => PICK[S(lg).pick] || PICK.std;
-  const fitRule = lg => Object.assign({}, FT_RULE, S(lg).fit || {});
   const showTags = lg => S(lg).showTags !== false;
   function settingsBody(lg, m, A, p) { const s = S(lg); const y = yrFor(lg); const sp = (y && ST['ysetp:' + y.lid]) || null; const STR = window.STRAT; const NM = c => STR ? STR.name(c) : c;
     const cats = m.cats.filter(c => E.LBL[c]); const row = (k, v, note) => `<div class="kvr"><span>${k}</span><b>${v}</b>${note ? `<div class="sub">${note}</div>` : ''}</div>`;
@@ -1168,13 +1158,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <div class="sub">Tap categories to punt. This is the only place your punt is set: Basketball Monster's own punt settings don't change anything here.</div>
       <div class="trypick">${cats.map(c => `<button class="pchip${cur.includes(c) ? ' on' : ''}" data-punt="${c}">${esc(NM(c))}</button>`).join('')}</div>
       ${bb.length && bb.slice().sort().join() !== cur.slice().sort().join() ? `<div class="sub"><button class="lnk" id="puntCopy">Copy Basketball Monster's punt (${esc(bb.map(NM).join(', '))})</button></div>` : ''}
-      <div class="label lbl2" style="margin-top:12px">Bands</div>
-      <div class="sub">How each category is read, from the share of teams Basketball Monster projects you to beat in it.</div>
-      <div class="row bandrow"><i class="fd n"></i>Lost under <input class="thin" id="thDead" type="number" min="0" max="50" value="${pc(th.dead)}">%</div>
-      <div class="row bandrow"><i class="fd a"></i>Swing up to <input class="thin" id="thSafe" type="number" min="30" max="95" value="${pc(th.safe)}">%</div>
-      <div class="row bandrow"><i class="fd gr"></i>Winning up to <input class="thin" id="thLock" type="number" min="50" max="100" value="${pc(th.locked)}">%</div>
-      <div class="row bandrow"><i class="fd g"></i>Locked above that</div>
-      <div class="sub" style="margin-top:8px">${snap ? `Bands set ${new Date(snap.ts).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}. They stay put until you set them again.` : 'Bands are set at the first sync with Basketball Monster\'s Analysis Monster.'} <button class="lnk" id="bandsReset">Set again from today's numbers</button></div></details>`;
+      </details>`;
     // 3. how eager the advice is
     const pk = s.pick && PICK[s.pick] ? s.pick : 'std';
     h += `${fold('advice', 'Advice')}
@@ -1208,7 +1192,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     
     const fm = $('fairMin'); if (fm) fm.onchange = e => set(() => { const v = Math.round(+e.target.value); s.fairMin = v >= 50 && v <= 100 ? v / 100 : null; });
     const rs = $('setReset'); if (rs) rs.onclick = () => { set(() => { delete s.pick; delete s.fit; delete s.th; delete s.tradeBar; delete s.bar99; delete s.themMin; delete s.rankGap; delete s.fairMin; }); toast('Advice and bands back to the defaults', 'ok'); };
-    const br = $('bandsReset'); if (br) br.onclick = () => { const M = modelFor(lg); const l = leaguesKnown().find(x => x.league === lg); const win = l && window.STRAT && M ? window.STRAT.catWin(ST['bbmstand:' + l.lid], M.ctx.cats) : null; if (!win) { br.textContent = 'Waiting for Basketball Monster…'; return; } const sk = 'strat:' + l.lid; ST[sk] = window.STRAT.snapshot(M, win, M.ctx.punt || []); browser.storage.local.set({ [sk]: ST[sk] }); DV++; render(); };
     const yr = $('yReload'); if (yr) yr.onclick = async () => { const y = yrFor(lg); if (!y) return; const k = 'ysetp:' + y.lid; const cur = Object.assign({}, ST[k] || {}, { ts: 0 }); ST[k] = cur; await browser.storage.local.set({ [k]: cur }); yr.textContent = 'Reloading…'; yr.disabled = true; runSync(true); }; }
   // ---- the settings pane: everything you can change, in one place, opened from the gear at the top right ----
   let setOpen = false;
@@ -1376,28 +1359,28 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return { up: cs.filter(x => x.d >= 0.3).sort((x, y) => y.d - x.d).map(x => window.STRAT.name(x.c)), dn: cs.filter(x => x.d <= -0.3).sort((x, y) => x.d - y.d).map(x => window.STRAT.name(x.c)) }; };
   // this week's holes and the free agents Matchup Monster suggests that fill them (timing only: the list below is the rest of season)
   function holesHtml(lg, M, B) { const H = weekHoles(lg, M); if (!H) return ''; const pc = v => Math.round(v * 100) + '%'; const NM = c => window.STRAT.name(c);
-    let h = `<div class="label lbl2">This week: categories in play</div>`;
-    if (!H.play.length) return h + `<div class="sub">Matchup Monster has every category this week below 20% or above 80%: no pickup changes this week much.</div>`;
-    h += `<div class="mts">${H.play.map(c => `<span class="mt plain${H.W[c] < 0.5 ? ' minus' : ''}" title="Basketball Monster's chance you win it this week"><b>${esc(NM(c))}</b> ${pc(H.W[c])}</span>`).join('')}</div>`;
+    let h = `<div class="label lbl2">This week: Matchup Monster's chance in each category</div>`;
+    if (!H.cats.length) return h + `<div class="sub">Matchup Monster has no category chances for this week yet.</div>`;
+    h += `<div class="mts">${H.cats.map(c => `<span class="mt plain${H.W[c] < 0.5 ? ' minus' : ''}" title="Basketball Monster's chance you win it this week"><b>${esc(NM(c))}</b> ${pc(H.W[c])}</span>`).join('')}</div>`;
     const top = H.fas.slice(0, 5);
-    h += top.length ? `<div class="sub" style="margin-top:4px">From Matchup Monster's ${H.n} free agents to consider, the ones strong in those categories, most games left this week first:</div>` + top.map(x => { const r = B.list.findIndex(z => z.id === x.id);
-      return `<div class="mvl"><span>${esc(x.n)}${x.inj ? ` <span class="minus">${esc(injChip(x.inj))}</span>` : ''}</span>${x.g} game${x.g === 1 ? '' : 's'} left · strong in <b>${esc(listW(x.fills.map(NM)))}</b>${r >= 0 ? ` · <i>number ${r + 1} below</i>` : B.list.length ? ` · <i>a stream: not in the top ${B.list.length} for the rest of the season</i>` : ""}</div>`; }).join('')
-      : `<div class="sub" style="margin-top:4px">None of Matchup Monster's ${H.n} free agents to consider is strong in those categories with games left.</div>`;
+    h += top.length ? `<div class="sub" style="margin-top:4px">Matchup Monster's free agents with games left this week, in its own order${H.behind.length ? ', with their values in the categories you trail' : ''}:</div>` + top.map(x => { const r = B.list.findIndex(z => z.id === x.id); const bw = behindW(H, x.cv);
+      return `<div class="mvl"><span>${esc(x.n)}${x.inj ? ` <span class="minus">${esc(injChip(x.inj))}</span>` : ''}</span>${x.g} game${x.g === 1 ? '' : 's'} left${bw ? ' · ' + esc(bw) : ''}${r >= 0 ? ` · <i>number ${r + 1} below</i>` : B.list.length ? ` · <i>not in the top ${B.list.length} for the rest of the season</i>` : ""}</div>`; }).join('')
+      : `<div class="sub" style="margin-top:4px">None of Matchup Monster's ${H.n} free agents has a game left this week.</div>`;
     return h + `<div class="sub">From Basketball Monster's Matchup Monster against ${esc(H.m.opp || 'your opponent')} (${esc(fmtD(H.m.start))} to ${esc(fmtD(H.m.end))}).</div>`; }
   // ---- Who to drop (owner's ask, 25 Nov), above the free agents. Over Yahoo's limit it starts with the Lineup page's card (the
   // same function, so the two never disagree); then every player of yours, least missed first (dropOrder): the top five, the
   // rest folded. A protected player or a recent add is listed with the reason, never chosen for you. ----
   function dropCard(p, lg, M) { if (!M || p.week === 'next') return ''; const y = yrFor(lg); const D = dropOrder(lg, M); if (!D.length) return '';
     const fix = ilBackCard(p, lg); const rc = rosterCheck(y); const over = !!rc && rc.drops > 0; const bd = p.bd; const pair = bd && !bd.over && bd.worth && bd.dropName;
-    const HL = { 'your keep': 'Your keep', 'a recent add': 'Recent add' }; const T = M.fa && M.fa.ts;
+    const T = M.fa && M.fa.ts;
     const row = (d, i) => { const r = y && y.rows ? y.rows.find(z => NAMES.same(z.name, d.name)) : null; const inj = r && r.inj; const nb = d.best && M.P[d.best.id] ? M.P[d.best.id].n : null;
-      const tags = []; if (pair && NAMES.same(bd.dropName, d.name)) tags.push(['g', 'Pickups pairs him with ' + bd.add]); if (d.held) tags.push(['n', HL[d.held] || 'Top half of the league']); if (d.il) tags.push(['n', 'Injured list']);
+      const tags = []; if (pair && NAMES.same(bd.dropName, d.name)) tags.push(['g', 'Pickups pairs him with ' + bd.add]); if (d.held) tags.push(['n', 'Your keep']); if (d.recent) tags.push(['n', 'Recent add']); if (d.il) tags.push(['n', 'Injured list']);
       const v = d.typ != null ? Math.round(d.typ) : null;
       return `<details class="pr dr drw" data-k="dr${esc(d.id)}"><summary><div class="l1"><span class="frk">${i + 1}</span><b>${esc(d.name)}</b>${inj ? `<span class="chip lost">${esc(injChip(inj))}</span>` : ''}<span class="fv${v != null && v >= 0 ? ' plus' : ''}">${v != null ? of99(v) : '–'}</span></div>
-        <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${v != null ? `A typical free agent in his place: ${of99(v)} of 99` : "No Find Free Agents number yet: placed by Basketball Monster's value"}${nb ? ` · his best free agent, ${esc(nb)}: ${of99(d.best.you)}` : ''}</div></div></summary>
-        <div class="ld">${d.held ? `<div class="sub">${d.held === 'a recent add' ? 'Sixth Man skips recent adds when suggesting drops. You can still choose on Yahoo.' : 'Excluded from suggested drops · ' + esc(d.held) + '.'}</div>` : ''}${d.il ? `<div class="sub">On the injured list: dropping him only frees a spot when an injured player of yours can move into his.</div>` : ''}<div class="sub">${M.P[d.id] && M.P[d.id].ros && M.P[d.id].ros.g != null ? M.P[d.id].ros.g + ' games left projected.' : ''}${M.P[d.id] && M.P[d.id].rank ? ' Basketball Monster rank ' + M.P[d.id].rank + '.' : ''}</div></div></details>`; };
+        <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${v != null ? `A typical free agent in his place: ${of99(v)} of 99` : "No Find Free Agents number yet: placed by Basketball Monster's rank"}${nb ? ` · his best free agent, ${esc(nb)}: ${of99(d.best.you)}` : ''}</div></div></summary>
+        <div class="ld">${d.held ? '<div class="sub">Excluded from suggested drops · your keep.</div>' : ''}${d.il ? `<div class="sub">On the injured list: dropping him only frees a spot when an injured player of yours can move into his.</div>` : ''}<div class="sub">${M.P[d.id] && M.P[d.id].ros && M.P[d.id].ros.g != null ? M.P[d.id].ros.g + ' games left projected.' : ''}${M.P[d.id] && M.P[d.id].rank ? ' Basketball Monster rank ' + M.P[d.id].rank + '.' : ''}</div></div></details>`; };
     let h = fix + `<div class="card fal dropc"><div class="h"><span>Who to drop</span>${over ? '<span class="sub">drop only, no add</span>' : ''}</div>`;
-    h += `<div class="sub" style="margin-bottom:4px">${D.common ? `Least missed first. Each player is measured against the same ${D.common} free agents in Basketball Monster's Find Free Agents, so the number is what losing him does to your team, of 99 matchups a week (above 0: you'd be better off).${T ? ' Read ' + esc(ago(T)) + '.' : ''}` : "Basketball Monster's Find Free Agents has no free agent in common across your players yet, so this is in order of Basketball Monster's rest-of-season value."}</div>`;
+    h += `<div class="sub" style="margin-bottom:4px">${D.common ? `Least missed first. Each player is measured against the same ${D.common} free agents in Basketball Monster's Find Free Agents, so the number is what losing him does to your team, of 99 matchups a week (above 0: you'd be better off).${T ? ' Read ' + esc(ago(T)) + '.' : ''}` : "Basketball Monster's Find Free Agents has no free agent in common across your players yet, so this is in order of Basketball Monster's rank, lowest ranked first."}</div>`;
     h += D.slice(0, 5).map(row).join('');
     if (D.length > 5) h += `<details class="more"><summary class="lnk">Everyone else (${D.length - 5})</summary>${D.slice(5).map((d, i) => row(d, i + 5)).join('')}</details>`;
     return h + '</div>'; }
@@ -1428,8 +1411,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       h += `<div class="sub hls">This matchup estimate: keep your roster, ${display(impact.from)} ${label}. Pick up on ${date}, ${display(impact.to)}.${impact.punt ? ' Timing accounts for your punt settings.' : ''} Projected remaining starts: ${impact.beforeStarts} if you hold, ${impact.afterStarts} with the pickup.${same ? ' The estimated difference rounds away at this precision.' : ''}${bd.conflict ? ' Someone else could add him while you wait.' : ''}</div>`;
     }
     const H = nx ? null : weekHoles(lg, M); const NMc = c => window.STRAT.name(c); const bar = pick99(lg);
-    const fillsOf = id => { if (!H || !H.play.length) return []; const z = H.fas.find(q => q.id === id); if (z) return z.fills; const cv = ((M.P[id] || {}).ros || {}).cv || {}; return H.play.filter(c => (cv[c] || 0) >= 0.5); };
-    if (H && H.play.length) h += `<div class="sub" style="margin-top:6px">In play this week (Matchup Monster's chance you win it): ${H.play.map(c => `<b${H.W[c] < 0.5 ? ' class="minus"' : ''}>${esc(NMc(c))} ${Math.round(H.W[c] * 100)}%</b>`).join(', ')}.</div>`;
+    const fillsOf = id => { if (!H || !H.behind.length) return ''; const z = H.fas.find(q => q.id === id); return behindW(H, z ? z.cv : ((M.P[id] || {}).ros || {}).cv || {}); };
+    if (H && H.cats.length) h += `<div class="sub" style="margin-top:6px">This week, Matchup Monster's chance you win each category: ${H.cats.map(c => `<b${H.W[c] < 0.5 ? ' class="minus"' : ''}>${esc(NMc(c))} ${Math.round(H.W[c] * 100)}%</b>`).join(', ')}.</div>`;
     // position filter (Settings-free, remembered per league): guards, forwards or centres among the list, ranks kept from the full list
     const fp = ['G', 'F', 'C'].includes(S(lg).faPos) ? S(lg).faPos : 'all'; const posOK = id => { if (fp === 'all') return true; const ps = String((M.P[id] || {}).pos || '').toUpperCase().split(/[\s,\/]+/);
       return fp === 'G' ? ps.some(q => /^(PG|SG|G)$/.test(q)) : fp === 'F' ? ps.some(q => /^(SF|PF|F)$/.test(q)) : ps.includes('C'); };
@@ -1444,7 +1427,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const assess = B.open && !window.PHONE_V ? `<button class="lnk" data-plain-add="${esc(x.id)}" ${plainAddBusy ? 'disabled' : ''}>${check && check.pending ? 'Checking add...' : 'Check add'}</button>` : '';
       const resultNote = check && (check.err || check.miss) ? '<div class="sub">Add could not be scored. Try again after sync.</div>' : '';
       return `<details class="pr fa" data-k="fa${esc(x.id)}"><summary><div class="l1"><span class="frk">${B.open && you == null ? '' : i + 1}</span><b>${esc(name)}</b><span class="fv${tags.length && tags[0][0] === 'g' ? ' plus' : ''}">${o99(you, x.atLeast)}</span></div>
-        <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${esc(teamN(P.t))}${P.inj ? ` · <span class="minus">${esc(injChip(P.inj))}</span>` : ''} · ${drop ? 'drop ' + esc(sur(nm(drop))) : bd && bd.over ? 'after your roster fits' : 'no drop: empty spot'}</div>${ga != null || fillsOf(x.id).length ? `<div class="ln"><span>This week</span> ${ga != null ? ga + ' game' + (ga === 1 ? '' : 's') : ''}${ga != null && fillsOf(x.id).length ? ' · ' : ''}${fillsOf(x.id).length ? 'fills ' + esc(listW(fillsOf(x.id).map(NMc))) : ''}</div>` : ''}${cm.up.length ? `<div class="ln"><span>Helps</span> ${esc(listW(cm.up.slice(0, 4)))}</div>` : ''}${cm.dn.length ? `<div class="ln"><span>Costs</span> ${esc(listW(cm.dn.slice(0, 3)))}</div>` : ''}</div></summary>
+        <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${esc(teamN(P.t))}${P.inj ? ` · <span class="minus">${esc(injChip(P.inj))}</span>` : ''} · ${drop ? 'drop ' + esc(sur(nm(drop))) : bd && bd.over ? 'after your roster fits' : 'no drop: empty spot'}</div>${ga != null || fillsOf(x.id) ? `<div class="ln"><span>This week</span> ${ga != null ? ga + ' game' + (ga === 1 ? '' : 's') : ''}${ga != null && fillsOf(x.id) ? ' · ' : ''}${fillsOf(x.id) ? 'where you trail: ' + esc(fillsOf(x.id)) : ''}</div>` : ''}${cm.up.length ? `<div class="ln"><span>Helps</span> ${esc(listW(cm.up.slice(0, 4)))}</div>` : ''}${cm.dn.length ? `<div class="ln"><span>Costs</span> ${esc(listW(cm.dn.slice(0, 3)))}</div>` : ''}</div></summary>
         <div class="ld"><div class="sub">${drop ? `Add ${esc(sur(name))}, drop <b>${esc(nm(drop))}</b>${sel && bd.drop !== x.drop ? ' (your choice)' : `: Trade Monster's best drop for him`}.` : `Add ${esc(sur(name))} into your empty roster spot, nobody dropped.`}</div>
           <div class="gains"><div><span>This week</span>${ga != null ? `<span class="gnum">${ga} game${ga === 1 ? '' : 's'} left${gd != null ? `, ${esc(sur(nm(drop)))} ${gd}` : ''}</span>` : '<span class="sub">–</span>'}</div><div><span>Rest of season</span><span class="gnum ${you >= 0 ? 'plus' : 'minus'}">${o99(you, x.atLeast)} of 99</span></div></div>
           ${st ? `<div class="sub" style="margin-top:4px"><b>As a stream:</b> drop ${esc(st.drop)} for ${st.games} game${st.games === 1 ? '' : 's'} from ${esc(fmtD(st.date))}.</div>` : ''}
@@ -1454,13 +1437,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           ${window.CTX.periodEvidence(M, x.id)}
           <div class="sub">${P.ros && P.ros.g != null ? `${P.ros.g} games left projected for ${esc(sur(name))}` : ''}${D && D.ros && D.ros.g != null ? `, ${D.ros.g} for ${esc(sur(nm(drop)))}` : ''}.${P.rank ? ` Basketball Monster rank ${P.rank}.` : ''}${M.hot(name) ? ` <span class="plus">${esc(M.hot(name))}</span>.` : ''}</div>
           <div class="acts">${assess}${sel && bd.chosen ? '<button class="lnk" data-unplan>Back to the top pickup</button>' : !sel && (!B.open || you != null) ? `<button class="lnk" data-plan="${esc(name)}" data-pdrop="${esc(nm(drop))}">Plan this pickup instead</button>` : ''}${(() => { const u = yLink(lg, name); return u ? `<a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Open on Yahoo</a>` : ''; })()}</div>${resultNote}</div></details>`; };
-    h += B.open ? '<div class="sub" style="margin:8px 0 4px">Checked adds are ordered by their projected impact. Other players are listed for review.</div>' : `<div class="sub" style="margin:8px 0 4px">${(B.candidates || B.list).length} listed pickups, best for you first. The number: Basketball Monster's Find Free Agents, matchups won out of 99 a week over the rest of the season, with the drop that leaves you best off (your bar ${of99(bar)}). This week: games left and categories in play from Matchup Monster. Helps and Costs: his category values less the drop's. Read ${esc(ago(B.ts))}.</div>`;
+    h += B.open ? '<div class="sub" style="margin:8px 0 4px">Checked adds are ordered by their projected impact. Other players are listed for review.</div>' : `<div class="sub" style="margin:8px 0 4px">${(B.candidates || B.list).length} listed pickups, best for you first. The number: Basketball Monster's Find Free Agents, matchups won out of 99 a week over the rest of the season, with the drop that leaves you best off (your bar ${of99(bar)}). This week: games left from Matchup Monster, and his Basketball Monster values in the categories it has you trailing. Helps and Costs: his category values less the drop's. Read ${esc(ago(B.ts))}.</div>`;
     h += `<div class="seg small sortbar fapos">${[['all', 'All'], ['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centres']].map(([k, t]) => `<button data-fapos="${k}" class="${fp === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     h += shown.slice(0, 30).map(renderRow).join('') || `<div class="strnone">None of the listed free agents plays ${{ G: 'guard', F: 'forward', C: 'centre' }[fp]}.</div>`;
     if (shown.length > 30) h += `<details class="more" data-k="allfa"><summary>More pickups (${shown.length - 30})</summary>${shown.slice(30).map(renderRow).join('')}</details>`;
     const wk = H ? H.fas.slice(0, 5).filter(z => !(B.candidates || B.list).some(q => q.id === z.id) && M.P[z.id] && posOK(z.id)) : [];
     h += wk.map(z => { const P = M.P[z.id]; const u = yLink(lg, P.n); return `<details class="pr fa" data-k="fw${esc(z.id)}"><summary><div class="l1"><span class="frk">–</span><b>${esc(P.n)}</b><span class="fv">–</span></div>
-      <div class="l2"><div class="ftags"><span class="fk a">This week only</span></div><div class="ln">${esc(teamN(P.t))}${z.inj ? ` · <span class="minus">${esc(injChip(z.inj))}</span>` : ''}</div><div class="ln"><span>This week</span> ${z.g} game${z.g === 1 ? '' : 's'} · fills ${esc(listW(z.fills.map(NMc)))}</div></div></summary>
+      <div class="l2"><div class="ftags"><span class="fk a">This week only</span></div><div class="ln">${esc(teamN(P.t))}${z.inj ? ` · <span class="minus">${esc(injChip(z.inj))}</span>` : ''}</div><div class="ln"><span>This week</span> ${z.g} game${z.g === 1 ? '' : 's'}${behindW(H, z.cv) ? ' · where you trail: ' + esc(behindW(H, z.cv)) : ''}</div></div></summary>
       <div class="ld"><div class="sub">Matchup Monster suggests him for this week, but he is listed here as a short-term option.</div>${u ? `<div class="acts"><a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Open on Yahoo</a></div>` : ''}</div></details>`; }).join('');
     return h + '</div>'; }
 
@@ -1526,96 +1509,53 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // (no automatic deal search any more: trades are judged by you, with the trade block and the deal check on Yahoo's trade page)
   // ---- Strategy page: plain, colour-coded reads of your build and players, with the stats behind each one a tap away ----
   // The logic (also in "How this works" on the page):
-  //  · Bands: your share of teams beaten in each category on Basketball Monster's Analysis Monster, cut at your thresholds and
-  //    set once. Punted categories always count as lost.
-  //  · A player's fit: where his Basketball Monster category values land for your build. Most of his plus value in lost
-  //    categories → "value in punted categories"; clearly positive in swing categories → "fits your build"; clearly positive in
-  //    the categories you win and not in swing ones → "surplus in won categories" (spare value: a sell, like lost-category value); clearly negative in swing categories → "costs you"; else
-  //    "small impact". Analyst tags are shown as grey labels and never change a read.
+  //  · Your categories: how many teams Basketball Monster's Analysis Monster projects you to beat in each, and your rank on its
+  //    team values. Owner, 29 Nov: no bands, fit labels or "best punt" verdict of our own.
+  //  · A player of yours: a free agent does more (Find Free Agents beats your pickup bar), Trade Monster has a swap that clears your
+  //    trade bar, or keep. Analyst tags are shown as grey labels and never change a read.
   window.STAB = window.STAB || 'build';
-  const FIT = { costs: ['r', 'A free agent does more'], holds: ['a', 'Surplus in won categories'], wasted: ['a', 'Value in lost categories'], anchor: ['g', 'Anchor'], keep: ['g', 'Keep'] };
-  const GDESC = { keep: 'No free agent beats him by your pickup bar, and Trade Monster has no realistic swap for him that clears your trade bar. Most valuable to you first', holds: 'Trade Monster has a realistic swap for him, and you\'d still win every category without him: his output there is spare', anchor: 'Trade Monster has a swap for him, but without him a category you win or contest drops a band: keep him unless the return covers it',wasted: 'Trade Monster has a realistic swap for him that clears your bar: his output sits in categories you\'ve lost', costs: 'A free agent adds at least your pickup bar to your team in his place: a drop candidate (see Who to drop on Pickups)' };
-  const FT_RULE = { fits: 0.5, wasted: 1.0, share: 0.5, holds: 1.5, costs: -1.0 }; // in Basketball Monster category values (0 is an average player)
-  function fitOf(cv, grp, FT) { FT = FT || FT_RULE; const sum = cs => cs.reduce((a, c) => a + (cv[c] || 0), 0), pos = cs => cs.reduce((a, c) => a + Math.max(0, cv[c] || 0), 0);
-    const lost = pos(grp.lost), swing = sum(grp.swing), won = sum(grp.won); const plus = lost + Math.max(0, swing) + Math.max(0, won);
-    const kind = lost >= FT.wasted && plus > 0 && lost / plus >= FT.share ? 'wasted' : swing >= FT.fits ? 'fits' : won >= FT.holds && swing < FT.fits ? 'holds' : swing <= FT.costs ? 'costs' : 'small';
-    return { kind, lost, swing, won }; }
+  const FIT = { costs: ['r', 'A free agent does more'], sell: ['a', 'Trade Monster has a swap'], keep: ['g', 'Keep'] };
+  const GDESC = { keep: 'No free agent beats him by your pickup bar, and Trade Monster has no realistic swap for him that clears your trade bar. Most valuable to you first', sell: 'Trade Monster has a realistic swap for him that clears your trade bar and beats his best free agent', costs: 'A free agent adds at least your pickup bar to your team in his place: a drop candidate (see Who to drop on Pickups)' };
   function strategyState(lg, M) { const STR = window.STRAT; const l = leaguesKnown().find(x => x.league === lg); if (!STR || !l || !M) return null;
     return memo('strat|' + lg, () => { const cats = M.ctx.cats; const punt = M.ctx.punt || []; const sk = 'strat:' + l.lid; let snap = ST[sk];
       const winNow = STR.catWin(ST['bbmstand:' + l.lid], cats);
       if (!snap && winNow) { snap = STR.snapshot(M, winNow, punt); ST[sk] = snap; browser.storage.local.set({ [sk]: snap }); }
       if (!snap) return { l, snap: null, winNow };
       const th = Object.assign({}, STR.TH0, S(lg).th || {}); const groups = (pu, win) => { const band = STR.bands(win, cats, pu, th); return { band, grp: { lost: cats.filter(c => band[c] === 'punt' || band[c] === 'dead'), swing: cats.filter(c => band[c] === 'swing'), won: cats.filter(c => band[c] === 'safe' || band[c] === 'locked') } }; };
-      const FR = fitRule(lg); const G = groups(punt, snap.win); const bandNow = winNow ? STR.bands(winNow, cats, punt, th) : null;
+      const G = groups(punt, snap.win); const bandNow = winNow ? STR.bands(winNow, cats, punt, th) : null;
       const rows = Object.entries(amMatch(l.lid, M.L.me)).map(([tid, t]) => ({ tid, val: t.val || {}, tot: t.tot || {} }));
       const all = Object.values(M.P).filter(p => p.ros && p.ros.lv != null && (p.ros.g || 0) > 0).sort((a, b) => b.ros.lv - a.ros.lv); const brank = {}; all.forEach((p, i) => brank[p.id] = i + 1);
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid));
       const ystat = {}; ((yrFor(lg) || {}).rows || []).forEach(r => { const id = M.find(r.name, r.team); if (id) ystat[id] = r.inj || ''; });
       // the read (kind) comes from the one measure; the category sums only say where his output sits (won or lost categories)
-      const RD = readsFor(lg); const pos = (cv, cs) => cs.reduce((a, c) => a + Math.max(0, cv[c] || 0), 0);
-      const line = (id, grp, rd) => { const p = M.P[id]; if (!p || !p.ros) return null; const cv = p.ros.cv || {}; const gg = grp || G.grp; const f = fitOf(cv, gg, FR); rd = rd || RD;
-        const r = rd && (rd.by[id] || rd.league[id]); if (r) { f.kind = r.kind === 'sell' ? (pos(cv, gg.won) >= pos(cv, gg.lost) ? 'holds' : 'wasted') : r.kind; f.read = r; f.mine = !!rd.by[id]; f.rd = rd;
-          // 8.3.0: an anchor is never a sell; a keeper who is one shows it as a warning
-          // 25 Nov: measured against his own best free agent (the one Find Free Agents would put in his place), never on a drop candidate
-          if (f.mine && !grp && f.kind !== 'costs') { f.anc = anchorDrops(lg, M, id, r.best ? r.best.id : null, { snap, rows, mineIds, cats, punt, th }); if (f.anc.length && (f.kind === 'holds' || f.kind === 'wasted')) f.kind = 'anchor'; } }
+      const RD = readsFor(lg);
+      const line = (id, rd) => { const p = M.P[id]; if (!p || !p.ros) return null; const cv = p.ros.cv || {}; const f = { kind: 'keep' }; rd = rd || RD;
+        const r = rd && (rd.by[id] || rd.league[id]); if (r) { f.kind = r.kind; f.read = r; f.mine = !!rd.by[id]; f.rd = rd; }
         return Object.assign({ id, n: p.n, t: p.t, cv, lv: p.ros.lv || 0, tg: teamLeft(p.t), brank: brank[id] || null, g: p.ros.g || 0, inj: ystat[id] || p.inj || '', tag: STR.tagOf(p), notes: (p.notes || []).filter(n => n.tag), yrank: M.yrank ? M.yrank(id) : null, own: own[id] || null, p }, f); };
       const mineIds = (M.L.teams.find(t => t.tid === M.L.me) || {}).ids || [];
       const mine = mineIds.map(id => line(id)).filter(Boolean);
       const league = all.filter(p => own[p.id] && own[p.id] !== M.L.me && p.ros.cv).map(p => line(p.id)).filter(Boolean); // rostered players only: free agents live on the Pickups page
       const miss = STR.missing(((ST['lgscan:' + l.lid] || {}).teams || []).filter(t => String(t.tid) !== M.L.me).flatMap(t => t.players || []).filter(n => !/\bplayer notes?\b/i.test(n)), n => M.find(n));
       return { l, snap, winNow, th, band: G.band, grp: G.grp, bandNow, groups, rows, mine, mineIds, league, line, miss, cats, punt, brank, rd: RD }; }); }
-  // 8.3.0, the remove-him test (owner's rule): take a player's Basketball Monster rest-of-season output out of your Analysis Monster
-  // totals (in proportion to how much of your roster's output Analysis Monster counts), add any players coming back, and re-count the
-  // teams you beat. A category that drops a band (won → contested, contested → lost) is load-bearing: he's an anchor there.
-  // Drops within a band (locked → safe) don't count: that cushion is the surplus you can trade from.
-  const BANDW = { dead: 'lost', punt: 'lost', swing: 'contested', safe: 'won', locked: 'won' }, BANDR = { dead: 0, punt: 0, swing: 1, safe: 2, locked: 2 };
-  function anchorDrops(lg, M, give, get, V0) { const V = V0 || (M && strategyState(lg, M)); if (!V || !V.snap || !V.snap.win) return [];
-    give = [].concat(give || []); get = [].concat(get || []);
-    return memo('anc|' + lg + '|' + give.join() + '|' + get.join(), () => { const me = V.rows.find(r => r.tid === String(M.L.me)), opp = V.rows.filter(r => r !== me && r.tot);
-      if (!me || !me.tot || opp.length < 3) return [];
-      // with nothing coming back his spot isn't left empty: Basketball Monster's best free agent (rest-of-season value) fills it
-      if (!get.length) { const own = new Set(M.L.teams.flatMap(t => t.ids)); let fa = null; Object.entries(M.P).forEach(([id, p]) => { if (!own.has(id) && p.ros && p.ros.st && (p.ros.g || 0) > 0 && (!fa || (p.ros.lv || 0) > (M.P[fa].ros.lv || 0))) fa = id; }); if (fa) get = [fa]; }
-      const raw = ids => { const t = {}; ids.forEach(id => { const q = (M.P[id] || {}).ros; if (q && q.st) Object.entries(q.st).forEach(([k, v]) => t[k] = (t[k] || 0) + (v || 0) * (q.g || 0)); }); return t; };
-      const R0 = raw(V.mineIds), R1 = raw(V.mineIds.filter(id => !give.includes(id)).concat(get)); const PCT = { 'fg%': ['fg', 'fga'], 'ft%': ['ft', 'fta'] };
-      const after = c => { const v = me.tot[c]; if (v == null) return null; const P = PCT[c];
-        if (P) return R0[P[1]] && R1[P[1]] ? v + R1[P[0]] / R1[P[1]] - R0[P[0]] / R0[P[1]] : v; return R0[c] ? v * R1[c] / R0[c] : v; };
-      const beat = (c, v) => opp.reduce((a, o) => o.tot[c] == null ? a : a + (v === o.tot[c] ? 0.5 : (c === 'to' ? v < o.tot[c] : v > o.tot[c]) ? 1 : 0), 0);
-      // today's Analysis Monster totals before and after, counted the same way (not the bands' saved snapshot)
-      const win0 = {}, win1 = {}; V.cats.forEach(c => { const v1 = after(c); if (me.tot[c] == null || v1 == null) return; win0[c] = beat(c, me.tot[c]) / opp.length; win1[c] = beat(c, v1) / opp.length; });
-      const b0 = window.STRAT.bands(win0, V.cats, V.punt, V.th), b1 = window.STRAT.bands(win1, V.cats, V.punt, V.th); const n = x => Math.round((x || 0) * opp.length);
-      return V.cats.filter(c => win0[c] != null && BANDR[b1[c]] < BANDR[b0[c]]).map(c => ({ c, from: BANDW[b0[c]], to: BANDW[b1[c]], n0: n(win0[c]), n1: n(win1[c]) })); }); }
-  // "rebounds drops from won to contested (you'd beat 7 teams, not 10)"
-  const dropWords = D => D.map(x => `${NN(x.c)} drops from ${x.from} to ${x.to} (you'd beat ${x.n1} team${x.n1 === 1 ? '' : 's'}, not ${x.n0})`).join('; ');
-  // a team's categories from Basketball Monster's team values, cut by the same bands: the share of teams it beats in each
-  function teamNeeds(lg, M, tid) { const l = leaguesKnown().find(x => x.league === lg); const STR = window.STRAT; if (!l || !STR) return null;
-    const rows = Object.entries(amMatch(l.lid, M.L.me)).map(([t, r]) => ({ tid: t, val: r.val || {} })); const me = rows.find(r => r.tid === String(tid)); if (!me || rows.length < 4) return null;
-    const th = Object.assign({}, STR.TH0, S(lg).th || {}); const share = c => { const o = rows.filter(r => r.tid !== me.tid && r.val[c] != null); return me.val[c] == null || !o.length ? null : o.filter(r => r.val[c] < me.val[c]).length / o.length; };
-    const cats = M.ctx.cats; const sh = {}; cats.forEach(c => sh[c] = share(c));
-    const need = cats.filter(c => sh[c] != null && sh[c] >= th.dead && sh[c] < th.safe), strong = cats.filter(c => sh[c] != null && sh[c] >= th.safe), punt = cats.filter(c => sh[c] != null && sh[c] < th.dead);
-    const mine = (M.L.teams.find(t => t.tid === M.L.me) || { ids: [] }).ids; const helpOf = id => ({ cats: need.filter(c => ((((M.P[id] || {}).ros || {}).cv || {})[c] || 0) >= 0.5) });
-    const helpers = mine.map(id => ({ id, cats: helpOf(id).cats })).filter(x => x.cats.length).sort((a, b) => b.cats.length - a.cats.length).slice(0, 6);
-    return { need, strong, punt, share: sh, helpOf, helpers }; }
   // ---- plain words ----
   const andL = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
   const NN = c => window.STRAT.name(c);
   // Yahoo's status codes in words (the panel shows no abbreviations)
   const INJW = { Q: 'Questionable', D: 'Doubtful', P: 'Probable', O: 'Out', OUT: 'Out', INJ: 'Injured', GTD: 'Game-time decision', DTD: 'Day-to-day', NA: 'Not active', SUSP: 'Suspended', IL: 'Injured list', 'IL+': 'Injured list' };
   const injChip = x => { const s = String(x || '').trim(); const k = s.split(/\s+/)[0].toUpperCase(); return INJW[k] ? INJW[k] + s.slice(k.length) : s; };
-  // what a player is good and bad at, in words (category values of +0.5 / −0.5 and beyond)
-  const goodAt = (cv, cs) => cs.filter(c => (cv[c] || 0) >= 0.5).sort((a, b) => cv[b] - cv[a]);
+  // his best (or worst) three Basketball Monster category values, as numbers: "rebounds +1.8, blocks +1.2, turnovers +0.9"
+  const valW = (cv, cats, low) => cats.filter(c => cv[c] != null).sort((a, b) => low ? cv[a] - cv[b] : cv[b] - cv[a]).slice(0, 3).map(c => NN(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1)).join(', ');
   // a player's read as short lines, one statement each: [label, categories]
   // trades read from Basketball Monster's Trade Monster (tmDeals); strengths are its category values (+0.5 and up, −0.5 and down)
-  function fitWords(r, V, grp) { grp = grp || V.grp; const cv = r.cv || {}; const L = (a) => andL(a.map(NN)); const parts = []; const lg = league(); const M = modelFor(lg);
-    if (!M) return [['', 'Not rated yet']]; const TD = tmDeals(lg, M), bar = bar99(lg); const x = r.read; const cats = Object.keys(cv); const weakAt = cs => cs.filter(c => (cv[c] || 0) <= -0.5).sort((a, b) => cv[a] - cv[b]);
-    const good = goodAt(cv, cats).slice(0, 3), weak = weakAt(cats).slice(0, 3); const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-    if (r.mine) { if (good.length) parts.push(['Strong in', L(good)]);
-      if (r.anc && r.anc.length) parts.push(['Anchor', 'without him ' + dropWords(r.anc)]);
-      if (x && x.best && M.P[x.best.id]) parts.push(['Free agent', `${M.P[x.best.id].n} in his place: ${of99(x.best.you)} of 99 (your pickup bar ${of99(x.pbar)})${x.held && x.best.you >= x.pbar ? ', but he\'s ' + (x.il ? 'on the injured list' : 'protected (a keep, a recent add or a top-half player)') : ''}`]);
-      if (r.kind === 'holds' || r.kind === 'wasted') { const g = goodAt(cv, r.kind === 'holds' ? grp.won : grp.lost); if (g.length) parts.push([r.kind === 'holds' ? 'Surplus in' : 'Value in', L(g) + (r.kind === 'holds' ? ' (already won)' : ' (lost)')]); }
+  function fitWords(r, V) { const cv = r.cv || {}; const parts = []; const lg = league(); const M = modelFor(lg);
+    if (!M) return [['', 'Not rated yet']]; const TD = tmDeals(lg, M), bar = bar99(lg); const x = r.read;
+    const good = valW(cv, V.cats), weak = valW(cv, V.cats, true); const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    if (r.mine) { if (good) parts.push(['Best in', good]);
+      if (x && x.best && M.P[x.best.id]) parts.push(['Free agent', `${M.P[x.best.id].n} in his place: ${of99(x.best.you)} of 99 (your pickup bar ${of99(x.pbar)})${x.held && x.best.you >= x.pbar ? ', but he\'s ' + (x.il ? 'on the injured list' : 'one of your keeps') : ''}`]);
       const X = TD && TD.by[r.id]; if (X && X.ok[0]) parts.push(['Trade Monster', `${pl(X.ok.length, 'realistic swap')}, best: ${M.P[X.ok[0].id] ? M.P[X.ok[0].id].n : X.ok[0].id}, you ${of99(X.ok[0].you)} · them ${of99(X.ok[0].them)} of 99`]);
       else if (X && X.no[0]) parts.push(['Trade Monster', `${pl(X.no.length, 'swap')} add ${of99(bar)} or more for you, none likely to be accepted`]); else if (TD) parts.push(['Trade Monster', `no swap at his trade value adds ${of99(bar)} of 99 or more`]); }
     else { const d = TD && TD.tgt[r.id]; parts.push(['Trade Monster', d ? `for your ${M.P[d.give] ? M.P[d.give].n : d.give}: you ${of99(d.you)} · them ${of99(d.them)} of 99${d.why.length ? ' (unlikely: ' + d.why.join('; ') + ')' : ''}` : `not paired with any of yours for ${of99(bar)} of 99 or more`]);
-      if (good.length) parts.push(['Strong in', L(good)]); if (weak.length) parts.push(['Weak in', L(weak)]); }
+      if (good) parts.push(['Best in', good]); if (weak) parts.push(['Worst in', weak]); }
     return parts; }
   // the stats behind a read: Basketball Monster's projection, this season so far and the last two weeks, per game
   function statsTable(p, cats) { const cols = [['Projection', p.ros], ['Season', p.season], ['Last 2 weeks', p.form]].filter(x => x[1] && x[1].st);
@@ -1632,85 +1572,57 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const dt = ts => new Date(ts).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); const owner = tid => tid ? esc(M.teamName(tid)) : 'Free agent';
     const tagChip = t => t && showTags(lg) ? `<span class="chip plain tagl" title="Basketball Monster analyst tag (general fantasy value, not your build): ${esc(t.text)}">${esc(t.by)}: ${esc(t.tag)}</span>` : '';
     const dot = k => `<i class="fd ${FIT[k][0]}"></i>`;
-    const BW = { punt: ['Punted', 'n'], dead: ['Lost', 'n'], swing: ['Swing', 'a'], safe: ['Winning', 'gr'], locked: ['Locked', 'g'] };
     // one player: a coloured read in words; the stats behind it on tap
-    const playerRow = (r, o) => { o = o || {}; const words = (o.extra || []).concat(fitWords(r, V, o.grp));
+    const playerRow = (r, o) => { o = o || {}; const words = (o.extra || []).concat(fitWords(r, V));
       return `<details class="pr" data-k="pr${esc(r.id)}"><summary><div class="l1">${r.mine ? dot(r.kind) : ''}<b>${esc(r.n)}</b>${r.mine ? `<span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>` : ''}${r.inj ? `<span class="chip lost">${esc(injChip(r.inj))}</span>` : ''}${tagChip(r.tag)}</div>${o.block != null ? `<button class="blk wide${o.block ? ' on' : ''}" data-block="${esc(r.id)}">${o.block ? 'On the trade block · tap to take off' : 'Put on the trade block'}</button>` : ''}
         <div class="l2">${words.map(w => `<div class="ln">${w[0] ? `<span>${esc(w[0])}</span> ` : ''}${esc(w[1])}</div>`).join('')}${r.tg ? `<div class="ln${r.g < 0.6 * r.tg ? ' warnl' : ''}"><span>Plays</span> ${Math.min(r.g, r.tg)} of ${r.tg} games left${r.g < 0.6 * r.tg ? ` (projected to miss ${r.tg - r.g})` : ''}</div>` : ''}${o.owner ? `<div class="ln muted">${owner(r.own)}</div>` : ''}</div></summary>
         <div class="ld">${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left${r.brank ? ' · Basketball Monster rank ' + r.brank : ''}${r.yrank ? ' · Yahoo rank ' + r.yrank : ''}</div>${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</div></details>`; };
     if (window.STAB === 'build') {
-      const B = V.band; const ord = ['locked', 'safe', 'swing', 'dead', 'punt']; const by = k => V.cats.filter(c => B[c] === k);
-      const won = by('locked').concat(by('safe')), sw = by('swing'), lost = by('dead').concat(by('punt'));
-      const kept = V.cats.filter(c => B[c] !== 'punt'); const need = Math.floor(V.cats.length / 2) + 1;
-      // your rule: look at the build again after a trade, a long-term injury, or every two weeks
-      { const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const sn = V.snap; const why = [];
-        const days = Math.floor((Date.now() - sn.ts) / 864e5); if (days >= 14) why.push(`it's been ${days} days`);
-        const tin = V.mineIds.filter(id => sn.own && sn.own[id] && sn.own[id] !== M.L.me), tout = (sn.mine || []).filter(id => own[id] && own[id] !== M.L.me);
-        if (tin.length || tout.length) why.push('your roster has changed by trade' + (tin.length ? ` (in: ${andL(tin.map(id => esc(M.P[id] ? M.P[id].n : id)))})` : ''));
-        const inj = V.mineIds.filter(id => window.STRAT.longInj(M.P[id]) && !(sn.inj || []).includes(id)); if (inj.length) why.push(`${andL(inj.map(id => esc(M.P[id].n)))} ${inj.length > 1 ? 'are' : 'is'} now out long term`);
-        if (why.length) h += `<div class="rebands"><b>Worth setting your bands again:</b> ${why.join('; ')}. <button class="lnk" data-strev>Set again from today's numbers</button></div>`; }
-      // 1 · your build: tap a category to punt it or bring it back (it changes your punt straight away, with Undo), and the best
-      // available punt next to it. 2 · then your moves for that build.
-      const BB = bestBuilds(lg, M, V); const ordN = n => nth(n);
-      { const pu = V.cats.filter(c => B[c] === 'punt'); const cur = BB && BB.current; const best = BB && BB.list[0]; const same = best && cur && best.P.join() === cur.P.join();
+      const B = V.band; const N1 = c => N(c).replace(/^./, x => x.toUpperCase()); const me = V.rows.find(r => r.tid === M.L.me);
+      const W = V.winNow || V.snap.win; // Analysis Monster: the share of teams you're projected to beat in each category
+      const rk = c => me && me.val[c] != null ? 1 + V.rows.filter(r => r.tid !== me.tid && r.val[c] != null && r.val[c] > me.val[c]).length : null;
+      // 1 · your punt: tap a category to punt it or bring it back (straight away, with Undo). Owner, 29 Nov: no bands or "best punt"
+      // verdict of our own; every category with Basketball Monster's numbers, and every punt ranked on them for you to pick.
+      const BB = bestBuilds(lg, M, V); const ordN = n => nth(n); const cur = BB && BB.current;
+      { const pu = V.cats.filter(c => B[c] === 'punt');
         h += `<div class="puntbar"><div class="pbh"><span>${pu.length ? `Punting <b>${andL(pu.map(N))}</b>` : 'No punt: playing every category'}</span>${cur ? `<span class="muted">${ordN(cur.rank)} of ${BB.n}</span>` : ''}</div>
-          <div class="sub" style="margin:2px 0 0">Tap a category to punt it or bring it back.</div>
-          <div class="onoff">${V.cats.map(c => `<button class="oo ${B[c] === 'punt' ? 'off' : 'on'}" data-setp="${esc(c)}" aria-pressed="${B[c] === 'punt' ? 'false' : 'true'}" title="${B[c] === 'punt' ? 'Punted: tap to play for it again' : 'Playing for it: tap to punt'}"><i></i>${N(c)}</button>`).join('')}</div>
-          ${best ? (same ? `<div class="bbest ok"><b>This is your best available punt.</b> Your team ranks ${ordN(cur.rank)} of ${BB.n} on the categories you play for.</div>`
-            : `<div class="bbest"><div><b>Best available punt:</b> ${best.P.length ? `punt ${andL(best.P.map(N))}` : 'no punt'}. Your team would rank <b>${ordN(best.rank)}</b> of ${BB.n} on the categories kept${cur ? ` (now ${ordN(cur.rank)})` : ''}.</div><button class="btn small" data-usebuild="${esc(best.P.join(','))}">Use this build</button></div>`) : ''}</div>`; }
-      h += `<button class="cta" data-findmoves>See your roster for this build<i>Who to sell, who fits, and who to put on the trade block</i></button>`;
-      h += `<div class="hlbig">You're built to win <b>${andL(won.map(N))}</b>.${sw.length ? ` <b>${andL(sw.map(N)).replace(/^./, x => x.toUpperCase())}</b> decide${sw.length > 1 ? '' : 's'} your weeks.` : ''}</div>
-        <div class="sub hls">Winning ${won.length} of ${kept.length} categories you play for; a week needs ${need} of ${V.cats.length}.${lost.length ? ` Not competing in ${andL(lost.map(N))}.` : ''}</div>`;
-      h += `<div class="cbd2">${V.cats.slice().sort((a, b) => ord.indexOf(B[a]) - ord.indexOf(B[b])).map(c => { const b = B[c], bn = V.bandNow ? V.bandNow[c] : b; const w = V.snap.win[c]; const me = V.rows.find(r => r.tid === M.L.me); const rk = me && me.val[c] != null ? 1 + V.rows.filter(r => r.tid !== me.tid && r.val[c] != null && r.val[c] > me.val[c]).length : null;
-        return `<details class="cb" data-k="cb${esc(c)}"><summary><i class="fd ${BW[b][1]}"></i><b>${N(c).replace(/^./, x => x.toUpperCase())}</b><span class="fk ${BW[b][1]}">${BW[b][0]}</span><span class="muted">${b === 'punt' ? 'by choice' : `beats ${beat(w)} of ${nOpp} teams`}</span>${bn !== b && b !== 'punt' ? `<span class="chip toss-up">now ${BW[bn][0].toLowerCase()}</span>` : ''}</summary>
-          <div class="sub">${rk ? `${nth(rk)} of ${V.rows.length} on Basketball Monster's rest-of-season team values. ` : ''}${me && me.tot && me.tot[c] != null ? `Projected team total: ${me.tot[c]}. ` : ''}${bn !== b && b !== 'punt' && V.winNow ? `Today it beats ${beat(V.winNow[c])} of ${nOpp}: that would count as ${BW[bn][0].toLowerCase()}. Nothing changes until you set the bands again.` : ''}</div></details>`; }).join('')}</div>`;
-      h += `<div class="sub" style="margin-top:8px">Bands set ${dt(V.snap.ts)} from Basketball Monster's Analysis Monster. <button class="lnk" data-strev>Set again from today's numbers</button></div>`;
-      // try a different build: pick categories to punt and see what changes, without touching your set punt
+          <div class="sub" style="margin:2px 0 0">Tap a category to punt it or bring it back.${cur ? ` Your team ranks ${ordN(cur.rank)} of ${BB.n} on Basketball Monster's team values over the categories you play for.` : ''}</div>
+          <div class="onoff">${V.cats.map(c => `<button class="oo ${B[c] === 'punt' ? 'off' : 'on'}" data-setp="${esc(c)}" aria-pressed="${B[c] === 'punt' ? 'false' : 'true'}" title="${B[c] === 'punt' ? 'Punted: tap to play for it again' : 'Playing for it: tap to punt'}"><i></i>${N(c)}</button>`).join('')}</div></div>`; }
+      h += `<button class="cta" data-findmoves>See your roster for this build<i>Who a free agent beats, who Trade Monster can swap, and who to put on the trade block</i></button>`;
+      h += `<div class="label lbl2">Your categories</div><div class="cbd2">${V.cats.slice().sort((a, b) => (B[a] === 'punt') - (B[b] === 'punt') || (W[b] || 0) - (W[a] || 0)).map(c => { const w = W[c], r = rk(c);
+        return `<details class="cb" data-k="cb${esc(c)}"><summary><b>${N1(c)}</b>${B[c] === 'punt' ? '<span class="fk n">Punted</span>' : ''}<span class="muted">${w != null ? `beats ${beat(w)} of ${nOpp} teams` : ''}</span></summary>
+          <div class="sub">${r ? `${nth(r)} of ${V.rows.length} on Basketball Monster's rest-of-season team values. ` : ''}${me && me.tot && me.tot[c] != null ? `Projected team total: ${me.tot[c]}.` : ''}</div></details>`; }).join('')}</div>`;
+      h += `<div class="sub" style="margin-top:8px">From Basketball Monster's Analysis Monster${V.winNow ? '' : ` (as read ${dt(V.snap.ts)})`}: how many teams you're projected to beat in each category from here, most first.</div>`;
+      // 2 · every punt of none, one or two categories, ranked on Basketball Monster's team values summed over the categories kept
       const tryP = (S(lg).tryPunt || []).filter(c => V.cats.includes(c));
-      h += `<div class="h" style="margin-top:16px"><span>Try a different build</span></div>`;
-      // the best available builds: your team's rank on Basketball Monster's team values, summed over the categories each build keeps
-      if (BB && BB.list.length) { const curK = BB.current ? BB.current.P.join() : null;
-        h += `<div class="label lbl2">Best available punts</div><div class="bbl">${BB.list.slice(0, 3).map((b, i) => `<div class="bbr${b.P.join() === curK ? ' cur' : ''}"><span class="bbn">${i + 1}</span><div class="bbw"><b>${b.P.length ? 'Punt ' + esc(andL(b.P.map(NN))) : 'No punt'}</b><small>${ordN(b.rank)} of ${BB.n} on the categories kept${b.P.join() === curK ? ' · your build' : ''}</small></div>${b.P.join() === curK ? '' : `${b.P.length ? `<button class="lnk" data-tryset="${esc(b.P.join(','))}">Preview</button>` : ''}<button class="btn small" data-usebuild="${esc(b.P.join(','))}">Use</button>`}</div>`).join('')}</div>
-          <div class="sub">Every build of no punt, any one category, or two of your five weakest: Basketball Monster's team values added up over the categories kept, your team ranked against the league on the same categories. Ties go to fewer punts.</div>`; }
+      h += `<div class="h" style="margin-top:16px"><span>Compare punts</span></div>`;
+      if (BB && BB.list.length) { const curK = cur ? cur.P.join() : null;
+        const brow = (b, i) => `<div class="bbr${b.P.join() === curK ? ' cur' : ''}"><span class="bbn">${i + 1}</span><div class="bbw"><b>${b.P.length ? 'Punt ' + esc(andL(b.P.map(NN))) : 'No punt'}</b><small>${ordN(b.rank)} of ${BB.n} on the categories kept${b.P.join() === curK ? ' · your build' : ''}</small></div>${b.P.join() === curK ? '' : `${b.P.length ? `<button class="lnk" data-tryset="${esc(b.P.join(','))}">Preview</button>` : ''}<button class="btn small" data-usebuild="${esc(b.P.join(','))}">Use</button>`}</div>`;
+        h += `<div class="bbl">${BB.list.slice(0, 5).map(brow).join('')}</div>${BB.list.length > 5 ? `<details class="more"><summary>All ${BB.list.length} punts</summary><div class="bbl">${BB.list.slice(5).map((b, i) => brow(b, i + 5)).join('')}</div></details>` : ''}
+          <div class="sub">No punt, every single category and every pair: Basketball Monster's team values added up over the categories kept, your team ranked against the league on the same categories. Same rank: fewer punts first, then the bigger margin.</div>`; }
       h += `<div class="label lbl2">Or pick your own</div><div class="sub">Tap categories to preview a punt. Nothing changes until you press Use.</div><div class="trypick">${V.cats.map(c => `<button class="pchip${tryP.includes(c) ? ' on' : ''}" data-tryp="${esc(c)}">${N(c)}</button>`).join('')}</div>`;
-      if (tryP.length) { const G2 = V.groups(tryP, V.snap.win); const won2 = V.cats.filter(c => G2.band[c] === 'safe' || G2.band[c] === 'locked'), sw2 = G2.grp.swing, lost2 = V.cats.filter(c => G2.band[c] === 'dead');
-        const R1 = V.mine.slice().sort((a, b) => b.lv - a.lv).slice(0, 6); const R2 = R1.map(r => V.line(r.id, G2.grp)).filter(Boolean);
-        const waste2 = R2.filter(r => r.kind === 'wasted' || r.kind === 'holds');
-        h += `<div class="tryres"><div><b>Punting ${andL(tryP.map(N))}</b>: you'd already be winning ${won2.length} of ${V.cats.length - tryP.length} kept categories${won2.length ? ` (${andL(won2.map(N))})` : ''}.</div>
-          ${sw2.length ? `<div>Still to fight for: ${andL(sw2.map(N))}.</div>` : ''}${lost2.length ? `<div class="minus">Kept but currently lost: ${andL(lost2.map(N))}.</div>` : ''}
-          ${waste2.length ? `<div>Of your top six by Basketball Monster, ${andL(waste2.map(r => esc(r.n)))} would be worth more to you traded at ${waste2.length > 1 ? 'their' : 'his'} value.</div>` : ''}
-          <div class="sub">This uses your team as it stands. Categories you've been punting will show as lost until the roster changes, so this view leans towards the build you already have.</div>
-          <div class="sub">Compare: now you win ${won.length} of ${kept.length}.</div>
-          ${(() => { const rk = BB && BB.rankOf(tryP); return rk ? `<div>Your team would rank <b>${ordN(rk.rank)}</b> of ${BB.n} on the categories kept${BB.current ? ` (now ${ordN(BB.current.rank)})` : ''}.</div>` : ''; })()}
+      if (tryP.length) { const rk2 = BB && BB.rankOf(tryP);
+        h += `<div class="tryres"><div><b>Punting ${andL(tryP.map(N))}</b>${rk2 ? `: your team would rank <b>${ordN(rk2.rank)}</b> of ${BB.n} on the categories kept${cur ? ` (now ${ordN(cur.rank)})` : ''}` : ''}.</div>
           <div class="row" style="margin-top:4px"><button class="btn small" data-usebuild="${esc(tryP.slice().sort().join(','))}">Use this build</button><button class="lnk" data-tryclear>Clear</button></div></div>`; }
       if (V.miss.length) h += `<div class="sub" style="margin-top:8px">Not in Basketball Monster's projections: ${esc(V.miss.slice(0, 10).join(', '))}${V.miss.length > 10 ? ' and others' : ''}.</div>`;
     } else if (window.STAB === 'roster') {
-      const block = S(lg).block || []; const ORD = ['costs', 'wasted', 'holds', 'anchor', 'keep'];
+      const block = S(lg).block || []; const ORD = ['costs', 'sell', 'keep'];
       h += `<div class="legend">${Object.entries(FIT).map(([k, v]) => `<span>${dot(k)}${v[1]}</span>`).join('')}</div>`;
-      const gcats = k => { const G = V.grp; const L = a => esc(andL(a.map(NN))); return k === 'wasted' ? (G.lost.length ? 'Your lost categories: ' + L(G.lost) : '') : k === 'keep' || k === 'costs' ? (G.swing.length ? 'Your swing categories: ' + L(G.swing) : '') : k === 'holds' || k === 'anchor' ? (G.won.length ? 'Categories you win: ' + L(G.won) : '') : ''; };
       const lose = r => r.read && r.read.best ? r.read.best.you : -99; // keeps: what his best free agent would cost you, most first
       ORD.forEach(k => { const R = V.mine.filter(r => r.kind === k).sort((a, b) => k === 'keep' ? lose(a) - lose(b) : b.lv - a.lv); if (!R.length) return;
         // each group is a dropdown, closed when the page opens (8.2.0: the full list was too many names at once)
-        h += `<details class="rgrp" data-k="rg-${k}"><summary class="grh2 k-${FIT[k][0]}"><div><b>${FIT[k][1]}</b><span class="cnt">${R.length}</span><i class="garr" aria-hidden="true"></i></div><span class="gd">${GDESC[k]}</span>${gcats(k) ? `<span class="gc">${gcats(k)}</span>` : ''}</summary>` + R.map(r => playerRow(r, { block: block.includes(r.id) })).join('') + '</details>'; });
+        h += `<details class="rgrp" data-k="rg-${k}"><summary class="grh2 k-${FIT[k][0]}"><div><b>${FIT[k][1]}</b><span class="cnt">${R.length}</span><i class="garr" aria-hidden="true"></i></div><span class="gd">${GDESC[k]}</span></summary>` + R.map(r => playerRow(r, { block: block.includes(r.id) })).join('') + '</details>'; });
     } else if (window.STAB === 'block') {
-      // 8.1.0, owner's ask: the block matches profiles, Basketball Monster's numbers only: your needed categories (Analysis Monster
-      // team values) → other teams' players at his Basketball Monster rank who are strong in them, and the teams that need what he brings
+      // the block, Basketball Monster's numbers only (owner, 29 Nov: no "needs" or swing-category matching): his verdict, his best
+      // category values, then Trade Monster's own lists
       const block = (S(lg).block || []).filter(id => V.mine.some(r => r.id === id)); const LV = V.league.concat(V.mine).reduce((m, x) => (m[x.id] = x, m), {});
       const injT = id => { const st = LV[id] && LV[id].inj; return st ? `<span class="fk r">${esc(injWord(st))}</span>` : ''; };
-      // owner's review, 25 Nov: "Looking for" is the header's swing categories (your saved bands), never a second set
-      const myNeed = V.grp.swing; const TD = tmDeals(lg, M);
       if (!block.length) h += `<div class="strnone">Nobody on the block yet. Tap "Put on the trade block" next to a player under Roster.</div>`;
-      block.forEach(id => { const r = V.mine.find(x => x.id === id); if (!r) return; const T = teamNeedsAll(lg, M, r); const F = blockFits(r, LV, myNeed, T.map(t => t.tid), TD && TD.by[r.id], themMin(lg));
-        const str = goodAt(r.cv || {}, Object.keys(r.cv || {})).slice(0, 3);
+      block.forEach(id => { const r = V.mine.find(x => x.id === id); if (!r) return;
+        const str = valW(r.cv || {}, V.cats);
         h += `<div class="blkc"><div class="l1">${dot(r.kind)}<b>${esc(r.n)}</b>${injT(id)}<span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${r.brank ? `<span class="muted">Basketball Monster rank ${r.brank}</span>` : ''}</div><button class="blk wide on" data-block="${esc(r.id)}">On the trade block · tap to take off</button>
           ${blockVerdict(lg, M, r)}${chipNote(lg, r, M.L.teams.length)}
-          <div class="mvl"><span>Offering</span>${str.length ? `strong in <b>${esc(andL(str.map(NN)))}</b>` : 'no standout category'}</div>
-          <div class="mvl"><span>Looking for</span>${myNeed.length ? `<b>${esc(andL(myNeed.map(NN)))}</b>, your swing categories${V.snap ? ` (bands set ${dt(V.snap.ts)})` : ''}` : 'no swing category to target'}</div>
-          <div class="h mvh"><span>Teams that need what he brings</span></div>
-          ${T.length ? T.map(t => `<div class="mvl"><span>${owner(t.tid)}</span>needs <b>${esc(andL(t.cats.map(NN)))}</b></div>`).join('') : `<div class="strnone">No team's swing categories match his strengths.</div>`}
-          <div class="h mvh"><span>Players who fit</span><span class="sub">from his Trade Monster "Find Trades" list: strong (+0.5 or more) in what you need; you gain, they lose ${Math.abs(themMin(lg))} or less and Yahoo's ranks look fair</span></div>
-          ${F.list.length ? F.list.slice(0, 8).map(x => playerRow(x, { owner: true, extra: [['Trade Monster', `you ${of99(x.d.you)}, them ${of99(x.d.them)} of 99`], ['Brings', andL(x.hit.map(NN))]].concat(x.wants ? [['', 'His team needs what ' + r.n + ' brings']] : []) })).join('')
-            : `<div class="strnone">${!F.read ? "Trade Monster hasn't read his Find Trades list yet." : !myNeed.length ? 'No swing category to match.' : 'Nobody in his Find Trades list is strong in ' + esc(andL(myNeed.map(NN))) + ' without costing one side.'}</div>`}
+          <div class="mvl"><span>Best in</span>${str ? esc(str) : 'no Basketball Monster category values yet'}</div>
           ${tmBlock(lg, M, r, injT)}${multiBlock(lg, M, r)}</div>`; });
     } else if (window.STAB === 'finder') {
       const f0 = S(lg).find || {}; const kind = f0.kind === 'all' ? 'all' : 'fits'; const TIER = [[1, 30, 'Stars'], [31, 75, 'Starters'], [76, 130, 'Rotation players'], [131, 9999, 'Depth']]; const TD = tmDeals(lg, M);
@@ -1755,8 +1667,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       (!d.theirDrop || (own[d.theirDrop] === own[d.get[0]] && !d.get.includes(d.theirDrop)));
     const D = ((T2 && !T2.err && T2.deals) || []).filter(d => d.you >= bar && extrasStillValid(d) && (kind === 'all' || real(d)) && d.give.every(id => own[id] === M.L.me) && d.get.every(id => own[id] && own[id] === own[d.get[0]] && own[id] !== M.L.me)).sort((a, b) => b.you - a.you || b.them - a.them);
     const spot = d => d.get.length === d.give.length ? '' : d.add ? `Includes adding ${nm(d.add)} (free agent) to fill the open spot` : d.drop ? `Includes dropping ${nm(d.drop)} to make room` : d.get.length < d.give.length ? 'The open roster spot isn\'t counted' : 'The extra player you\'d have to drop isn\'t counted';
-    const row = d => { const A = anchorDrops(lg, M, d.give, d.get), yn = yahooNote(d), sp1 = spot(d);
-      return `<div class="mvl tmd"><span>${esc(M.teamName(own[d.get[0]]))} <i>${d.give.length}-for-${d.get.length}${d.upgrade ? ' · upgrade' : ''}</i></span><b class="plus">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99</i><div class="sub">Get ${d.get.map(nm).join(', ')} · give ${d.give.map(nm).join(', ')}</div>${sp1 ? `<div class="sub">${sp1}</div>` : ''}${d.them < tmin ? `<div class="sub">Trade flag: they lose ${Math.abs(d.them)} of 99</div>` : ''}${yn ? `<div class="sub">${esc(yn)}</div>` : rankMissing(d) ? '<div class="sub">Current rank comparison unavailable</div>' : ''}${A.length ? `<div class="sub minus">Warning: after this trade ${esc(dropWords(A))}</div>` : ''}${window.CTX.tradeDetails(d, M.ctx.cats)}</div>`; };
+    const row = d => { const yn = yahooNote(d), sp1 = spot(d);
+      return `<div class="mvl tmd"><span>${esc(M.teamName(own[d.get[0]]))} <i>${d.give.length}-for-${d.get.length}${d.upgrade ? ' · upgrade' : ''}</i></span><b class="plus">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99</i><div class="sub">Get ${d.get.map(nm).join(', ')} · give ${d.give.map(nm).join(', ')}</div>${sp1 ? `<div class="sub">${sp1}</div>` : ''}${d.them < tmin ? `<div class="sub">Trade flag: they lose ${Math.abs(d.them)} of 99</div>` : ''}${yn ? `<div class="sub">${esc(yn)}</div>` : rankMissing(d) ? '<div class="sub">Current rank comparison unavailable</div>' : ''}${window.CTX.tradeDetails(d, M.ctx.cats)}</div>`; };
     return { T2, D, row, real }; }
   // a block player's one verdict (owner's review, 25 Nov): his best realistic deal on Trade Monster (one-for-one or multi-player),
   // else the best one worth asking about, else his best free agent. Every number is Basketball Monster's.
@@ -1780,14 +1692,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return ''; }
   function tmBlock(lg, M, r, injT) { const TD = tmDeals(lg, M), bar = bar99(lg); const X = TD && TD.by[r.id];
     if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>`;
-    const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); const dealRow = d => { const D = anchorDrops(lg, M, d.give, d.id); return tmLine(M, d, injT, { warn: D.length ? 'after this swap ' + dropWords(D) : '' }); };
+    const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); const dealRow = d => tmLine(M, d, injT, {});
     let h = `<div class="h mvh"><span>Trade Monster's swaps</span><span class="sub">"Find Trades" · category matchups won out of 99 a week · bar ${of99(bar)} · read ${esc(ago(TD.ts))}</span></div>`;
     if (!X) return h + `<div class="strnone">Trade Monster hasn't read his "Find Trades" list yet. Every player of yours is read once a day with the full sync.</div>`;
     if (!(X.ok.length || X.no.length)) return h + `<div class="strnone">No Trade Monster swap for him adds ${of99(bar)} of 99 or more.</div>`;
-    const str = goodAt(r.cv || {}, Object.keys(r.cv || {})).slice(0, 3); const teams = {}; X.ok.forEach(d => (teams[d.tid] = teams[d.tid] || []).push(d));
-    const fit = tid => { const N = M.needs && M.needs(tid); return N ? N.need.filter(c => str.includes(c)) : []; };
-    const order = Object.keys(teams).sort((a, b) => Math.min(teams[b][0].you, teams[b][0].them) - Math.min(teams[a][0].you, teams[a][0].them) || fit(b).length - fit(a).length);
-    const team = tid => { const nf = fit(tid); return `<div class="tmteam"><div class="mvl"><span>${tn(tid)}</span>${nf.length ? `needs <b>${esc(andL(nf.map(NN)))}</b>, which he brings` : 'gains from the swap'}</div>${teams[tid].slice(0, 3).map(dealRow).join('')}</div>`; };
+    const teams = {}; X.ok.forEach(d => (teams[d.tid] = teams[d.tid] || []).push(d));
+    const order = Object.keys(teams).sort((a, b) => teams[b][0].you - teams[a][0].you || teams[b][0].them - teams[a][0].them); // your Trade Monster gain first
+    const team = tid => { return `<div class="tmteam"><div class="mvl"><span>${tn(tid)}</span></div>${teams[tid].slice(0, 3).map(dealRow).join('')}</div>`; };
     h += order.length ? order.slice(0, 4).map(team).join('') : `<div class="strnone">No realistic deal: every swap that clears the bar fails a check below.</div>`;
     if (order.length > 4) h += `<details class="more"><summary>${order.length - 4} more team${order.length - 4 === 1 ? '' : 's'}</summary>${order.slice(4).map(team).join('')}</details>`;
     // owner's review, 25 Nov: Yahoo's rank gap alone doesn't hide a swap Basketball Monster says they don't lose on
@@ -1803,23 +1714,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return `<div class="how"><p><b>Where the numbers come from.</b> Basketball Monster's rest-of-season projections (they already take in this season's games), its Analysis Monster team projections, and Yahoo's rosters, injury statuses and league settings. Nothing else, and no forecasts of the co-pilot's own.</p>
       <p><b>One measure, every page.</b> Your expected categories won a week over the rest of the season, through the end of your playoffs, against every other team in your league, on Basketball Monster's projections (games each player is expected to play, times his per-game stats). Punted categories count as a usual loss, whatever the move. Every decision is a change in that one number: Matchup, Lineup, Pickups, Trades and the cards on Yahoo's pages all read the same result, so they can't disagree. Changes are shown as categories over the rest of the season.</p>
       <ul><li><b>A player's value to you</b>: what the number loses without him. A player who holds up a category you win is worth a lot to you even if his overall rank is modest, because taking him out costs that category.</li>
-      <li><b>A pickup</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Free Agents" with each of your players as the drop, every 6 hours. The number is your projected Win% change × 99: category matchups won out of 99 a week over the rest of the season. Each free agent shows with the drop that leaves you best off (never a player in an injured-list spot, one you chose to keep, or one you added in the last two weeks). The Pickups page lists the top 30, with a guard, forward and centre filter.</li>
+      <li><b>A pickup</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Free Agents" with each of your players as the drop, every 6 hours. The number is your projected Win% change × 99: category matchups won out of 99 a week over the rest of the season. Each free agent shows with the drop that leaves you best off (never a player in an injured-list spot or one you chose to keep). The Pickups page lists the top 30, with a guard, forward and centre filter.</li>
       <li><b>A trade</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Trades" for each of your players once a day, and "Analyze Trade" for the deal you tick on Yahoo. Both teams' Win% change is shown as category matchups won out of 99 a week. A swap shows when you gain ${of99(bar99(lg))} or more; it's realistic when they lose no more than ${Math.abs(themMin(lg))} and Yahoo's ranks look fair to them: your player's Yahoo rank is no more than ${Math.round(fairMin(lg) * 100)}% below theirs (105 for 84, not 105 for 5; 105 for 200 is a win in their eyes), or the two are within one draft round.</li>
       <li><b>Multi-player deals</b> (Finder): once a day the co-pilot builds 2-for-1 to 3-for-3 deals for every team and asks Trade Monster's Analyze Trade to score them, counting the free agent that fills an open spot or the player you'd drop. It only asks about deals the other manager could take seriously: on Basketball Monster's values, their best lineup gets back at least ${Math.round(fairMin(lg) * 100)}% of what it loses. The number shown is always Trade Monster's.</li></ul>
-      <p><b>Pickups</b> (${esc(PK.t)}). ${esc(PK.w)} <b>Best pickup</b> is the list's number 1 when it clears that bar. <b>Review timing</b> shows the matchup estimate and longer-term result when they disagree. Yahoo's weekly limit and your reserved add are shown separately. <b>In play this week</b>: the categories Matchup Monster gives you a 20 to 80% chance to win. Each free agent's row shows his games left this week and which of those he fills (Basketball Monster category value +0.5 or more). That is timing only: it never changes the order. Matchup Monster's own picks that aren't in your season list are added at the end as <b>This week only</b>. <b>Who to drop</b> (above the list): every player of yours, least missed first, each measured against the same free agents in Find Free Agents so the free agent cancels out. Over Yahoo's limit it starts with the steps to fix your roster. Protected players and recent adds are listed with the reason but never chosen for you. <b>Stream this week only</b> still comes from the week planner until the Matchup phase.</p>
-      <p><b>Your build.</b> For each category, the co-pilot counts how many teams Basketball Monster projects you to beat from here. <i class="fd n"></i>Lost: under ${pc(th.dead)}% of teams. <i class="fd a"></i>Swing: up to ${pc(th.safe)}%. <i class="fd gr"></i>Winning: up to ${pc(th.locked)}%. <i class="fd g"></i>Locked: above that. Categories you punt always count as lost. The bands describe your team; the reads below come from the one measure.</p>
+      <p><b>Pickups</b> (${esc(PK.t)}). ${esc(PK.w)} <b>Best pickup</b> is the list's number 1 when it clears that bar. <b>Review timing</b> shows the matchup estimate and longer-term result when they disagree. Yahoo's weekly limit and your reserved add are shown separately. <b>This week</b>: Matchup Monster's chance in every category you play for, lowest first. Each free agent's row shows his games left this week and his Basketball Monster values in the categories it has you trailing. That is information only: it never changes the order. Matchup Monster's own picks that aren't in your season list are added at the end as <b>This week only</b>. <b>Who to drop</b> (above the list): every player of yours, least missed first, each measured against the same free agents in Find Free Agents so the free agent cancels out. Over Yahoo's limit it starts with the steps to fix your roster. Your keeps are listed with the reason but never chosen for you; recent adds carry a tag. Players without a Find Free Agents number follow, by Basketball Monster's rank. <b>Stream this week only</b> still comes from the week planner until the Matchup phase.</p>
+      <p><b>Your build.</b> For each category, how many teams Basketball Monster's Analysis Monster projects you to beat from here, and your rank on its team values. Compare punts ranks every punt of none, one or two categories on those team values added up over the categories kept. You choose: Sixth Man doesn't pick a build or label your categories.</p>
       <p><b>Reading your players.</b></p>
-      <ul><li><i class="fd r"></i><b>${FIT.costs[1]}</b>: his best free agent in Basketball Monster's Find Free Agents (one Pickups offers) adds at least your pickup bar in his place, and no realistic trade does more. A drop candidate. Never an injured-list player, a keep, a recent add or a top-half player.</li>
-      <li><i class="fd a"></i><b>${FIT.holds[1]}</b> / <b>${FIT.wasted[1]}</b>: a sell (above). Which of the two depends on whether his output sits mostly in categories you win or in ones you've lost.</li>
-      <li><i class="fd g"></i><b>${FIT.anchor[1]}</b>: the remove-him test. Swap his Basketball Monster output for his best free agent's in your Analysis Monster totals and count the teams you'd beat again: if any category drops a band (won to contested, or contested to lost), he's holding it up. An anchor is never a sell; a keeper who is one shows it among his reasons, and any trade that drops a band shows a warning naming the category. A drop inside a band (locked to winning) doesn't count: that lead is the surplus you can trade from.</li>
-      <li><i class="fd g"></i><b>${FIT.keep[1]}</b>: none of the above. Every player shows his best free agent's number next to your pickup bar, so you can see how close each one is. An anchor is only ever a keep or a sell, never a drop candidate.</li></ul>
+      <ul><li><i class="fd r"></i><b>${FIT.costs[1]}</b>: his best free agent in Basketball Monster's Find Free Agents (one Pickups offers) adds at least your pickup bar in his place, and no realistic trade does more. A drop candidate. Never an injured-list player or one of your keeps.</li>
+      <li><i class="fd a"></i><b>${FIT.sell[1]}</b>: Trade Monster has a realistic swap for him that clears your trade bar and does at least as much as his best free agent.</li>
+      <li><i class="fd g"></i><b>${FIT.keep[1]}</b>: neither. Every player shows his best free agent's number next to your pickup bar, so you can see how close each one is, and his three best Basketball Monster category values.</li></ul>
       <p><b>Other teams' players</b> (Finder, trade block, Yahoo's trade page): Trade Monster's one-for-one with the player of yours it pairs him with.</p>
-      <p><b>Trade block</b>: each player starts with one verdict: his best realistic deal on Trade Monster (one-for-one or multi-player), else the best swap worth asking about, else his best free agent. <b>Players who fit</b> come from his own Find Trades list: strong in your swing categories (the bands above), and neither side loses more than your limits. <b>Worth asking</b>: Yahoo's ranks make it look fair to them, though Basketball Monster says they lose more than your limit. <b>Trade chip</b>: when Yahoo ranks your player well below Basketball Monster, other managers will value him less than he's worth to you; well above, he sells for more than he's worth. Well means past the fairness share and more than a draft round apart.</p>
-      <p><b>Your punt doesn't suit your best players</b> appears when two or more of your top four by Basketball Monster value are sells: the build may be wrong, not the players. Compare builds before selling.</p>
+      <p><b>Trade block</b>: each player starts with one verdict: his best realistic deal on Trade Monster (one-for-one or multi-player), else the best swap worth asking about, else his best free agent. Trade Monster's swaps are grouped by team, your gain first. <b>Worth asking</b>: Yahoo's ranks make it look fair to them, though Basketball Monster says they lose more than your limit. <b>Trade chip</b>: when Yahoo ranks your player well below Basketball Monster, other managers will value him less than he's worth to you; well above, he sells for more than he's worth. Well means past the fairness share and more than a draft round apart.</p>
       <p><b>Analyst tags</b> (Sell High, Buy Low, Droppable…) are Basketball Monster's view of general fantasy value, not your build. They're shown in grey and never change a read.</p>
       <p><button class="lnk" data-openset="build">Change these in Settings</button></p></div>`; }
-  // ---- the best available punt (agreed with the owner, 7.39.0): for each build (no punt, any one category, or two of your five
-  // weakest categories), Basketball Monster's Analysis Monster team values summed over the categories kept, for every team; your
+  // ---- the best available punt (agreed with the owner, 7.39.0): for each build (no punt, any one category, or any two), Basketball Monster's Analysis Monster team values summed over the categories kept, for every team; your
   // rank against the league on that sum. Best = highest rank, then fewer punts, then the widest margin. Not the one measure: on
   // the roster as it stands, punting can only lower expected categories won, so builds are compared on team strength instead. ----
   function bestBuilds(lg, M, V) { return memo('builds|' + lg, () => { const rows = (V.rows || []).filter(r => r.val && Object.keys(r.val).length); const me = rows.find(r => r.tid === M.L.me);
@@ -1827,8 +1735,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const sum = (r, P) => cats.reduce((a, c) => a + (P.includes(c) ? 0 : (+r.val[c] || 0)), 0);
     const rankOf = P => { P = P.slice().sort(); const mine = sum(me, P); const os = others.map(r => sum(r, P)).sort((a, b) => b - a); const rank = 1 + os.filter(x => x > mine).length;
       const above = os.filter(x => x > mine).pop(), below = os.find(x => x <= mine); return { P, rank, margin: rank === 1 ? mine - (os[0] == null ? mine : os[0]) : mine - above, mine, next: below }; };
-    const share = c => others.filter(r => (+r.val[c] || 0) < (+me.val[c] || 0)).length / others.length; const weak = cats.slice().sort((a, b) => share(a) - share(b)).slice(0, 5);
-    const cand = [[]].concat(cats.map(c => [c])); weak.forEach((a, i) => weak.slice(i + 1).forEach(b => cand.push([a, b])));
+    const cand = [[]].concat(cats.map(c => [c])); cats.forEach((a, i) => cats.slice(i + 1).forEach(b => cand.push([a, b])));
     const list = cand.map(rankOf).sort((a, b) => a.rank - b.rank || a.P.length - b.P.length || b.margin - a.margin);
     const cur = (M.ctx.punt || []).filter(c => cats.includes(c)); return { list, current: rankOf(cur), rankOf, n: rows.length }; }); }
   // your punt, changed from the Build page: every page re-reads with it, and the bands are set again from today's numbers for it
@@ -1836,22 +1743,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!quiet) toast(P.length ? 'Punting ' + andL(P.map(NN)) : 'No punt: playing every category', 'ok', { label: 'Undo', fn: () => setPunt(lg, prev, true) }); }
   function resetBands(lg) { const l = leaguesKnown().find(x => x.league === lg); const M = modelFor(lg); if (!l || !M || !window.STRAT) return; const win = window.STRAT.catWin(ST['bbmstand:' + l.lid], M.ctx.cats);
     const sk = 'strat:' + l.lid; const old = ST[sk]; if (!win && !old) return; ST[sk] = window.STRAT.snapshot(M, win || old.win, M.ctx.punt || []); browser.storage.local.set({ [sk]: ST[sk] }); DV++; }
-  // teams fighting for (swing band) a category the player is good at
-  // players who fit (owner's review, 25 Nov; was a made-up rank window): the other teams' players in his Trade Monster "Find Trades"
-  // list (Basketball Monster's own similar-value pool) who are strong in your swing categories and don't cost you, best for you first
-  function blockFits(r, LV, need, wantTids, X, tmin) { if (!X) return { read: false, list: [] };
-    // them ≥ your limit too: 8.1.0's complaint (a star offered for a regular) is a swap the other team loses badly on
-    const list = X.all.filter(d => d.tid && d.you > 0 && d.them >= tmin && !d.why.some(w => /^Yahoo/.test(w)) && LV[d.id]).map(d => { const x = LV[d.id]; return Object.assign({}, x, { d, hit: goodAt(x.cv || {}, need), wants: wantTids.includes(x.own) }); })
-      .filter(x => x.hit.length).sort((a, c) => c.d.you - a.d.you || c.d.them - a.d.them || c.hit.length - a.hit.length);
-    return { read: true, list }; }
-  function teamNeedsAll(lg, M, r) { return M.L.teams.filter(t => t.tid !== M.L.me).map(t => { const N = teamNeeds(lg, M, t.tid); if (!N) return null; const cats = N.need.filter(c => (r.cv[c] || 0) >= 0.5); return cats.length ? { tid: t.tid, cats } : null; }).filter(Boolean).sort((a, b) => b.cats.length - a.cats.length).slice(0, 4); }
   function wireStrategy(lg, M) { const o = $('out'); const s0 = S(lg);
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
     const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; ST.uiTab = pg; browser.storage.local.set({ uiTab: pg }); render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };
     o.querySelectorAll('[data-gostab]').forEach(b => b.onclick = () => { const id = b.dataset.blockadd; if (id && !(s0.block || []).includes(id)) { s0.block = (s0.block || []).concat([id]); saveS(lg); } goSub(b.dataset.gostab); });
     o.querySelectorAll('[data-findmoves]').forEach(b => b.onclick = () => { b.classList.add('busy'); b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Reading your roster against Analysis Monster…'; setTimeout(() => goSub('trades:roster'), REDUCED ? 0 : 650); });
-    o.querySelectorAll('[data-strev]').forEach(b => b.onclick = () => { const V = strategyState(lg, M); if (!V || !V.winNow) { b.textContent = 'Waiting for Basketball Monster…'; return; } const sk = 'strat:' + V.l.lid; ST[sk] = window.STRAT.snapshot(M, V.winNow, M.ctx.punt || []); browser.storage.local.set({ [sk]: ST[sk] }); DV++; render(); toast('Bands set from today\'s numbers', 'ok'); });
     o.querySelectorAll('[data-openset]').forEach(b => b.onclick = () => showSettings(true, b.dataset.openset));
     o.querySelectorAll('[data-setp]').forEach(b => b.onclick = () => { const c = b.dataset.setp; const cur = (puntFor(lg) || []).slice(); setPunt(lg, cur.includes(c) ? cur.filter(x => x !== c) : cur.concat([c])); });
     o.querySelectorAll('[data-usebuild]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); setPunt(lg, b.dataset.usebuild ? b.dataset.usebuild.split(',') : []); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); });

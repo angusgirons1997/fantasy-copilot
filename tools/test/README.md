@@ -31,7 +31,7 @@ Browser-free checks (run from the repo root):
   Mad dogs numbers, and an 11-category, 10-team, top-4 league).
 - `node tools/test/t_inj.js <export>` checks that a stale Basketball Monster injury status never shows on a player Yahoo lists
   as healthy.
-- `node tools/test/t_anchor.js` checks the remove-him test (8.3.0): the player holding up a category is an anchor with the band drop
+- `node tools/test/t_bbm_only.js` checks step 2 of retiring Sixth Man's own judgment (29 Nov): no anchors, bands, fit labels, needs, in-play cut-off or top-half rule on screen; roster reads and punt list from Basketball Monster only
   named, a player the best free agent covers isn't, and no anchor sits in a sell group.
 - `node tools/test/t_multi.js` checks multi-player deals (8.4.0): the lineup fairness rule (Coward + Suggs for Luka is cut), the
   shortlist, daily scoring against a fake Trade Monster (one page per team, the add/drop self-check, kept scores, a failure)

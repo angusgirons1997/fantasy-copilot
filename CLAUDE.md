@@ -83,8 +83,8 @@ pages contradict each other before 7.32.0.
 ## Build page (agreed with the owner, 7.39.0: don't re-decide these)
 
 - Season → Build starts with your build: the category chips are buttons that punt or unpunt straight away (`setPunt`, with
-  Undo), and the bands are set again from today's numbers for the new punt. "Find my best moves" comes after the build.
-- **Best available punt** (`bestBuilds`): every build of no punt, any one category, or two of your five weakest. For each,
+  Undo). Below it, Your categories: "beats X of N teams" (Analysis Monster, today) and your rank on its team values, no bands.
+- **Compare punts** (`bestBuilds`, 29 Nov: no "Best available punt" verdict): every build of no punt, any one category or any pair. For each,
   Basketball Monster's Analysis Monster team values summed over the kept categories; your rank against the league on that sum.
   Best = highest rank, then fewer punts, then widest margin. It is not the one measure on purpose: on the roster as it stands,
   punting can only lower expected categories won. Shown at the top ("Use this build") and as the top three under Try a different
@@ -122,11 +122,11 @@ week (Win% x 99). The co-pilot has no trade maths of its own (`trade.js` and `H2
 
 - **Find Free Agents** (`bbmFAs` in `sync.js`, every 2.5 hours and after any league add/drop, `bbmfa:<lid>`): each of your players set to Drop, its top 20 free agents
   with your Win% change. `bbmBoard` in `season.js` rebuilds the board's `list` from it (best drop per free agent, the old drop rules
-  kept: never an injured-list spot, a keep, a recent add or a top-half player) and `B.you(add, drop)` gives any listed pair, x 99.
+  kept: never an injured-list spot or a keep; since 29 Nov recent adds can be drops, tagged "Recent add", and there is no top-half rule) and `B.you(add, drop)` gives any listed pair, x 99.
   The bar is `pick99` (Settings → Advice: +3 / +2 / +1 of 99). Pickups, the Week brief, Lineup step 1 and the drop label all read it.
 - **Wait until Monday**: the drop has more games left this week than the add in Matchup Monster's grid (`mmWeek`, `gamesLeft`).
-- **This week: categories in play** (`weekHoles`): Matchup Monster's category win chances (20 to 80%) and its free agents to consider
-  strong in them (category value +0.5 or more), most games left first. Timing only: it never reorders the list.
+- **This week** (`weekHoles`, 29 Nov): Matchup Monster's chance in every category you play for, lowest first, and its free agents in
+  its own order with games left and their category values where you trail (under 50%). No cut-off or score of ours; never reorders the list.
 - **Analyze Add/Drop** (`bbmAnalyzeAdd`, live via `M.anaAdd`): the Yahoo add card's swap. Empty roster spot: the list shows each
   free agent with his best drop ("≥"); the Yahoo card asks for the plain add.
 - Not yet on Basketball Monster (the Lineup phase): the week planner's streams and `b.swap` for pairs it didn't list.
@@ -447,6 +447,13 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
   `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
   thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 2 done (29 Nov, not released): anchors (`anchorDrops`, Yahoo trade-page warning), bands and the best-punt verdict on screen,
+  Surplus/Value-in-lost/Anchor labels (Roster groups are now A free agent does more / Trade Monster has a swap / Keep, with each
+  player's three best BBM category values as numbers), other teams' "needs" (`teamNeeds`, `M.needs`, `blockFits`, Yahoo trade-page card),
+  the 20–80% in-play cut-off and +0.5 "fills" rule, and the top-half drop protection are gone. Who to drop without a Find Free Agents
+  number goes by BBM rank. The bands (`STRAT.bands`, `strat:<lid>` snapshot, `STRAT.weights`) survive only inside the planner
+  (streaming, `leagueFit`) until the lineup step. Older sections below about anchors, bands, needs and fit labels are history.
+  Test: t_bbm_only (made-up league; replaces t_anchor).
   Step 1 done (29 Nov, not released): the combined week chance is gone (Matchup hero, live and next-week cards, Daily Brief live line);
   the planner's news-keyword scorer (`noteScore`, weight already 0) deleted. Item 2 (`h2h.js` board, forecast check, `h2hfc` logs) moves to
   the lineup step: the planner's streaming uses the board's own values (`BD.mine` val, `BD.swap`), so it can't go first.

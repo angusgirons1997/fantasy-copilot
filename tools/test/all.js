@@ -14,7 +14,7 @@ const steps = [
   ['t_alert', 'node', ['tools/test/t_alert.js']],
   ['t_decisions', 'node', ['tools/test/t_decisions.js']],
   ['t_season_end', 'node', ['tools/test/t_season_end.js']],
-  ['t_anchor', 'node', ['tools/test/t_anchor.js']],
+  ['t_bbm_only', 'node', ['tools/test/t_bbm_only.js']],
   ['t_multi', 'node', ['tools/test/t_multi.js']],
 ];
 let bad = 0;

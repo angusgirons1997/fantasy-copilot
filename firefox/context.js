@@ -177,7 +177,7 @@
     if (!rates && !help && !cost) return '';
     return `<details class="more"><summary>${esc(title)}</summary>${rates ? '<div class="label lbl2">Projected win rate before and after</div>' + rates : ''}${help || cost ? '<div class="label lbl2">Your category value changes</div>' : ''}${help ? '<div class="sub"><b>Helps</b> ' + help + '</div>' : ''}${cost ? '<div class="sub"><b>Costs</b> ' + cost + '</div>' : ''}</details>`;
   }
-  function tmVerdict(M, them, give, get, N, L, offer) {
+  function tmVerdict(M, them, give, get, L, offer) {
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const who = id => { const p = M.P[id] || {}; const r = M.yrank && M.yrank(id); const gl = (p.ros || {}).g;
       return `<span class="tdp"><b>${esc(p.n || id)}</b>${p.inj ? ` <span class="fk r">${esc(p.inj)}</span>` : ''}<small>${[r ? 'Yahoo rank ' + r : '', gl != null ? gl + ' games left' : ''].filter(Boolean).join(' · ')}</small></span>`; };
@@ -194,9 +194,6 @@
     h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is below your optional minimum)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
     if (rank && rank.pass && rank.note) h += `<div class="sub">${esc(rank.note)}</div>`;
     h += tradeDetails(A, M.ctx.cats);
-    // does what you send fill their needs? (Basketball Monster's team values)
-    if (N && N.need.length && !offer) { const fill = [...new Set(give.flatMap(id => N.helpOf(id).cats))];
-      h += `<div class="sub hls">${fill.length ? `What you send is strong in <b>${esc(and(L(fill)))}</b>, ${fill.length > 1 ? 'all categories' : 'a category'} they need.` : `What you send isn't strong in any category they need.`}</div>`; }
     // the season so far next to Basketball Monster's projection, for players who have played enough to say anything
     const SL = { m: 'minutes', p: 'points', 3: '3-pointers', r: 'rebounds', a: 'assists', s: 'steals', b: 'blocks' }; const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
     const trend = id => { const p = M.P[id]; const x = p && p.ros, z = p && p.season; if (!x || !z || !(z.g >= 3) || !x.st || !z.st) return '';
@@ -226,40 +223,33 @@
       if (own === M.L.me || (!own && side === 'give')) { if (!give.includes(id)) give.push(id); } else if (own || side === 'get') { if (!get.includes(id)) get.push(id); } });
     const owners = [...new Set(get.map(ownerOf).filter(Boolean))]; if (owners.length === 1) them = owners[0];
     const name = them ? M.teamName(them) : 'another team';
-    const N = them && M.needs ? M.needs(them) : null;
     const L = cs => cs.map(c => (root.STRAT ? root.STRAT.name(c) : H.LBL[c])); const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const sn = id => esc(sur((M.P[id] || {}).n || id));
     let h = `<div class="h"><span>${offer ? 'Offer from ' : 'Trade with '}${esc(name)}</span><span class="sub" id="ctxAge"></span></div>`;
     const missH = miss.length ? `<div class="sub minus">Not found in Basketball Monster, left out: ${esc(miss.join(', '))}</div>` : '';
     // building a trade: the companion (Trade Monster's one-for-ones for every player on both rosters, and the deal as ticked)
-    if (!offer && them) return h + companion(M, them, give, get, N, L) + missH;
-    // first thing to read: what this team needs (and what it's strong in or has given up on)
-    if (N && N.need.length) { h += `<div class="hl">${esc(name)} needs <b>${esc(and(L(N.need)))}</b></div>`;
-      const bits = []; if (N.strong.length) bits.push('already winning ' + and(L(N.strong))); if (N.punt.length) bits.push('losing ' + and(L(N.punt)));
-      if (bits.length) h += `<div class="sub hls">${esc(bits.join(' · ').replace(/^./, c => c.toUpperCase()))} (Basketball Monster's team values)</div>`; }
+    if (!offer && them) return h + companion(M, them, give, get, L) + missH;
     if (offer && (owners.length > 1 || give.length > 3 || get.length > 3 || !give.length || !get.length)) return h + `<div class="sub">Open a single trade offer to see Trade Monster's answer.</div>`;
     if (!give.length || !get.length) {
-      if (N && N.helpers.length) h += `<div class="hlp"><span class="label">Your players who help there</span>${N.helpers.map(x => `<span class="hlpr"><b>${sn(x.id)}</b> <span class="muted">${esc(L(x.cats).join(', '))}</span></span>`).join('')}</div>`;
       return h + `<div class="sub" style="margin-top:8px">Tick players on both sides for Trade Monster's answer.</div>` + missH; }
     if (owners.length > 1) return h + `<div class="sub">The players you've ticked are on more than one team.</div>`;
-    return h + tmVerdict(M, them, give, get, N, L, offer) + missH;
+    return h + tmVerdict(M, them, give, get, L, offer) + missH;
   }
   // ---- trade companion: while you build a trade on Yahoo, every player on both rosters with Trade Monster's one-for-one for him
   // (their player: for the one of yours you've ticked, or your best; your player: his best swap with this team). Once both sides
   // are ticked, Trade Monster's Analyze Trade answers for the deal as it stands. ----
-  function companion(M, them, give, get, N, L) {
+  function companion(M, them, give, get, L) {
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const team = M.L.teams.find(t => t.tid === them), me = M.L.teams.find(t => t.tid === M.L.me); const name = M.teamName(them);
     if (!team || !team.ids.length || !me) return `<div class="sub">Couldn't find ${esc(name)}'s roster yet. It arrives with the next sync.</div>`;
     const nm = id => esc((M.P[id] || {}).n || id); const LB = c => esc(L([c])[0]);
     let h = '';
-    if (N && (N.need.length || N.strong.length || N.punt.length)) h += `<div class="tcn">${N.need.length ? `<span class="tcn-l">They need</span>${L(N.need).map(c => `<span class="fk a">${esc(c)}</span>`).join('')}` : ''}${N.strong.length || N.punt.length ? `<div class="sub">${[N.strong.length ? 'Winning ' + and(L(N.strong)) : '', N.punt.length ? 'losing ' + and(L(N.punt)) : ''].filter(Boolean).join(' · ')}</div>` : ''}</div>`;
-    else h += `<div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${get.length ? get.map(nm).join(', ') : '<span class="muted">tick their players</span>'}</div><div><span class="lab minus">Give</span>${give.length ? give.map(nm).join(', ') : '<span class="muted">tick yours</span>'}</div></div></div>`;
-    if (give.length && get.length) h += tmVerdict(M, them, give, get, N, L, false);
-    const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {}; const fills = mine && N ? N.helpOf(id).cats : [];
+    h += `<div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${get.length ? get.map(nm).join(', ') : '<span class="muted">tick their players</span>'}</div><div><span class="lab minus">Give</span>${give.length ? give.map(nm).join(', ') : '<span class="muted">tick yours</span>'}</div></div></div>`;
+    if (give.length && get.length) h += tmVerdict(M, them, give, get, L, false);
+    const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {};
       const good = M.ctx.cats.filter(c => (cv[c] || 0) >= 0.5).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(LB), weak = M.ctx.cats.filter(c => (cv[c] || 0) <= -0.5).sort((a, b) => cv[a] - cv[b]).slice(0, 3).map(LB);
       const gl = p.ros && p.ros.g != null ? p.ros.g + ' games left' : ''; const yr = M.yrank && M.yrank(id);
-      return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}${fills.length ? ` · <span class="hint">fills their ${esc(and(L(fills)))}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' of 99' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
+      return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' of 99' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
         <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${good.length ? `<div><span>Strong in</span>${good.join(', ')}</div>` : ''}${weak.length ? `<div><span>Weak in</span>${weak.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr ? `<div><span>Yahoo rank</span>${yr}</div>` : ''}</div></details>`; };
     const sortIn = a => a.sort((x, y) => (y.inDeal - x.inDeal) || ((y.o ? y.o.you : -99) - (x.o ? x.o.you : -99)));
     const theirs = sortIn(team.ids.map(id => ({ id, inDeal: get.includes(id), o: give.length === 1 ? o1(M, give[0], id) : bestOf(me.ids.map(g => o1(M, g, id))) })));

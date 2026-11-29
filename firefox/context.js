@@ -157,10 +157,10 @@
   // Find Trades' one-for-one: your player g for their player t
   const o1 = (M, g, t) => { const r = ((M.tm && M.tm.by && M.tm.by[g]) || []).find(x => x.id === t); return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
-  function tradeRankScreen(give, get, teams, share) {
+  // your Yahoo rank filter (owner, 29 Nov: no draft-round exception): your player's Current rank × your share no worse than theirs
+  function tradeRankScreen(give, get, share) {
     if (!(give > 0 && get > 0)) return { pass: true, note: 'Current rank comparison unavailable' };
     if (give * share <= get) return { pass: true, note: null };
-    if (give - get < teams) return { pass: true, note: 'Rank gap allowed by the one-draft-round rule (' + give + ' for ' + get + ')' };
     return { pass: false, note: 'Current ranks fall outside your trade filter (' + give + ' for ' + get + ')' };
   }
   function tradeDetails(analysis, cats, title = 'Trade impact') {
@@ -188,7 +188,7 @@
     if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
     const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99');
-    const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), M.L.teams.length, fm) : null;
+    const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), fm) : null;
     if (rank && !rank.pass) why.push(rank.note);
     let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
     h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is below your optional minimum)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;

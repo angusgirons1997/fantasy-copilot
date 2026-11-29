@@ -55,11 +55,11 @@ assert.match(evidence, /Minutes increased &lt;after the injury&gt;/);
 assert.equal(evidence.match(/Analyst A/g).length, 1);
 assert.doesNotMatch(evidence, /b 0\.00|12 games/);
 assert.equal(periodEvidence({ P: { p: { n: 'Old entry' } } }, 'p'), '');
-assert.equal(tradeRankScreen(12, 1, 12, 0.8).pass, true);
-assert.match(tradeRankScreen(12, 1, 12, 0.8).note, /one-draft-round/);
-assert.equal(tradeRankScreen(13, 1, 12, 0.8).pass, false);
-assert.equal(tradeRankScreen(105, 84, 12, 0.8).note, null);
-assert.match(tradeRankScreen(null, 1, 12, 0.8).note, /unavailable/);
+// owner, 29 Nov: no draft-round exception (Clingan 27 for Kessler 21 fails at 80%, passes at 75%)
+assert.equal(tradeRankScreen(27, 21, 0.8).pass, false);
+assert.equal(tradeRankScreen(27, 21, 0.75).pass, true);
+assert.equal(tradeRankScreen(105, 84, 0.8).note, null);
+assert.match(tradeRankScreen(null, 1, 0.8).note, /unavailable/);
 const postseason = playoffSchedule([
   { name: 'Alpha', team: 'NOP', slot: 'PG' }, { name: 'Beta', team: 'PHX', slot: 'BN' },
   { name: 'Gamma', team: 'PHX', slot: 'IL+' }, { name: 'Unknown', team: '' },

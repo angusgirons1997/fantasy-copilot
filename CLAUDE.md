@@ -447,6 +447,11 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   Inventory: `h2h.js` (own week model: combined odds, pickup board scaffold, `H2H.worth` fallback, `h2hfc` forecast logs), `engine.js`
   `plan` (starter optimiser, streaming, Monte Carlo odds, news-sentiment `noteScore`, `leagueFit` fallback), `anchorDrops`, `STRAT.bands`
   thresholds and `bestBuilds`, `teamNeedsAll`/`M.needs`, `weekHoles` cut-offs, `dropOrder` protections, `yahooFair`, `sync.js` `worthOf`/`multiCands`.
+  Step 3 done (29 Nov, not released): Yahoo fairness. The one-for-one rank filter (`tradeRankScreen(give, get, share)`, your
+  Settings share, default 80%) stays as the owner's own filter but without the one-draft-round exception. Multi-player deals lose
+  Sixth Man's Yahoo lineup estimate (`yahooNote` on `worthOf`): realistic = your bar + their loss limit; every player shows his Yahoo
+  rank. The trade chip weak/strong verdict is now a plain "Ranks: Yahoo X · Basketball Monster Y" line. Swaps show both Yahoo ranks.
+  The overnight multi-player shortlist in sync.js (`multiCands`, `worthOf`, `fairMin`) is untouched until step 5.
   Step 2 done (29 Nov, not released): anchors (`anchorDrops`, Yahoo trade-page warning), bands and the best-punt verdict on screen,
   Surplus/Value-in-lost/Anchor labels (Roster groups are now A free agent does more / Trade Monster has a swap / Keep, with each
   player's three best BBM category values as numbers), other teams' "needs" (`teamNeeds`, `M.needs`, `blockFits`, Yahoo trade-page card),

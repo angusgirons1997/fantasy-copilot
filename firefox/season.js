@@ -628,7 +628,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
         const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const you = Math.round(r.t1 * 0.99), them = Math.round(r.t2 * 0.99), tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them) + ' of 99');
-          const rank = window.CTX.tradeRankScreen(ra, rb, M.L.teams.length, fm);
+          const rank = window.CTX.tradeRankScreen(ra, rb, fm);
           if (!rank.pass) why.push(rank.note);
           return { id: r.id, give, you, them, rawYou: r.t1, rawThem: r.t2, tid, ra, rb, rank, why }; });
         const score = d => Math.min(d.you, d.them); const clear = deals.filter(d => d.you >= bar);
@@ -639,7 +639,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
     const points = v => (v > 0 ? '+' : '') + v;
     const exact = `Projected win rate change: you ${points(d.rawYou)}, them ${points(d.rawThem)} percentage points`;
-    return `<div class="mvl tmd"><span>${esc(p.n || d.id)}${injT ? injT(d.id) : ''}${o.team ? ` <i>${o.team}</i>` : ''}</span><b class="${d.you > 0 ? 'plus' : 'minus'}">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99${d.rb ? ' · Yahoo rank ' + d.rb : ''}</i><div class="sub">${exact}</div>${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${d.rank && d.rank.pass && d.rank.note ? `<div class="sub">${esc(d.rank.note)}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
+    return `<div class="mvl tmd"><span>${esc(p.n || d.id)}${injT ? injT(d.id) : ''}${o.team ? ` <i>${o.team}</i>` : ''}</span><b class="${d.you > 0 ? 'plus' : 'minus'}">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99${d.ra || d.rb ? ` · Yahoo ranks: yours ${d.ra || '–'}, his ${d.rb || '–'}` : ''}</i><div class="sub">${exact}</div>${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${d.rank && d.rank.pass && d.rank.note ? `<div class="sub">${esc(d.rank.note)}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
   // The board selects a long-term pickup. The planner handles lineup fit and timing.
   function boardPick(lg, A) { const B = boardFor(lg); const M = modelFor(lg); if (!B || !M || !B.list.length) return null; const y = yrFor(lg); const s = S(lg);
     { const nx = ynextOf(y); M.L.oppNext = nx && nx.oppTid ? String(nx.oppTid) : null; }
@@ -1168,7 +1168,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <div class="row" style="margin-top:8px">Trade bar<span style="margin-left:auto"><input class="thin" id="bar99" type="number" step="1" min="1" value="${bar99(lg)}"> of 99</span></div>
       <div class="row" style="margin-top:4px">They lose at most<span style="margin-left:auto"><input class="thin" id="themMin" type="number" step="1" max="0" value="${-themMin(lg)}"> of 99</span></div>
       <div class="row" style="margin-top:4px">On Yahoo's ranks they get back at least<span style="margin-left:auto"><input class="thin" id="fairMin" type="number" step="5" min="50" max="100" value="${Math.round(fairMin(lg) * 100)}"> %</span></div>
-      <div class="sub">Trades start from Basketball Monster's Trade Monster. Its Win% change × 99 is category matchups won out of 99. A swap is shown when it adds at least the bar for you; it's realistic when the other team loses no more than the second number and, on Yahoo's ranks (often all the other manager looks at), your player is no more than the last number below theirs: with 80%, a player Yahoo ranks 105 fits one ranked 84 or lower. The rank filter allows gaps smaller than one draft round, including among top-ranked players. Multi-player deals use the same share on each side's best lineup.</div>
+      <div class="sub">Trades start from Basketball Monster's Trade Monster. Its Win% change × 99 is category matchups won out of 99. A swap is shown when it adds at least the bar for you; it's realistic when the other team loses no more than the second number and, on Yahoo's ranks (often all the other manager looks at), your player is no more than the last number below theirs: with 80%, a player Yahoo ranks 105 fits one ranked 84 or lower. Multi-player deals show every player's Yahoo rank; only your bar and the second number decide whether they're realistic.</div>
       <div class="sub" style="margin-top:8px"><button class="lnk" id="setReset">Reset advice and bands to the defaults</button></div></details>`;
     // 4. display
     h += `${fold('display', 'Display')}
@@ -1621,7 +1621,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       block.forEach(id => { const r = V.mine.find(x => x.id === id); if (!r) return;
         const str = valW(r.cv || {}, V.cats);
         h += `<div class="blkc"><div class="l1">${dot(r.kind)}<b>${esc(r.n)}</b>${injT(id)}<span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${r.brank ? `<span class="muted">Basketball Monster rank ${r.brank}</span>` : ''}</div><button class="blk wide on" data-block="${esc(r.id)}">On the trade block · tap to take off</button>
-          ${blockVerdict(lg, M, r)}${chipNote(lg, r, M.L.teams.length)}
+          ${blockVerdict(lg, M, r)}${chipNote(r)}
           <div class="mvl"><span>Best in</span>${str ? esc(str) : 'no Basketball Monster category values yet'}</div>
           ${tmBlock(lg, M, r, injT)}${multiBlock(lg, M, r)}</div>`; });
     } else if (window.STAB === 'finder') {
@@ -1650,25 +1650,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // ---- one block player's Trade Monster swaps, as Best trades showed them before 8.2.0: the teams with a realistic deal (best deal
   // first, then how many of the categories they need he brings), up to three deals each; then the ones good for you only ----
   // multi-player deals (8.4.0) as the Finder lists them: Analyze Trade's numbers, only while every player is still where he was.
-  // Hidden only by your bar and (Realistic) the other team losing more than your limit or Yahoo's view failing. The Finder and the
+  // Hidden only by your bar and (Realistic) the other team losing more than your limit (owner, 29 Nov: no Yahoo estimate of ours;
+  // every player's Yahoo rank is shown instead). The Finder and the
   // Trade block (8.7.0) both read this, so a deal can't pass on one page and fail on the other.
   function multiDeals(lg, M, kind) { const T2 = M.tm2, bar = bar99(lg), tmin = themMin(lg); const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const nm = id => esc((M.P[id] || {}).n || id);
-    const y0 = yrFor(lg), sp = (y0 && ST['ysetp:' + y0.lid]) || {}; const W = window.SYNC && window.SYNC.worthOf && M.bx && M.bx.views ? window.SYNC.worthOf(M.bx.views.ros, M.L.teams.length * ((sp.slots || []).length || 10), (sp.slots || []).length || 10) : null;
-    // Yahoo's view: the same lineup test with each player valued at his Yahoo rank, as the other manager sees the deal
-    const rankTeam = d => M.L.teams.find(x => x.tid === own[d.get[0]]);
-    const rankMissing = d => { const t = rankTeam(d); return !W || !M.yrank || !t || t.ids.concat(d.give).some(id => !(M.yrank(id) > 0)); };
-    const yahooNote = d => { if (rankMissing(d)) return ''; const t = rankTeam(d); const yw = id => W.rank(M.yrank(id));
-      const [out, back] = W.lineup(t.ids, yw)(d.get, d.give);
-      return out > 0 && back < fairMin(lg) * out ? `Sixth Man's rank filter estimates a return of ${Math.round(back / out * 100)}% of what they give back` : ''; };
-    const real = d => d.them >= tmin && !yahooNote(d);
+    const y0 = yrFor(lg); const real = d => d.them >= tmin;
+    const nmr = id => { const k = M.yrank && M.yrank(id); return nm(id) + (k ? ` (Yahoo ${k})` : ''); };
     const taken = takenSet(y0);
     const extrasStillValid = d => (!d.add || (M.P[d.add] && !own[d.add] && !taken.has(K(M.P[d.add].n)))) &&
       (!d.drop || (own[d.drop] === M.L.me && !d.give.includes(d.drop))) &&
       (!d.theirDrop || (own[d.theirDrop] === own[d.get[0]] && !d.get.includes(d.theirDrop)));
     const D = ((T2 && !T2.err && T2.deals) || []).filter(d => d.you >= bar && extrasStillValid(d) && (kind === 'all' || real(d)) && d.give.every(id => own[id] === M.L.me) && d.get.every(id => own[id] && own[id] === own[d.get[0]] && own[id] !== M.L.me)).sort((a, b) => b.you - a.you || b.them - a.them);
     const spot = d => d.get.length === d.give.length ? '' : d.add ? `Includes adding ${nm(d.add)} (free agent) to fill the open spot` : d.drop ? `Includes dropping ${nm(d.drop)} to make room` : d.get.length < d.give.length ? 'The open roster spot isn\'t counted' : 'The extra player you\'d have to drop isn\'t counted';
-    const row = d => { const yn = yahooNote(d), sp1 = spot(d);
-      return `<div class="mvl tmd"><span>${esc(M.teamName(own[d.get[0]]))} <i>${d.give.length}-for-${d.get.length}${d.upgrade ? ' · upgrade' : ''}</i></span><b class="plus">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99</i><div class="sub">Get ${d.get.map(nm).join(', ')} · give ${d.give.map(nm).join(', ')}</div>${sp1 ? `<div class="sub">${sp1}</div>` : ''}${d.them < tmin ? `<div class="sub">Trade flag: they lose ${Math.abs(d.them)} of 99</div>` : ''}${yn ? `<div class="sub">${esc(yn)}</div>` : rankMissing(d) ? '<div class="sub">Current rank comparison unavailable</div>' : ''}${window.CTX.tradeDetails(d, M.ctx.cats)}</div>`; };
+    const row = d => { const sp1 = spot(d);
+      return `<div class="mvl tmd"><span>${esc(M.teamName(own[d.get[0]]))} <i>${d.give.length}-for-${d.get.length}${d.upgrade ? ' · upgrade' : ''}</i></span><b class="plus">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99</i><div class="sub">Get ${d.get.map(nmr).join(', ')} · give ${d.give.map(nmr).join(', ')}</div>${sp1 ? `<div class="sub">${sp1}</div>` : ''}${d.them < tmin ? `<div class="sub">Trade flag: they lose ${Math.abs(d.them)} of 99</div>` : ''}${window.CTX.tradeDetails(d, M.ctx.cats)}</div>`; };
     return { T2, D, row, real }; }
   // a block player's one verdict (owner's review, 25 Nov): his best realistic deal on Trade Monster (one-for-one or multi-player),
   // else the best one worth asking about, else his best free agent. Every number is Basketball Monster's.
@@ -1686,10 +1681,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const askable = d => d.tid && d.why.length === 1 && /^they lose/.test(d.why[0]);
   // his trade chip value (owner, 25 Nov): Yahoo's rank is what other managers see, Basketball Monster's what he's worth to you.
   // Out by more than the fairness share either way gets a note; it never changes a verdict.
-  function chipNote(lg, r, n) { const b = r.brank, y = r.yrank, f = fairMin(lg); if (!b || !y || Math.abs(y - b) < n) return ''; // within a draft round: no note
-    if (y * f > b) return `<div class="mvl"><span>Trade chip</span>weak: Yahoo ranks him ${y}, Basketball Monster ${b}. His Current rank is lower than his projection rank.</div>`;
-    if (b * f > y) return `<div class="mvl"><span>Trade chip</span>strong: Yahoo ranks him ${y}, Basketball Monster ${b}. His Current rank is higher than his projection rank.</div>`;
-    return ''; }
+  // both ranks as they are (owner, 29 Nov: no weak/strong verdict of ours)
+  const chipNote = r => r.yrank || r.brank ? `<div class="mvl"><span>Ranks</span>Yahoo ${r.yrank || '–'} · Basketball Monster ${r.brank || '–'}</div>` : '';
   function tmBlock(lg, M, r, injT) { const TD = tmDeals(lg, M), bar = bar99(lg); const X = TD && TD.by[r.id];
     if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>`;
     const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); const dealRow = d => tmLine(M, d, injT, {});
@@ -1715,7 +1708,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <p><b>One measure, every page.</b> Your expected categories won a week over the rest of the season, through the end of your playoffs, against every other team in your league, on Basketball Monster's projections (games each player is expected to play, times his per-game stats). Punted categories count as a usual loss, whatever the move. Every decision is a change in that one number: Matchup, Lineup, Pickups, Trades and the cards on Yahoo's pages all read the same result, so they can't disagree. Changes are shown as categories over the rest of the season.</p>
       <ul><li><b>A player's value to you</b>: what the number loses without him. A player who holds up a category you win is worth a lot to you even if his overall rank is modest, because taking him out costs that category.</li>
       <li><b>A pickup</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Free Agents" with each of your players as the drop, every 6 hours. The number is your projected Win% change × 99: category matchups won out of 99 a week over the rest of the season. Each free agent shows with the drop that leaves you best off (never a player in an injured-list spot or one you chose to keep). The Pickups page lists the top 30, with a guard, forward and centre filter.</li>
-      <li><b>A trade</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Trades" for each of your players once a day, and "Analyze Trade" for the deal you tick on Yahoo. Both teams' Win% change is shown as category matchups won out of 99 a week. A swap shows when you gain ${of99(bar99(lg))} or more; it's realistic when they lose no more than ${Math.abs(themMin(lg))} and Yahoo's ranks look fair to them: your player's Yahoo rank is no more than ${Math.round(fairMin(lg) * 100)}% below theirs (105 for 84, not 105 for 5; 105 for 200 is a win in their eyes), or the two are within one draft round.</li>
+      <li><b>A trade</b> comes from Basketball Monster's Trade Monster, not this measure: "Find Trades" for each of your players once a day, and "Analyze Trade" for the deal you tick on Yahoo. Both teams' Win% change is shown as category matchups won out of 99 a week. A swap shows when you gain ${of99(bar99(lg))} or more; it's realistic when they lose no more than ${Math.abs(themMin(lg))} and Yahoo's ranks look fair to them: your player's Yahoo rank is no more than ${Math.round(fairMin(lg) * 100)}% below theirs (105 for 84, not 105 for 5; 105 for 200 is a win in their eyes). Both Yahoo ranks are shown on every swap.</li>
       <li><b>Multi-player deals</b> (Finder): once a day the co-pilot builds 2-for-1 to 3-for-3 deals for every team and asks Trade Monster's Analyze Trade to score them, counting the free agent that fills an open spot or the player you'd drop. It only asks about deals the other manager could take seriously: on Basketball Monster's values, their best lineup gets back at least ${Math.round(fairMin(lg) * 100)}% of what it loses. The number shown is always Trade Monster's.</li></ul>
       <p><b>Pickups</b> (${esc(PK.t)}). ${esc(PK.w)} <b>Best pickup</b> is the list's number 1 when it clears that bar. <b>Review timing</b> shows the matchup estimate and longer-term result when they disagree. Yahoo's weekly limit and your reserved add are shown separately. <b>This week</b>: Matchup Monster's chance in every category you play for, lowest first. Each free agent's row shows his games left this week and his Basketball Monster values in the categories it has you trailing. That is information only: it never changes the order. Matchup Monster's own picks that aren't in your season list are added at the end as <b>This week only</b>. <b>Who to drop</b> (above the list): every player of yours, least missed first, each measured against the same free agents in Find Free Agents so the free agent cancels out. Over Yahoo's limit it starts with the steps to fix your roster. Your keeps are listed with the reason but never chosen for you; recent adds carry a tag. Players without a Find Free Agents number follow, by Basketball Monster's rank. <b>Stream this week only</b> still comes from the week planner until the Matchup phase.</p>
       <p><b>Your build.</b> For each category, how many teams Basketball Monster's Analysis Monster projects you to beat from here, and your rank on its team values. Compare punts ranks every punt of none, one or two categories on those team values added up over the categories kept. You choose: Sixth Man doesn't pick a build or label your categories.</p>
@@ -1724,7 +1717,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <li><i class="fd a"></i><b>${FIT.sell[1]}</b>: Trade Monster has a realistic swap for him that clears your trade bar and does at least as much as his best free agent.</li>
       <li><i class="fd g"></i><b>${FIT.keep[1]}</b>: neither. Every player shows his best free agent's number next to your pickup bar, so you can see how close each one is, and his three best Basketball Monster category values.</li></ul>
       <p><b>Other teams' players</b> (Finder, trade block, Yahoo's trade page): Trade Monster's one-for-one with the player of yours it pairs him with.</p>
-      <p><b>Trade block</b>: each player starts with one verdict: his best realistic deal on Trade Monster (one-for-one or multi-player), else the best swap worth asking about, else his best free agent. Trade Monster's swaps are grouped by team, your gain first. <b>Worth asking</b>: Yahoo's ranks make it look fair to them, though Basketball Monster says they lose more than your limit. <b>Trade chip</b>: when Yahoo ranks your player well below Basketball Monster, other managers will value him less than he's worth to you; well above, he sells for more than he's worth. Well means past the fairness share and more than a draft round apart.</p>
+      <p><b>Trade block</b>: each player starts with one verdict: his best realistic deal on Trade Monster (one-for-one or multi-player), else the best swap worth asking about, else his best free agent. Trade Monster's swaps are grouped by team, your gain first. <b>Worth asking</b>: Yahoo's ranks make it look fair to them, though Basketball Monster says they lose more than your limit. <b>Ranks</b>: his Yahoo Current rank (what other managers see) next to Basketball Monster's, as they are.</p>
       <p><b>Analyst tags</b> (Sell High, Buy Low, Droppable…) are Basketball Monster's view of general fantasy value, not your build. They're shown in grey and never change a read.</p>
       <p><button class="lnk" data-openset="build">Change these in Settings</button></p></div>`; }
   // ---- the best available punt (agreed with the owner, 7.39.0): for each build (no punt, any one category, or any two), Basketball Monster's Analysis Monster team values summed over the categories kept, for every team; your

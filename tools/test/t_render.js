@@ -119,9 +119,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
     else { const d = frag(b.html); const cards = [...d.querySelectorAll('.blkc')]; const tm = (st['bbmtm:' + lid] || {}).by || {};
       ok(!r.errors.length && cards.length, 'renders ' + cards.length + ' cards with no page errors', r.errors.join('\n    '));
       ok(cards.every(c => c.querySelectorAll('.bverd').length === 1), 'every card has one verdict line');
-      const look = cards.map(c => [...c.querySelectorAll('.mvl')].map(tx).find(x => /^Looking for/.test(x))); ok(new Set(look).size === 1, 'every card looks for the same swing categories', [...new Set(look)].join(' | '));
-      const fitsBad = []; cards.forEach(c => c.querySelectorAll(':scope > details.pr').forEach(p => { const m = tx(p).match(/Trade Monster ?you ([+−]?)(\d+), them ([+−]?)(\d+)/); if (!m || m[1] === '−' || +m[2] === 0 || (m[3] === '−' && +m[4] > 1)) fitsBad.push(tx(p.querySelector('.l1 b'))); }));
-      const chips = cards.filter(c => /Trade chip/.test(tx(c))).length; console.log('  trade chip notes: ' + chips + ' of ' + cards.length);
-      ok(!fitsBad.length, 'every player who fits shows Trade Monster numbers where you gain and they lose at most 1', fitsBad.join(', '));
+      ok(cards.every(c => /Ranks ?Yahoo/.test(tx(c))), 'every card shows his Yahoo and Basketball Monster ranks, no trade chip verdict');
+      ok(!cards.some(c => /Trade chip|Looking for|Players who fit/.test(tx(c))), 'no trade chip, Looking for or Players who fit (retired 29 Nov)');
       const unread = cards.filter(c => /hasn't read him yet/.test(tx(c.querySelector('.bverd')))); ok(unread.every(c => !/No Trade Monster swap for him adds/.test(tx(c))), 'an unread player never gets "no swap adds" (' + unread.length + ' unread of ' + Object.keys(tm).length + ' read)'); } }
   console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0); })();

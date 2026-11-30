@@ -31,6 +31,14 @@
   // phone page (tools/phone/server.js on this PC): a copy without sign-in data every 5 minutes; nothing listening, nothing happens
   const toPhone = () => L.get(null).then(a => fetch('http://127.0.0.1:8770/store', { method: 'POST', body: JSON.stringify({ at: new Date().toISOString(),
     store: Object.fromEntries(Object.entries(a).filter(([k]) => !/auth|pass|token|secret|cookie|cred/i.test(k))) }) })).catch(() => {});
+  // Trade Monster asks queued on the phone page: collected every 5 seconds from this PC's phone server, answered one at a time
+  // (Analyze Trade on Basketball Monster, the same call the panel makes), the answer posted back. Nothing queued, nothing loaded.
+  let asking = false;
+  setInterval(async () => { if (asking || !window.SYNC || !window.SYNC.bbmAnalyze) return; asking = true;
+    try { const list = await fetch('http://127.0.0.1:8770/asks').then(r => r.ok ? r.json() : []);
+      for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop); } catch (e) { answer = { err: e.message || String(e) }; }
+        await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
+    } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
   browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
   browser.runtime.onStartup.addListener(() => setTimeout(() => run(false, { now: true }), 20e3));
   // if the add-on's storage was emptied, put back your leagues and settings from the safety copy and sync straight away

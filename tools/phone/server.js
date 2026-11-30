@@ -9,6 +9,15 @@ const DIR = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'fant
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' };
 const SECRET = /auth|pass|token|secret|cookie|cred/i; // same rule as the panel's test-data download
 
+// Trade Monster asks from the phone (owner, 30 Nov): the phone queues one exact deal here, the add-on in Firefox on this PC picks it up
+// (it alone can open Basketball Monster), asks Analyze Trade and posts the answer back. Kept in memory, an hour at most.
+const ASKS = new Map(); const ID = /^\d{1,9}$/;
+// same site only (the phone page itself, directly or through tailscale serve), so no other web page can queue an ask
+const sameSite = q => { const o = q.headers.origin; if (!o) return false; try { const h = new URL(o).host; return [q.headers.host, q.headers['x-forwarded-host']].includes(h); } catch (e) { return false; } };
+const fromAddon = q => /^moz-extension:\/\//.test(q.headers.origin || '');
+function readJson(q, done) { const parts = []; let n = 0; q.on('data', c => { n += c.length; if (n < 2e7) parts.push(c); }); q.on('end', () => { try { done(JSON.parse(Buffer.concat(parts).toString('utf8'))); } catch (e) { done(null); } }); }
+function validAsk(j) { return !!j && typeof j.lid === 'string' && j.lid.length < 20 && typeof j.league === 'string' && j.league.length < 120 && typeof j.them === 'string' && j.them.length < 120 &&
+  [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 2 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)); }
 function handle(q, r) {
   const send = (code, body, type) => { r.writeHead(code, { 'content-type': type || 'text/plain', 'cache-control': 'no-store' }); r.end(body); };
   const url = decodeURIComponent(q.url.split('?')[0]);
@@ -22,7 +31,22 @@ function handle(q, r) {
       } catch (e) { send(400, 'bad copy'); } });
     return;
   }
+  const now = Date.now(); for (const [k, v] of ASKS) if (now - v.ts > 3600e3) ASKS.delete(k);
+  if (q.method === 'POST' && url === '/ask') {
+    if (!sameSite(q)) return send(403, 'no');
+    return readJson(q, j => { if (!validAsk(j)) return send(400, 'bad ask'); if ([...ASKS.values()].filter(v => !v.answer).length >= 10) return send(429, 'busy');
+      const id = now.toString(36) + Math.random().toString(36).slice(2, 8);
+      ASKS.set(id, { ts: now, ask: { lid: j.lid, league: j.league, them: j.them, give: j.give, get: j.get, drop: j.drop || null }, answer: null });
+      send(200, JSON.stringify({ id }), TYPE.json); });
+  }
+  if (q.method === 'POST' && url === '/answer') { // the add-on only
+    if (!fromAddon(q)) return send(403, 'no');
+    return readJson(q, j => { const a = j && ASKS.get(j.id); if (!a || !j.answer || typeof j.answer !== 'object') return send(400, 'bad answer'); a.answer = j.answer; send(200, 'ok'); });
+  }
   if (q.method !== 'GET') return send(405, 'no');
+  // the add-on collects new asks (each handed out once; a Firefox restart mid-ask leaves it unanswered, and the phone says so after 2 minutes)
+  if (url === '/asks') { if (!fromAddon(q)) return send(403, 'no'); const out = [...ASKS].filter(([, v]) => !v.answer && !v.taken).map(([id, v]) => { v.taken = now; return { id, ...v.ask }; }); return send(200, JSON.stringify(out), TYPE.json); }
+  if (url === '/ask') { const a = ASKS.get(new URLSearchParams(q.url.split('?')[1] || '').get('id')); return a ? send(200, JSON.stringify({ answer: a.answer }), TYPE.json) : send(404, 'unknown ask'); }
   if (url === '/store.json') return fs.readFile(STORE, (e, d) => e ? send(404, 'No copy yet: open Firefox on the PC with the co-pilot installed') : send(200, d, TYPE.json));
   if (url === '/phone-shim.js') return fs.readFile(SHIM, (e, d) => e ? send(500, 'shim missing') : send(200, d, TYPE.js));
   // the home-screen icons live beside this file; the phone opens on the Sixth Man landing page, as Firefox does

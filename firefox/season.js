@@ -766,8 +766,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
   function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
     M.ana = (them, give, get, drop) => { const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : []));
-      if (!window.SYNC || !window.SYNC.bbmAnalyze || window.PHONE_V) return { err: 'Trade Monster can only be asked from Firefox on the PC' };
-      return exactResult(k, l.lid, () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop)); }; }
+      const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null })
+        : window.SYNC && window.SYNC.bbmAnalyze ? () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop) : null;
+      if (!one) return { err: 'Trade Monster can only be asked from Sixth Man on the PC or the phone page' };
+      return exactResult(k, l.lid, one); }; }
+  // the phone page can't open Basketball Monster: it queues the deal on the PC's phone server, Firefox on the PC asks Trade Monster
+  // and posts the answer back (tools/phone/server.js, bg.js). Firefox must be open on the PC.
+  async function phoneAsk(ask) {
+    const q = await fetch('ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) });
+    if (!q.ok) throw new Error(q.status === 429 ? 'too many asks waiting: try again in a minute' : 'the PC did not take the ask');
+    const { id } = await q.json(); const t0 = Date.now();
+    while (Date.now() - t0 < 120e3) { await new Promise(ok => setTimeout(ok, 2500));
+      const a = await fetch('ask?id=' + encodeURIComponent(id), { cache: 'no-store' }).then(x => x.ok ? x.json() : null).catch(() => null);
+      if (a && a.answer) { if (a.answer.err) throw new Error(a.answer.err); return a.answer; } }
+    throw new Error('no answer from the PC in 2 minutes: Firefox needs to be open there'); }
   function ctxBlock() {
     // Yahoo's player lists get no card: the Pickups page shows only the best free agents across the league, not what's on screen
     const yp = ypageNow(); if (!yp || !window.CTX || yp.kind === 'players') return '';
@@ -1556,14 +1568,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!on) return `<button class="lnk xpb" data-xp="${key}">Expand this deal</button>`;
     const me = M.L.teams.find(t => t.tid === M.L.me), th = M.L.teams.find(t => t.tid === d.tid); if (!me || !th) return '';
     const nm = id => esc((M.P[id] || {}).n || id); const lv = id => ((M.P[id] || {}).ros || {}).lv;
-    const byVal = ids => ids.slice().sort((a, b) => (lv(b) ?? -99) - (lv(a) ?? -99)); const vtxt = id => lv(id) != null ? ` <i>value ${lv(id).toFixed(2)}</i>` : '';
-    const opts = (ids, k, cur) => `<label class="xpo"><input type="radio" name="${k}" value="" ${cur ? '' : 'checked'}> Nobody</label>` + byVal(ids).map(id => `<label class="xpo"><input type="radio" name="${k}" value="${esc(id)}" ${cur === id ? 'checked' : ''}> ${nm(id)}${vtxt(id)}</label>`).join('');
+    const byVal = ids => ids.slice().sort((x, y) => (lv(y) ?? -99) - (lv(x) ?? -99));
     const give2 = [give].concat(xp.g2 ? [xp.g2] : []), get2 = [d.id].concat(xp.t2 ? [xp.t2] : []); const needDrop = get2.length > give2.length;
-    let h = `<div class="xp"><div class="label">Also give <span class="sub">(your players, Basketball Monster rest-of-season value)</span></div>${opts(me.ids.filter(id => id !== give), 'xpg', xp.g2)}
-      <div class="label">Also get <span class="sub">(${esc(M.teamName(d.tid))})</span></div>${opts(th.ids.filter(id => id !== d.id), 'xpt', xp.t2)}`;
-    if (needDrop) h += `<div class="label">You'd drop <span class="sub">(to make room: your call)</span></div>${opts(me.ids.filter(id => !give2.includes(id)), 'xpd', xp.drop)}`;
-    h += `<div class="acts"><button class="btn small" data-xpask="1">Ask Trade Monster: ${give2.length}-for-${get2.length}</button><button class="lnk" data-xpclose="1">Close</button></div>`;
-    if (xp.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += window.CTX.tmVerdict(M, d.tid, xp.ask.give, xp.ask.get, null, false, xp.ask.drop); }
+    // tap a player to add him, tap again to take him off: one more a side at most (Basketball Monster rest-of-season value order)
+    const chips = (ids, k, cur) => { const all = byVal(ids), cut = xp.more && xp.more[k] ? all : all.slice(0, 6); if (cur && !cut.includes(cur)) cut.push(cur);
+      return `<div class="trypick">${cut.map(id => `<button class="pchip${cur === id ? ' on' : ''}" data-xpk="${k}" data-xpid="${esc(id)}">${nm(id)}</button>`).join('')}${all.length > cut.length ? `<button class="pchip more" data-xpmore="${k}">${all.length - cut.length} more</button>` : ''}</div>`; };
+    const side = ids => ids.map(nm).join(' + ');
+    let h = `<div class="xp"><div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${side(get2)}</div><div><span class="lab minus">Give</span>${side(give2)}</div>
+      ${needDrop ? `<div><span class="lab">Drop</span>${xp.drop ? nm(xp.drop) : '<span class="muted">pick one below</span>'}</div>` : ''}<div class="sub">${esc(M.teamName(d.tid))} · ${give2.length}-for-${get2.length}</div></div></div>
+      <div class="label lbl2">Add from ${esc(M.teamName(d.tid))}</div>${chips(th.ids.filter(id => id !== d.id), 't2', xp.t2)}
+      <div class="label lbl2">Add from your roster</div>${chips(me.ids.filter(id => id !== give), 'g2', xp.g2)}`;
+    if (needDrop) h += `<div class="label lbl2">You'd drop <span class="sub">to make room, your call</span></div>${chips(me.ids.filter(id => !give2.includes(id)), 'drop', xp.drop)}`;
+    const shape = give2.length + '-for-' + get2.length; const same = xp.ask && xp.ask.give.join() === give2.join() && xp.ask.get.join() === get2.join() && (xp.ask.drop || null) === (needDrop ? xp.drop : null);
+    h += `<div class="xpa"><button class="cta" data-xpask="1"${needDrop && !xp.drop ? ' disabled' : ''}>${same ? 'Asked' : 'Ask Trade Monster'} · ${shape}</button><button class="lnk" data-xpclose="1">Close</button></div>`;
+    if (xp.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += `<div class="xpr">${window.CTX.tmVerdict(M, d.tid, xp.ask.give, xp.ask.get, null, false, xp.ask.drop)}</div>`; }
     return h + '</div>'; }
   function tmBlock(lg, M, r, injT) { const TD = tmDeals(lg, M), bar = bar99(lg); const X = TD && TD.by[r.id];
     if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>`;
@@ -1615,10 +1633,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function wireStrategy(lg, M) { const o = $('out'); const s0 = S(lg);
     o.querySelectorAll('[data-xp]').forEach(b => b.onclick = () => { const [give, tid, get] = b.dataset.xp.split('|'); xp = { give, tid, get, g2: null, t2: null, drop: null, ask: null }; render(); });
     o.querySelectorAll('[data-xpclose]').forEach(b => b.onclick = () => { xp = null; render(); });
-    o.querySelectorAll('.xp input[type=radio]').forEach(i => i.onchange = () => { const v = i.value || null; if (i.name === 'xpg') xp.g2 = v; else if (i.name === 'xpt') xp.t2 = v; else xp.drop = v;
-      if ([xp.give, xp.g2].includes(xp.drop)) xp.drop = null; render(); });
+    o.querySelectorAll('[data-xpmore]').forEach(b => b.onclick = () => { xp.more = Object.assign({}, xp.more, { [b.dataset.xpmore]: true }); render(); });
+    o.querySelectorAll('[data-xpk]').forEach(b => b.onclick = () => { const k = b.dataset.xpk, id = b.dataset.xpid; xp[k] = xp[k] === id ? null : id;
+      if (!(xp.t2 && !xp.g2) || xp.drop === xp.give) xp.drop = null; render(); }); // a drop only when you get more than you give
     o.querySelectorAll('[data-xpask]').forEach(b => b.onclick = () => { const give = [xp.give].concat(xp.g2 ? [xp.g2] : []), get = [xp.get].concat(xp.t2 ? [xp.t2] : []);
-      if (get.length > give.length && !xp.drop) { toast('Pick who you\x27d drop first', 'warn'); return; } xp.ask = { give, get, drop: get.length > give.length ? xp.drop : null }; render(); });
+      if (get.length > give.length && !xp.drop) return; xp.ask = { give, get, drop: get.length > give.length ? xp.drop : null }; render(); });
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
     const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; uiTab = pg; render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };

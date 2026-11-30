@@ -26,7 +26,8 @@ const srv = http.createServer(handle).listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await req('/ask', { method: 'POST', headers: { origin: 'https://evil.example' }, body: ask })).code, 403, 'other sites cannot queue');
     assert.strictEqual((await req('/ask', { method: 'POST', headers: { origin: base }, body: JSON.stringify({ lid: '1', league: 'A', them: 'B', give: ['x'], get: ['6'] }) })).code, 400, 'ids checked');
     assert.strictEqual((await req('/ask', { method: 'POST', headers: { origin: base }, body: ask })).code, 503, 'says at once when Firefox is not collecting');
-    await req('/asks', { headers: { origin: 'moz-extension://abc' } });
+    const first = await new Promise(ok => http.get(base + '/asks', { headers: { origin: 'moz-extension://abc' } }, r => { r.resume(); ok(r.headers); }));
+    assert.strictEqual(first['access-control-allow-origin'], 'moz-extension://abc', 'the add-on may read the reply (it has no host permission here)');
     const { id } = JSON.parse((await req('/ask', { method: 'POST', headers: { origin: 'http://' + host }, body: ask })).body);
     assert.strictEqual((await req('/asks', { headers: { origin: base } })).code, 403, 'only the add-on collects');
     const got = JSON.parse((await req('/asks', { headers: { origin: 'moz-extension://abc' } })).body); assert.deepStrictEqual(got.map(a => [a.id, a.drop]), [[id, '8']]);

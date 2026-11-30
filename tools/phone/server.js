@@ -20,7 +20,8 @@ function readJson(q, done) { const parts = []; let n = 0; q.on('data', c => { n 
 function validAsk(j) { return !!j && typeof j.lid === 'string' && j.lid.length < 20 && typeof j.league === 'string' && j.league.length < 120 && typeof j.them === 'string' && j.them.length < 120 &&
   [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 2 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)); }
 function handle(q, r) {
-  const send = (code, body, type) => { r.writeHead(code, { 'content-type': type || 'text/plain', 'cache-control': 'no-store' }); r.end(body); };
+  // the add-on has no host permission for this server, so Firefox lets it read a reply only when the reply allows its origin
+  const send = (code, body, type) => { r.writeHead(code, Object.assign({ 'content-type': type || 'text/plain', 'cache-control': 'no-store' }, fromAddon(q) ? { 'access-control-allow-origin': q.headers.origin } : {})); r.end(body); };
   const url = decodeURIComponent(q.url.split('?')[0]);
   if (q.method === 'POST' && url === '/store') {
     // only the add-on may write: web pages always send an http(s) Origin on a POST, the add-on's background sends moz-extension://
@@ -47,7 +48,7 @@ function handle(q, r) {
   if (q.method !== 'GET') return send(405, 'no');
   // the add-on collects new asks (each handed out once; a Firefox restart mid-ask leaves it unanswered, and the phone says so after 2 minutes)
   if (url === '/asks') { if (!fromAddon(q)) return send(403, 'no'); polled = now; const out = [...ASKS].filter(([, v]) => !v.answer && !v.taken).map(([id, v]) => { v.taken = now; return { id, ...v.ask }; }); return send(200, JSON.stringify(out), TYPE.json); }
-  if (url === '/ask') { const a = ASKS.get(new URLSearchParams(q.url.split('?')[1] || '').get('id')); return a ? send(200, JSON.stringify({ answer: a.answer }), TYPE.json) : send(404, 'unknown ask'); }
+  if (url === '/ask') { const a = ASKS.get(new URLSearchParams(q.url.split('?')[1] || '').get('id')); return a ? send(200, JSON.stringify({ answer: a.answer, taken: !!a.taken }), TYPE.json) : send(404, 'unknown ask'); }
   if (url === '/store.json') return fs.readFile(STORE, (e, d) => e ? send(404, 'No copy yet: open Firefox on the PC with the co-pilot installed') : send(200, d, TYPE.json));
   if (url === '/phone-shim.js') return fs.readFile(SHIM, (e, d) => e ? send(500, 'shim missing') : send(200, d, TYPE.js));
   // the home-screen icons live beside this file; the phone opens on the Sixth Man landing page, as Firefox does

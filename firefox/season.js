@@ -1593,11 +1593,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const order = Object.keys(teams).sort((a, b) => teams[b][0].you - teams[a][0].you || teams[b][0].them - teams[a][0].them); // your Trade Monster gain first
     const team = tid => { return `<div class="tmteam"><div class="mvl"><span>${tn(tid)}</span></div>${teams[tid].slice(0, 3).map(dealRow).join('')}</div>`; };
     h += order.length ? order.slice(0, 4).map(team).join('') : `<div class="strnone">No realistic deal: every swap that clears the bar fails a check below.</div>`;
-    if (order.length > 4) h += `<details class="more"><summary>${order.length - 4} more team${order.length - 4 === 1 ? '' : 's'}</summary>${order.slice(4).map(team).join('')}</details>`;
+    if (order.length > 4) h += `<details class="more" data-k="tmteams${esc(r.id)}"><summary>${order.length - 4} more team${order.length - 4 === 1 ? '' : 's'}</summary>${order.slice(4).map(team).join('')}</details>`;
     // owner's review, 25 Nov: Yahoo's rank gap alone doesn't hide a swap Basketball Monster says they don't lose on
     const ask = X.no.filter(askable), no = X.no.filter(d => !askable(d));
     if (ask.length) h += `<div class="h mvh"><span>Worth asking</span><span class="sub">Yahoo's ranks make these look fair to them, though Basketball Monster says they lose more than ${Math.abs(themMin(lg))} of 99</span></div>${ask.slice(0, 5).map(dealRow).join('')}`;
-    if (no.length) h += `<details class="more"><summary>Good for you, with trade flags (${no.length})</summary>${no.slice(0, 10).map(dealRow).join('')}</details>`;
+    if (no.length) h += `<details class="more" data-k="tmno${esc(r.id)}"><summary>Good for you, with trade flags (${no.length})</summary>${no.slice(0, 10).map(dealRow).join('')}</details>`;
     return h; }
   // the rules behind every read, in plain words (the same thresholds the code uses)
   function howItWorks(lg) { const PK = pickOf(lg);

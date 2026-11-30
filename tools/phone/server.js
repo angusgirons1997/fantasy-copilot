@@ -11,7 +11,8 @@ const SECRET = /auth|pass|token|secret|cookie|cred/i; // same rule as the panel'
 
 // Trade Monster asks from the phone (owner, 30 Nov): the phone queues one exact deal here, the add-on in Firefox on this PC picks it up
 // (it alone can open Basketball Monster), asks Analyze Trade and posts the answer back. Kept in memory, an hour at most.
-const ASKS = new Map(); const ID = /^\d{1,9}$/;
+// polled: when Firefox last collected asks (it does every 5 s while open, from 8.9.0)
+const ASKS = new Map(); let polled = 0; const ID = /^\d{1,9}$/;
 // same site only (the phone page itself, directly or through tailscale serve), so no other web page can queue an ask
 const sameSite = q => { const o = q.headers.origin; if (!o) return false; try { const h = new URL(o).host; return [q.headers.host, q.headers['x-forwarded-host']].includes(h); } catch (e) { return false; } };
 const fromAddon = q => /^moz-extension:\/\//.test(q.headers.origin || '');
@@ -34,7 +35,7 @@ function handle(q, r) {
   const now = Date.now(); for (const [k, v] of ASKS) if (now - v.ts > 3600e3) ASKS.delete(k);
   if (q.method === 'POST' && url === '/ask') {
     if (!sameSite(q)) return send(403, 'no');
-    return readJson(q, j => { if (!validAsk(j)) return send(400, 'bad ask'); if ([...ASKS.values()].filter(v => !v.answer).length >= 10) return send(429, 'busy');
+    return readJson(q, j => { if (!validAsk(j)) return send(400, 'bad ask'); if (now - polled > 30e3) return send(503, 'Firefox on the PC is not collecting asks'); if ([...ASKS.values()].filter(v => !v.answer).length >= 10) return send(429, 'busy');
       const id = now.toString(36) + Math.random().toString(36).slice(2, 8);
       ASKS.set(id, { ts: now, ask: { lid: j.lid, league: j.league, them: j.them, give: j.give, get: j.get, drop: j.drop || null }, answer: null });
       send(200, JSON.stringify({ id }), TYPE.json); });
@@ -45,7 +46,7 @@ function handle(q, r) {
   }
   if (q.method !== 'GET') return send(405, 'no');
   // the add-on collects new asks (each handed out once; a Firefox restart mid-ask leaves it unanswered, and the phone says so after 2 minutes)
-  if (url === '/asks') { if (!fromAddon(q)) return send(403, 'no'); const out = [...ASKS].filter(([, v]) => !v.answer && !v.taken).map(([id, v]) => { v.taken = now; return { id, ...v.ask }; }); return send(200, JSON.stringify(out), TYPE.json); }
+  if (url === '/asks') { if (!fromAddon(q)) return send(403, 'no'); polled = now; const out = [...ASKS].filter(([, v]) => !v.answer && !v.taken).map(([id, v]) => { v.taken = now; return { id, ...v.ask }; }); return send(200, JSON.stringify(out), TYPE.json); }
   if (url === '/ask') { const a = ASKS.get(new URLSearchParams(q.url.split('?')[1] || '').get('id')); return a ? send(200, JSON.stringify({ answer: a.answer }), TYPE.json) : send(404, 'unknown ask'); }
   if (url === '/store.json') return fs.readFile(STORE, (e, d) => e ? send(404, 'No copy yet: open Firefox on the PC with the co-pilot installed') : send(200, d, TYPE.json));
   if (url === '/phone-shim.js') return fs.readFile(SHIM, (e, d) => e ? send(500, 'shim missing') : send(200, d, TYPE.js));

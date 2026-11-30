@@ -774,9 +774,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // and posts the answer back (tools/phone/server.js, bg.js). Firefox must be open on the PC.
   async function phoneAsk(ask) {
     const q = await fetch('ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) });
-    if (!q.ok) throw new Error(q.status === 429 ? 'too many asks waiting: try again in a minute' : 'the PC did not take the ask');
+    if (!q.ok) throw new Error(q.status === 429 ? 'too many asks waiting: try again in a minute' : q.status === 503 ? 'Firefox on the PC is not picking up asks. It needs to be open, with Sixth Man 8.9.0 or later' : 'the PC did not take the ask');
     const { id } = await q.json(); const t0 = Date.now();
-    while (Date.now() - t0 < 120e3) { await new Promise(ok => setTimeout(ok, 2500));
+    while (Date.now() - t0 < 120e3) { await new Promise(ok => setTimeout(ok, 1500));
       const a = await fetch('ask?id=' + encodeURIComponent(id), { cache: 'no-store' }).then(x => x.ok ? x.json() : null).catch(() => null);
       if (a && a.answer) { if (a.answer.err) throw new Error(a.answer.err); return a.answer; } }
     throw new Error('no answer from the PC in 2 minutes: Firefox needs to be open there'); }

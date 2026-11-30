@@ -650,11 +650,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return { you: Math.round((you.after - you.before) * 99), them: Math.round((them.after - them.before) * 99),
       outlook: { you, them }, gains: response.gains };
   }
-  async function bbmAnalyze(y0, them, give, get) { let d = await bbmOpen(TM, y0.league, 'Analyze Trade');
+  // drop: one of your players you name to make room (Trade Monster's own Drop setting)
+  async function bbmAnalyze(y0, them, give, get, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Trade');
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
     d = await postAt(TM, d, { __EVENTTARGET: 'DD2', DD2: o.getAttribute('value') }, null, 'Analyze Trade team');
     const over = {}, miss = []; give.forEach(id => d.querySelector('select[name="DD1' + id + '"]') ? over['DD1' + id] = 'Trade' : miss.push(id)); get.forEach(id => d.querySelector('select[name="DD2' + id + '"]') ? over['DD2' + id] = 'Trade' : miss.push(id));
+    if (drop) { if (d.querySelector('select[name="DD1' + drop + '"] option[value="Drop"]')) over['DD1' + drop] = 'Drop'; else miss.push(drop); }
     if (miss.length) return { miss };
     const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'));
     const answer = tradeOutlook(r, me, them);

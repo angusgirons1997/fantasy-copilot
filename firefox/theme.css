@@ -673,3 +673,4 @@ html{scrollbar-gutter:stable} /* a scrollbar appearing on a longer tab no longer
 .legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin:4px 0 12px}
 .legend span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--r-sm);background:var(--track);font-size:12px;line-height:1.25;color:var(--ink2)}
 .legend span .fd{flex:none;margin:0}
+.xp{margin:6px 0 10px;padding:10px;border-radius:var(--r-xs);background:var(--soft)}.xp .label{margin-top:8px}.xpo{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px}.xpo i{opacity:.7;font-style:normal;font-size:12px}.xpb{margin:2px 0 8px}

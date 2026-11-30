@@ -763,6 +763,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const ask = button && exactActions[button.dataset.nativeRefresh];
     if (ask) { ask(); render(); }
   });
+  // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
+  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
+    M.ana = (them, give, get, drop) => { const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : []));
+      if (!window.SYNC || !window.SYNC.bbmAnalyze || window.PHONE_V) return { err: 'Trade Monster can only be asked from Firefox on the PC' };
+      return exactResult(k, l.lid, () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop)); }; }
   function ctxBlock() {
     // Yahoo's player lists get no card: the Pickups page shows only the best free agents across the league, not what's on screen
     const yp = ypageNow(); if (!yp || !window.CTX || yp.kind === 'players') return '';
@@ -775,11 +780,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const title = { trade: 'Trade', add: 'Pickup', players: 'Player list' }[yp.kind];
     if (!M) return `<div class="card ctx"><div class="h"><span>${title}</span></div><div class="sub">${ctxRefreshing[yp.lid] || busy ? 'Fetching the latest Basketball Monster projections (the first time takes about 30 seconds)…<span class="skel" style="width:80%"></span><span class="skel" style="width:55%"></span>' : (bx && bx.err ? 'Couldn\'t get Basketball Monster projections: ' + esc(bx.err) : 'Basketball Monster projections not loaded yet. Sign in at basketballmonster.com, then press Sync.')}</div></div>`;
     // the long-term part of every verdict on Yahoo's pages uses the panel's own season measure (one mechanism)
-    M.board = boardFor(l.league); M.pickBar = pick99(l.league); M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
+    M.board = boardFor(l.league); M.pickBar = pick99(l.league); anaOn(M, l);
     // the deal as ticked, asked live of Trade Monster (a few seconds); the card shows "Asking…" until it answers
-    M.ana = (them, give, get) => { const k = JSON.stringify([yp.lid, them, give.slice().sort(), get.slice().sort()]);
-      if (!window.SYNC || !window.SYNC.bbmAnalyze || window.PHONE_V) return { err: 'Trade Monster can only be asked from Firefox on the PC' };
-      return exactResult(k, l.lid, () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get)); };
     M.anaAdd = (add, drop) => { const k = JSON.stringify([yp.lid, 'add', add, drop || '']);
       if (!window.SYNC || !window.SYNC.bbmAnalyzeAdd || window.PHONE_V) return { err: 'Trade Monster can only be asked from Firefox on the PC' };
       return exactResult(k, l.lid, () => window.SYNC.bbmAnalyzeAdd({ lid: l.lid, league: l.league }, add, drop)); };
@@ -1547,9 +1549,25 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Out by more than the fairness share either way gets a note; it never changes a verdict.
   // both ranks as they are (owner, 29 Nov: no weak/strong verdict of ours)
   const chipNote = r => r.yrank || r.brank ? `<div class="mvl"><span>Ranks</span>Yahoo ${r.yrank || '–'} · Basketball Monster ${r.brank || '–'}</div>` : '';
+  // Expand a swap (owner, 30 Nov): tick one more player on either side, then Trade Monster's Analyze Trade scores exactly that deal
+  // (asked only when you press, one page load). Getting more players than you give: you name who you'd drop. No suggestions of ours.
+  let xp = null; // { give, tid, get, g2, t2, drop, ask }
+  function xpHtml(lg, M, give, d) { const on = xp && xp.give === give && xp.tid === d.tid && xp.get === d.id; const key = esc([give, d.tid, d.id].join('|'));
+    if (!on) return `<button class="lnk xpb" data-xp="${key}">Expand this deal</button>`;
+    const me = M.L.teams.find(t => t.tid === M.L.me), th = M.L.teams.find(t => t.tid === d.tid); if (!me || !th) return '';
+    const nm = id => esc((M.P[id] || {}).n || id); const lv = id => ((M.P[id] || {}).ros || {}).lv;
+    const byVal = ids => ids.slice().sort((a, b) => (lv(b) ?? -99) - (lv(a) ?? -99)); const vtxt = id => lv(id) != null ? ` <i>value ${lv(id).toFixed(2)}</i>` : '';
+    const opts = (ids, k, cur) => `<label class="xpo"><input type="radio" name="${k}" value="" ${cur ? '' : 'checked'}> Nobody</label>` + byVal(ids).map(id => `<label class="xpo"><input type="radio" name="${k}" value="${esc(id)}" ${cur === id ? 'checked' : ''}> ${nm(id)}${vtxt(id)}</label>`).join('');
+    const give2 = [give].concat(xp.g2 ? [xp.g2] : []), get2 = [d.id].concat(xp.t2 ? [xp.t2] : []); const needDrop = get2.length > give2.length;
+    let h = `<div class="xp"><div class="label">Also give <span class="sub">(your players, Basketball Monster rest-of-season value)</span></div>${opts(me.ids.filter(id => id !== give), 'xpg', xp.g2)}
+      <div class="label">Also get <span class="sub">(${esc(M.teamName(d.tid))})</span></div>${opts(th.ids.filter(id => id !== d.id), 'xpt', xp.t2)}`;
+    if (needDrop) h += `<div class="label">You'd drop <span class="sub">(to make room: your call)</span></div>${opts(me.ids.filter(id => !give2.includes(id)), 'xpd', xp.drop)}`;
+    h += `<div class="acts"><button class="btn small" data-xpask="1">Ask Trade Monster: ${give2.length}-for-${get2.length}</button><button class="lnk" data-xpclose="1">Close</button></div>`;
+    if (xp.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += window.CTX.tmVerdict(M, d.tid, xp.ask.give, xp.ask.get, null, false, xp.ask.drop); }
+    return h + '</div>'; }
   function tmBlock(lg, M, r, injT) { const TD = tmDeals(lg, M), bar = bar99(lg); const X = TD && TD.by[r.id];
     if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>`;
-    const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); const dealRow = d => tmLine(M, d, injT, {});
+    const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); const dealRow = d => tmLine(M, d, injT, {}) + xpHtml(lg, M, r.id, d);
     let h = `<div class="h mvh"><span>Trade Monster's swaps</span><span class="sub">"Find Trades" · category matchups won out of 99 a week · bar ${of99(bar)} · read ${esc(ago(TD.ts))}</span></div>`;
     if (!X) return h + `<div class="strnone">Trade Monster hasn't read his "Find Trades" list yet. Every player of yours is read once a day with the full sync.</div>`;
     if (!(X.ok.length || X.no.length)) return h + `<div class="strnone">No Trade Monster swap for him adds ${of99(bar)} of 99 or more.</div>`;
@@ -1595,6 +1613,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function setPunt(lg, P, quiet) { const s = S(lg); const prev = (puntFor(lg) || []).slice(); s.punt = P.slice().sort(); saveS(lg); render();
     if (!quiet) toast(P.length ? 'Punting ' + andL(P.map(NN)) : 'No punt: playing every category', 'ok', { label: 'Undo', fn: () => setPunt(lg, prev, true) }); }
   function wireStrategy(lg, M) { const o = $('out'); const s0 = S(lg);
+    o.querySelectorAll('[data-xp]').forEach(b => b.onclick = () => { const [give, tid, get] = b.dataset.xp.split('|'); xp = { give, tid, get, g2: null, t2: null, drop: null, ask: null }; render(); });
+    o.querySelectorAll('[data-xpclose]').forEach(b => b.onclick = () => { xp = null; render(); });
+    o.querySelectorAll('.xp input[type=radio]').forEach(i => i.onchange = () => { const v = i.value || null; if (i.name === 'xpg') xp.g2 = v; else if (i.name === 'xpt') xp.t2 = v; else xp.drop = v;
+      if ([xp.give, xp.g2].includes(xp.drop)) xp.drop = null; render(); });
+    o.querySelectorAll('[data-xpask]').forEach(b => b.onclick = () => { const give = [xp.give].concat(xp.g2 ? [xp.g2] : []), get = [xp.get].concat(xp.t2 ? [xp.t2] : []);
+      if (get.length > give.length && !xp.drop) { toast('Pick who you\x27d drop first', 'warn'); return; } xp.ask = { give, get, drop: get.length > give.length ? xp.drop : null }; render(); });
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
     const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; uiTab = pg; render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };

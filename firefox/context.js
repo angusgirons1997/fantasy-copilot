@@ -176,12 +176,12 @@
     if (!rates && !help && !cost) return '';
     return `<details class="more"><summary>${esc(title)}</summary>${rates ? '<div class="label lbl2">Projected win rate before and after</div>' + rates : ''}${help || cost ? '<div class="label lbl2">Your category value changes</div>' : ''}${help ? '<div class="sub"><b>Helps</b> ' + help + '</div>' : ''}${cost ? '<div class="sub"><b>Costs</b> ' + cost + '</div>' : ''}</details>`;
   }
-  function tmVerdict(M, them, give, get, L, offer) {
+  function tmVerdict(M, them, give, get, L, offer, drop) {
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const who = id => { const p = M.P[id] || {}; const r = M.yrank && M.yrank(id); const gl = (p.ros || {}).g;
       return `<span class="tdp"><b>${esc(p.n || id)}</b>${p.inj ? ` <span class="fk r">${esc(p.inj)}</span>` : ''}<small>${[r ? 'Yahoo rank ' + r : '', gl != null ? gl + ' games left' : ''].filter(Boolean).join(' · ')}</small></span>`; };
-    const sides = `<div class="tdl"><div class="tdl-sides"><div class="tds"><span class="lab plus">Get</span><span>${get.map(who).join('')}</span></div><div class="tds"><span class="lab minus">Give</span><span>${give.map(who).join('')}</span></div><div class="sub">${esc(M.teamName(them))} · ${give.length}-for-${get.length}</div></div></div>`;
-    const A = M.ana ? M.ana(them, give, get) : { err: 'Trade Monster can only be asked from the add-on on the PC' };
+    const sides = `<div class="tdl"><div class="tdl-sides"><div class="tds"><span class="lab plus">Get</span><span>${get.map(who).join('')}</span></div><div class="tds"><span class="lab minus">Give</span><span>${give.map(who).join('')}</span></div><div class="sub">${esc(M.teamName(them))} · ${give.length}-for-${get.length}${drop ? ' · you drop ' + esc((M.P[drop] || {}).n || drop) + ' to make room' : get.length > give.length ? ' · nobody dropped' : get.length < give.length ? ' · leaves you ' + (give.length - get.length) + ' open spot' + (give.length - get.length > 1 ? 's' : '') : ''}</div></div></div>`;
+    const A = M.ana ? M.ana(them, give, get, drop) : { err: 'Trade Monster can only be asked from the add-on on the PC' };
     if (!A || A.pending) return sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
     if (A.err) return sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`;
     if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
@@ -399,5 +399,5 @@
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
     return h + '</div>';
   }
-  root.CTX = { periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

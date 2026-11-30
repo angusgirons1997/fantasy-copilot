@@ -244,10 +244,10 @@
     h += `<div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${get.length ? get.map(nm).join(', ') : '<span class="muted">tick their players</span>'}</div><div><span class="lab minus">Give</span>${give.length ? give.map(nm).join(', ') : '<span class="muted">tick yours</span>'}</div></div></div>`;
     if (give.length && get.length) h += tmVerdict(M, them, give, get, L, false);
     const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {};
-      const good = M.ctx.cats.filter(c => (cv[c] || 0) >= 0.5).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(LB), weak = M.ctx.cats.filter(c => (cv[c] || 0) <= -0.5).sort((a, b) => cv[a] - cv[b]).slice(0, 3).map(LB);
+      const best = M.ctx.cats.filter(c => cv[c] != null && !(M.ctx.punt || []).includes(c)).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(c => LB(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1));
       const gl = p.ros && p.ros.g != null ? p.ros.g + ' games left' : ''; const yr = M.yrank && M.yrank(id);
       return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' of 99' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
-        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${good.length ? `<div><span>Strong in</span>${good.join(', ')}</div>` : ''}${weak.length ? `<div><span>Weak in</span>${weak.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr ? `<div><span>Yahoo rank</span>${yr}</div>` : ''}</div></details>`; };
+        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${best.length ? `<div><span>Best in</span>${best.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr ? `<div><span>Yahoo rank</span>${yr}</div>` : ''}</div></details>`; };
     const sortIn = a => a.sort((x, y) => (y.inDeal - x.inDeal) || ((y.o ? y.o.you : -99) - (x.o ? x.o.you : -99)));
     const theirs = sortIn(team.ids.map(id => ({ id, inDeal: get.includes(id), o: give.length === 1 ? o1(M, give[0], id) : bestOf(me.ids.map(g => o1(M, g, id))) })));
     const mine = sortIn(me.ids.map(id => ({ id, inDeal: give.includes(id), o: bestOf(team.ids.map(t => o1(M, id, t))) })));
@@ -328,13 +328,11 @@
     const me = M.L.teams.find(t => t.tid === M.L.me), op = M.L.teams.find(t => t.tid === String(y.oppTid)); if (!me || !op) return '';
     const r0 = H.live(M.ctx, me.ids, op.ids, { me: lv.me.st, opp: lv.opp.st }); const NOW = Object.fromEntries(r0.cats.map(c => [c.c, c]));
     const r = { E: V.Ecats, need: V.need, lean: V.lean, cats: V.cats.filter(c => NOW[c.c]).map(c => { const n = NOW[c.c], u = n.unit; const gap = n.nowMe == null || n.nowOpp == null ? 0 : c.c === 'to' ? n.nowOpp - n.nowMe : n.nowMe - n.nowOpp;
-      return { c: c.c, label: n.label, p: c.p, me: c.me, opp: c.opp, unit: u, nowMe: n.nowMe, nowOpp: n.nowOpp, gap, state: c.p >= 0.85 ? 'safe' : c.p >= 0.6 ? 'lean' : c.p >= 0.4 ? 'toss' : c.p >= 0.15 ? 'chase' : 'lost' }; }) };
+      return { c: c.c, label: n.label, p: c.p, me: c.me, opp: c.opp, unit: u, nowMe: n.nowMe, nowOpp: n.nowOpp, gap }; }) };
     const now = r.cats.reduce((a, c) => { const d = c.nowMe == null || c.nowOpp == null ? 0 : c.c === 'to' ? c.nowOpp - c.nowMe : c.nowMe - c.nowOpp; if (d > 0) a[0]++; else if (d < 0) a[1]++; else a[2]++; return a; }, [0, 0, 0]);
     // Yahoo's own score when the matchup page gave one (the rest are ties), so the panel always matches Yahoo
     if (lv.me && lv.opp && typeof lv.me.score === 'number' && typeof lv.opp.score === 'number' && lv.me.score + lv.opp.score > 0) { now[0] = lv.me.score; now[1] = lv.opp.score; now[2] = Math.max(0, r.cats.length - now[0] - now[1]); }
     const fmt = (c, v) => v == null ? '–' : c.unit === 'pct' ? (v > 1 ? v / 100 : v).toFixed(3).replace(/^0/, '') : Math.round(v);
-    const grp = s => r.cats.filter(c => c.state === s);
-    const need = c => c.unit === 'pct' ? (c.gap >= 0 ? 'ahead by ' : 'behind by ') + Math.abs(c.gap).toFixed(3).replace(/^0/, '') : (c.gap >= 0 ? 'up ' : 'down ') + Math.abs(Math.round(c.gap));
     const vk = r.lean.k, vt = r.lean.t;
     const yg = lv.me.games && lv.opp.games ? [lv.me.games.remaining, lv.opp.games.remaining] : null; // Yahoo's own count when available, else Matchup Monster's ticked games
     const mml = side => V.bbm.players.filter(x => x.side === side && x.type === 'cur').reduce((a, x) => a + x.games.filter(g => g && g.on && !g.fin && !g.zero).length, 0);
@@ -344,13 +342,6 @@
       <div class="cgrid">${r.cats.slice().sort((a, b) => b.p - a.p).map(c => `<div class="tile ${c.p > 0.6 ? 'cs-a' : c.p >= 0.4 ? 'cs-c' : 'cs-b'}"><b>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</b><span>${Math.round(c.p * 100)}%</span><i>now ${fmt(c, c.nowMe)} v ${fmt(c, c.nowOpp)}</i></div>`).join('')}</div>
       <div class="sub">Games left: <b>${yg ? yg[0] : mml(0)}</b> for you, <b>${yg ? yg[1] : mml(1)}</b> for them${yg ? ' (Yahoo)' : ' (Matchup Monster)'}. ${(() => { const mins = Math.round((Date.now() - (lv.ts || 0)) / 60000); const when = mins < 2 ? 'just now' : mins < 90 ? mins + ' min ago' : Math.round(mins / 60) + ' h ago'; return mins > 45 ? `<span class="warnt">Yahoo's totals read ${when}: open your matchup on Yahoo to refresh them.</span>` : `Yahoo's totals read ${when}${lv.src === 'tab' ? ' from the open matchup page' : ''}.`; })()}</div>
       <details class="hwhy" data-k="lwhy"><summary>Why</summary><div class="sub">Now: Yahoo's totals so far. Projected totals and category chances: Matchup Monster (${esc(ago(V.bbm.ts))}). Expected categories: the sum of Matchup Monster's chance in each; you need ${r.need}. Basketball Monster gives no chance for the whole week, so none is shown.</div><table class="stt2 inv"><thead><tr><th></th><th>You now</th><th>Them now</th><th>You at the end</th><th>Them at the end</th></tr></thead><tbody>${r.cats.slice().sort((a, b) => b.p - a.p).map(c => `<tr><td>${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}</td><td>${fmt(c, c.nowMe)}</td><td>${fmt(c, c.nowOpp)}</td><td>${fmt(c, c.me)}</td><td>${fmt(c, c.opp)}</td></tr>`).join('')}</tbody></table></details></div>`;
-    // Local grouping for display. Native category chances remain visible above.
-    const lines = []; const chase = grp('toss').concat(grp('chase')).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5));
-    if (chase.length) lines.push(['warn', 'Swing categories', chase.map(c => `<b>${esc(c.label)}</b> (${need(c)})`).join(', ')]);
-    const safe = grp('safe'); if (safe.length) lines.push(['good', 'Safe', safe.map(c => esc(c.label)).join(', ')]);
-    const lost = grp('lost'); if (lost.length) lines.push(['', 'Gone', lost.map(c => esc(c.label)).join(', ')]);
-    const pctC = r.cats.filter(c => c.unit === 'pct' && c.state !== 'safe' && c.state !== 'lost' && c.gap > 0); if (pctC.length) lines.push(['warn', 'Protect', pctC.map(c => esc(c.label)).join(', ')]);
-    if (lines.length) h += `<div class="card"><div class="h"><span>Sixth Man’s category labels</span></div>${lines.map(l => `<div class="brow"><i class="dot d-${l[0]}"></i><div><b>${l[1]}</b><div class="sub">${l[2]}</div></div></div>`).join('')}</div>`;
     return h;
   }
   // ---- a week Matchup Monster hasn't opened yet (usually next week), built from the same Basketball Monster data:
@@ -398,9 +389,7 @@
   function nextCard(M, y, V) {
     if (!y || !y.next || !y.next.oppTid) return '';
     if (!V) return `<div class="card"><div class="h"><span>Next week vs ${esc(M.teamName(y.next.oppTid))}</span></div><div class="strnone">Basketball Monster's Matchup Monster hasn't been read for next week yet. It's read with the sync.</div></div>`;
-    const T = V.bbm.totals || {}; const r = { E: V.Ecats, lean: V.lean, cats: V.cats, games: { me: (T[V.bbm.me] || {}).g ?? '–', opp: (T[V.bbm.opp] || {}).g ?? '–' } }; const nm = id => esc(M.P[id].n);
-    const strong = r.cats.filter(c => c.p < 0.4).map(c => c.label), weak = r.cats.filter(c => c.p > 0.6).map(c => c.label);
-    const streams = !M.ctx.has.next ? [] : M.L.fas.filter(id => M.P[id].next && M.P[id].next.g >= 4).sort((a, b) => (M.P[b].next.lv || 0) * M.P[b].next.g - (M.P[a].next.lv || 0) * M.P[a].next.g).slice(0, 3);
+    const T = V.bbm.totals || {}; const r = { E: V.Ecats, lean: V.lean, cats: V.cats, games: { me: (T[V.bbm.me] || {}).g ?? '–', opp: (T[V.bbm.opp] || {}).g ?? '–' } };
     let h = `<div class="card"><div class="h"><span>Next week vs ${esc(M.teamName(y.next.oppTid))}</span><span class="sub">${esc(y.next.start || '')} to ${esc(y.next.end || '')}</span></div>`;
     h += `<div class="hl3"><i class="fd ${r.lean.k}"></i><span><b>${r.E.toFixed(1)} of ${V.ncat}</b> categories expected (Matchup Monster; you need ${V.need}) · <b>${r.games.me}</b> games for you, <b>${r.games.opp}</b> for them</span></div>`;
     // their actual Yahoo results so far (shown as facts; the forecast above comes from BBM projections only)
@@ -408,8 +397,6 @@
     if (pf && pf.weeks) { const lb = c => ((H && H.LBL) || {})[c] || c; const by = M.ctx.cats.filter(c => pf.cat[c] && pf.cat[c].n).map(c => ({ c, r: (pf.cat[c].w + pf.cat[c].t / 2) / pf.cat[c].n }));
       const won = by.filter(x => x.r > 0.6).map(x => lb(x.c)), lost = by.filter(x => x.r < 0.4).map(x => lb(x.c)); const one = pf.weeks === 1;
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
-    if (strong.length) h += `<div class="sub" style="margin-top:8px">They're stronger in <b>${esc(strong.join(', '))}</b>${weak.length ? `; you're stronger in <b>${esc(weak.join(', '))}</b>` : ''}.</div>`;
-    if (streams.length) h += `<div class="label" style="margin-top:12px">Four-game free agents next week</div>` + streams.map(id => `<div class="pr"><b>${nm(id)}</b><span>${M.P[id].next.g} games</span></div>`).join('');
     return h + '</div>';
   }
   root.CTX = { periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };

@@ -509,3 +509,4 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
 - Swiping the expected-categories card (`.hero`) left shows next week, right this week (the same switch as the week bar).
 - Saved results (`nativeResultsHtml`) are for checking, not for the owner: only in Settings → Diagnostics. "Since your last visit" (`briefChanges`, `briefSeen:`) is gone.
 - Pickups: Free agents and Who to drop share one spot, switched by a sub-tab (`pickupTile`, `paTab`); over Yahoo's limit it opens on Who to drop.
+- Last Sixth Man judgments gone (owner: "Remove all"): the live card's category labels (85/60/40/15% cut-offs), next week's "stronger in" line and four-game free agents, punted categories in "Best in", and the Yahoo trade page's ±0.5 strong/weak lines (now his three best Basketball Monster category values, punts left out). `h2h.js` only adds up Yahoo's live totals.

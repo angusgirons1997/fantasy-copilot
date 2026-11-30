@@ -1439,7 +1439,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // trades read from Basketball Monster's Trade Monster (tmDeals); strengths are its category values (+0.5 and up, −0.5 and down)
   function fitWords(r, V) { const cv = r.cv || {}; const parts = []; const lg = league(); const M = modelFor(lg);
     if (!M) return [['', 'Not rated yet']]; const TD = tmDeals(lg, M), bar = bar99(lg); const x = r.read;
-    const good = valW(cv, V.cats), weak = valW(cv, V.cats, true); const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const kept = V.cats.filter(c => !V.punt.includes(c)), good = valW(cv, kept), weak = valW(cv, kept, true); const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
     if (r.mine) { if (good) parts.push(['Best in', good]);
       if (x && x.best && M.P[x.best.id]) parts.push(['Free agent', `${M.P[x.best.id].n} in his place: ${of99(x.best.you)} of 99 (your pickup bar ${of99(x.pbar)})${x.held && x.best.you >= x.pbar ? ', but he\'s ' + (x.il ? 'on the injured list' : 'one of your keeps') : ''}`]);
       const X = TD && TD.by[r.id]; if (X && X.ok[0]) parts.push(['Trade Monster', `${pl(X.ok.length, 'realistic swap')}, best: ${M.P[X.ok[0].id] ? M.P[X.ok[0].id].n : X.ok[0].id}, you ${of99(X.ok[0].you)} · them ${of99(X.ok[0].them)} of 99`]);
@@ -1509,7 +1509,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const injT = id => { const st = LV[id] && LV[id].inj; return st ? `<span class="fk r">${esc(injWord(st))}</span>` : ''; };
       if (!block.length) h += `<div class="strnone">Nobody on the block yet. Tap "Put on the trade block" next to a player under Roster.</div>`;
       block.forEach(id => { const r = V.mine.find(x => x.id === id); if (!r) return;
-        const str = valW(r.cv || {}, V.cats);
+        const str = valW(r.cv || {}, V.cats.filter(c => !V.punt.includes(c)));
         h += `<div class="blkc"><div class="l1">${dot(r.kind)}<b>${esc(r.n)}</b>${injT(id)}<span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${r.brank ? `<span class="muted">Basketball Monster rank ${r.brank}</span>` : ''}</div><button class="blk wide on" data-block="${esc(r.id)}">On the trade block · tap to take off</button>
           ${blockVerdict(lg, M, r)}${chipNote(r)}
           <div class="mvl"><span>Best in</span>${str ? esc(str) : 'no Basketball Monster category values yet'}</div>

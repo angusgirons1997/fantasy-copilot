@@ -661,7 +661,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'));
     const answer = tradeOutlook(r, me, them);
     if (!answer) throw new Error('Trade analysis did not return before-and-after results for both teams');
-    return Object.assign({ ts: Date.now() }, answer); }
+    const out = Object.assign({ ts: Date.now() }, answer);
+    // one reading everywhere (owner, 1 Dec): the newest exact answer for a deal is kept, so every page and device shows it
+    try { const k = 'tmx:' + y0.lid, all = (await ST().get(k))[k] || {}; const cut = Date.now() - 3 * 864e5;
+      Object.keys(all).forEach(x => { if (!(all[x].ts > cut)) delete all[x]; });
+      all[tmxKey(give, get, drop)] = { ts: out.ts, you: out.you, them: out.them, outlook: out.outlook, gains: out.gains }; await put({ [k]: all }); } catch (e) {}
+    return out; }
+  // the key for one exact deal: your players > theirs, and your drop if you named one
+  function tmxKey(give, get, drop) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : ''); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
   // projected Win% after the swap (the change x 99 = category matchups won out of 99 a week, rest of season)
   function parseFF(d) { const h = [...d.querySelectorAll('.q-heading')].find(e => /^Drop:/.test(sq(e.textContent))); const tb = h && tableAfter(d, sq(h.textContent)); if (!tb) return null;
@@ -1066,5 +1073,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

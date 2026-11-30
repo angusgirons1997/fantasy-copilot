@@ -438,7 +438,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // the model also carries what the trade tools need: regular-season weeks left, the bar a deal must clear, Trade Monster's results
   function modelFor(lg) { return memo('model|' + lg, () => { const M = modelForRaw(lg); if (!M) return M; const l = leaguesKnown().find(x => x.league === lg), y = yrFor(lg);
     const sp = (l && ST['ysetp:' + l.lid]) || {}; const po = (sp.poWeeks || [])[0] || null; const cw = l && window.CTX.curWeek(ST, l.lid, y);
-    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tm = l ? ST['bbmtm:' + l.lid] || null : null; M.fa = l ? ST['bbmfa:' + l.lid] || null : null; M.finish = null; return M; }); }
+    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tm = l ? ST['bbmtm:' + l.lid] || null : null; M.tmx = l ? ST['tmx:' + l.lid] || {} : {}; M.fa = l ? ST['bbmfa:' + l.lid] || null : null; M.finish = null; return M; }); }
   function modelForRaw(lg) { const l = leaguesKnown().find(x => x.league === lg); if (!l || !window.CTX) return null; const y = yrFor(lg); const m = mm(); const same = m && m.league === lg;
     try { return window.CTX.model(ST, l.lid, { punt: puntFor(lg), yr: y, obj: scoringOf(lg).mode, today: usToday(), rules: rulesFor(lg, y), cats: same ? m.cats.filter(c => E.LBL[c]) : null, weekEnd: same ? m.end : null }); } catch (e) { console.error(e); return null; } }
   // ---- the one measure (every page reads it): expected categories won a week over the rest of the season, against every other
@@ -571,16 +571,22 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const fairMin = lg => S(lg).fairMin != null ? +S(lg).fairMin : 0.8; // one-for-one Yahoo rank filter: your player's Yahoo rank within this share of theirs
   const bar99 = lg => S(lg).bar99 != null ? +S(lg).bar99 : 3, themMin = lg => S(lg).themMin != null ? +S(lg).themMin : -1;
   const of99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+  // One reading per swap (owner, 1 Dec): Find Trades' daily list, unless Trade Monster's Analyze Trade has scored that exact
+  // one-for-one more recently (tmx:, saved by every ask on the PC or from the phone); then that newer answer, everywhere.
   function tmDeals(lg, M) { const tm = M && M.tm; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
-    return memo('tm|' + lg + '|' + tm.ts + '|' + bar + '|' + tmin + '|' + fm, () => {
+    const l0 = leaguesKnown().find(x => x.league === lg); const TX = (l0 && ST['tmx:' + l0.lid]) || {}; const txTs = Object.values(TX).reduce((a, x) => Math.max(a, x.ts || 0), 0);
+    return memo('tm|' + lg + '|' + tm.ts + '|' + txTs + '|' + bar + '|' + tmin + '|' + fm, () => {
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const mine = new Set((M.L.teams.find(t => t.tid === M.L.me) || {}).ids || []);
       const yr = id => (M.yrank && M.yrank(id)) || null; const by = {};
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
-        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const you = Math.round(r.t1 * 0.99), them = Math.round(r.t2 * 0.99), tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
+        const listTs = (tm.read || {})[give] || (tm.batchRead || {})[give] || tm.ts;
+        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id], ex = x && x.ts > listTs && Number.isFinite(x.you) && Number.isFinite(x.them) ? x : null;
+          const pts = side => ex && ex.outlook && ex.outlook[side] ? Math.round((ex.outlook[side].after - ex.outlook[side].before) * 1000) / 10 : null;
+          const you = ex ? ex.you : Math.round(r.t1 * 0.99), them = ex ? ex.them : Math.round(r.t2 * 0.99), at = ex ? ex.ts : listTs, how = ex ? 'Analyze Trade' : 'Find Trades', tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them) + ' of 99');
           const rank = window.CTX.tradeRankScreen(ra, rb, fm);
           if (!rank.pass) why.push(rank.note);
-          return { id: r.id, give, you, them, rawYou: r.t1, rawThem: r.t2, tid, ra, rb, rank, why }; });
+          return { id: r.id, give, you, them, rawYou: ex ? pts('you') ?? r.t1 : r.t1, rawThem: ex ? pts('them') ?? r.t2 : r.t2, at, how, tid, ra, rb, rank, why }; });
         const score = d => Math.min(d.you, d.them); const clear = deals.filter(d => d.you >= bar);
         by[give] = { ok: clear.filter(d => !d.why.length).sort((a, b) => score(b) - score(a) || b.you - a.you), no: clear.filter(d => d.why.length).sort((a, b) => b.you - a.you), all: deals, n: rows.length }; });
       const tgt = {}, k = d => (d.why.length ? 0 : 1000) + d.you; Object.values(by).forEach(x => x.ok.concat(x.no).forEach(d => { if (!tgt[d.id] || k(d) > k(tgt[d.id])) tgt[d.id] = d; }));
@@ -588,7 +594,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Keep the rounded display used by the trade bar and show the source changes to explain close calls.
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
     const points = v => (v > 0 ? '+' : '') + v;
-    const exact = `Projected win rate change: you ${points(d.rawYou)}, them ${points(d.rawThem)} percentage points`;
+    const exact = `Projected win rate change: you ${points(d.rawYou)}, them ${points(d.rawThem)} percentage points${d.how ? ` · Trade Monster ${d.how}, ${ago(d.at)}` : ''}`;
     return `<div class="mvl tmd"><span>${esc(p.n || d.id)}${injT ? injT(d.id) : ''}${o.team ? ` <i>${o.team}</i>` : ''}</span><b class="${d.you > 0 ? 'plus' : 'minus'}">You ${of99(d.you)}</b> · <b class="${d.them >= 0 ? 'plus' : 'minus'}">them ${of99(d.them)}</b> <i>of 99${d.ra || d.rb ? ` · Yahoo ranks: yours ${d.ra || '–'}, his ${d.rb || '–'}` : ''}</i><div class="sub">${exact}</div>${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${d.rank && d.rank.pass && d.rank.note ? `<div class="sub">${esc(d.rank.note)}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
   // The board selects a long-term pickup. The planner handles lineup fit and timing.
   function boardPick(lg, A) { const B = boardFor(lg); const M = modelFor(lg); if (!B || !M || !B.list.length) return null; const y = yrFor(lg); const s = S(lg);
@@ -1893,6 +1899,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const d = r.parentElement.querySelector('tr[data-pld="' + CSS.escape(id) + '"]'); const on = !S.has(id); if (on) S.add(id); else S.delete(id);
     r.classList.toggle('open', on); const c = r.querySelector('.caret'); if (c) c.textContent = on ? '▾' : '▸'; if (d) d.hidden = !on; });
   // opening never starts a sync: the background keeps everything current (bg.js), so the page shows the last copy straight away
+  // phone page: coming back to it re-reads the PC's newest copy (tools/phone/shim.js)
+  window.addEventListener('phone-refresh', () => browser.storage.local.get(null).then(all => { ST = all; DV++; render(); }));
   browser.storage.local.get(null).then(all => { ST = all; DV++; render(); if (leaguesKnown().some(l => !ST['bbmfa:' + l.lid])) runSync(false, true); });
   setInterval(() => runSync(false), 5 * 60e3);
   setInterval(() => { if (window.__pendR && !(ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3)) { window.__pendR = false; render(); } }, 20e3);

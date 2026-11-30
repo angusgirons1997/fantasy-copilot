@@ -15,6 +15,7 @@ const steps = [
   ['t_season_end', 'node', ['tools/test/t_season_end.js']],
   ['t_bbm_only', 'node', ['tools/test/t_bbm_only.js']],
   ['t_multi', 'node', ['tools/test/t_multi.js']],
+  ['t_one_reading', 'node', ['tools/test/t_one_reading.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

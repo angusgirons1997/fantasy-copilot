@@ -154,7 +154,10 @@
   // they need, Yahoo's ranks, injuries, Josh's notes. ----
   const o99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
   // Find Trades' one-for-one: your player g for their player t
-  const o1 = (M, g, t) => { const r = ((M.tm && M.tm.by && M.tm.by[g]) || []).find(x => x.id === t); return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
+  // one reading per swap: an exact Analyze Trade answer newer than the Find Trades list wins (as tmDeals in season.js)
+  const o1 = (M, g, t) => { const tm = M.tm || {}; const r = ((tm.by && tm.by[g]) || []).find(x => x.id === t); const x = (M.tmx || {})[g + '>' + t];
+    const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0; if (x && x.ts > listTs && Number.isFinite(x.you) && Number.isFinite(x.them)) return { you: x.you, them: x.them, g, t };
+    return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
   // your Yahoo rank filter (owner, 29 Nov: no draft-round exception): your player's Current rank × your share no worse than theirs
   function tradeRankScreen(give, get, share) {

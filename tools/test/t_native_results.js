@@ -28,10 +28,6 @@ async function checkLeague(input, league, lid) {
     store['bbmtm:' + lid] = { ...trade, batchRead: { [give]: prior }, inputsBy: { [give]: { roster: 'older roster' } },
       coverage: { expected: 3, fresh: 1, retained: 1, pending: [give, missing] } };
   }
-  store['briefSeen:' + lid] = { at: now - 3600e3, roster: { at: roster.ts - 1000, names: roster.rows.slice(1).map(p => p.name) } };
-  store.bbmnews = { items: [{ name: roster.rows[0].name, text: 'Published test update', ts: now - 1000, publishedAt: now - 1000 },
-    { name: roster.rows[0].name, text: 'Old test update', ts: now - 7200e3 }] };
-
   const result = await render(store, { now: input.at });
   assert.deepEqual(result.errors, []);
   assert.ok(Object.values(result.pages).every(p => !p.broken));
@@ -48,9 +44,7 @@ async function checkLeague(input, league, lid) {
   } else {
     assert.match(trades.text, /No saved lists available/);
   }
-  assert.match(week.text, /appeared on your Yahoo roster/);
-  assert.match(week.text, /Published test update/);
-  assert.doesNotMatch(week.text, /Old test update/);
+  assert.doesNotMatch(week.text, /Since your last visit/, 'retired 30 Nov');
   console.log(`${league}: ${total(trade)} trades, ${total(pickup)} pickups; no unrelated inputs needed`);
 }
 

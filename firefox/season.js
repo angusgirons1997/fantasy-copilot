@@ -427,7 +427,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       ST.wiped ? '<span class="minus">The browser emptied the add-on\'s storage ' + ago(ST.wiped.ts) + '; your leagues and settings were put back from the safety copy</span>' : '',
       (() => { const y = yrFor(league()); if (!y) return ''; const lv = ST['ylive:' + y.lid], sd = ST['ystand:' + y.lid], tx = ST['tx:' + y.lid];
         return 'Live totals: ' + (lv ? 'week ' + lv.week + ', ' + ago(lv.ts) : 'not yet') + ' · Standings: ' + (sd ? sd.teams.length + ' teams, ' + ago(sd.ts) : 'not yet') + ' · Transactions: ' + (tx ? (tx.rows || []).length + ' moves, ' + ago(tx.ts) : 'not yet'); })()].filter(Boolean).join('<br>');
-    return `<details data-k="diag" style="margin-top:8px"><summary>Diagnostics</summary><div class="sub" style="margin-top:4px">${st ? (st.mode || '') + ' sync ' + ago(st.ts) + (st.err ? ' · <span class="minus">' + esc(st.err) + '</span>' : '') : 'No sync yet'}</div><div class="sub mono" style="margin-top:4px">${lines}</div><div class="sub" style="margin-top:4px">${extra}</div><button class="lnk" id="diagDl" style="margin-top:4px">Download report</button> <button class="lnk" id="fcDl" style="margin-top:4px">Download forecast data</button> <button class="lnk" id="testDl" style="margin-top:4px">Download test data</button><div class="sub">Forecast data: projections, rosters, forecasts and weekly results for the forecast check. Test data: everything the panel shows, for checking every page offline before a release. Neither has passwords or sign-ins.</div></details>`;
+    const saved = nativeResultsHtml(lg, 'trades') + nativeResultsHtml(lg, 'players');
+    return `<details data-k="diag" style="margin-top:8px"><summary>Diagnostics</summary>${saved}<div class="sub" style="margin-top:4px">${st ? (st.mode || '') + ' sync ' + ago(st.ts) + (st.err ? ' · <span class="minus">' + esc(st.err) + '</span>' : '') : 'No sync yet'}</div><div class="sub mono" style="margin-top:4px">${lines}</div><div class="sub" style="margin-top:4px">${extra}</div><button class="lnk" id="diagDl" style="margin-top:4px">Download report</button> <button class="lnk" id="fcDl" style="margin-top:4px">Download forecast data</button> <button class="lnk" id="testDl" style="margin-top:4px">Download test data</button><div class="sub">Forecast data: projections, rosters, forecasts and weekly results for the forecast check. Test data: everything the panel shows, for checking every page offline before a release. Neither has passwords or sign-ins.</div></details>`;
   }
   // ---- Yahoo connection (official API, one-time) ----
 
@@ -711,46 +712,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     document.querySelectorAll('[data-open-bbm]').forEach(b => b.onclick = () => { showSettings(true, 'bbmauth'); });
   }
   // ---- today at a glance ----
-  const priorBrief = {};
-  function briefChanges(lg) {
-    const l = leaguesKnown().find(item => item.league === lg); if (!l) return '';
-    const key = 'briefSeen:' + l.lid, y = yrFor(lg);
-    if (!Object.hasOwn(priorBrief, key)) priorBrief[key] = ST[key] || null;
-    const prior = priorBrief[key];
-    const current = ST[key];
-    const roster = y && y.ts && Array.isArray(y.rows) ?
-      { at: y.ts, names: y.rows.map(r => r.name).sort() } : null;
-    const watch = new Set(((roster && roster.names) || []).map(K)), news = ST.bbmnews;
-    const rosterNews = ((news && news.items) || []).filter(item => watch.has(K(item.name)));
-    const newsKey = item => JSON.stringify([item.bbm || K(item.name), item.text, item.status, item.detail]);
-    const newsSeen = news && Number.isFinite(news.ts) ? { at: news.ts, keys: (news.items || []).map(newsKey) } : null;
-    const next = { at: Date.now(), roster: roster || (current && current.roster), news: newsSeen || (current && current.news) };
-    if (!current || next.at - current.at >= 60e3 || (roster && roster.at > ((current.roster || {}).at || 0)) ||
-        (newsSeen && newsSeen.at > ((current.news || {}).at || 0))) {
-      ST[key] = next; browser.storage.local.set({ [key]: next });
-    }
-    const rows = [];
-    if (prior && prior.roster && roster && roster.at > prior.roster.at) {
-      const old = new Set(prior.roster.names.map(K)), now = new Set(roster.names.map(K));
-      roster.names.filter(n => !old.has(K(n))).forEach(n => rows.push(`${n} appeared on your Yahoo roster.`));
-      prior.roster.names.filter(n => !now.has(K(n))).forEach(n => rows.push(`${n} is off your Yahoo roster.`));
-    }
-    if (prior && news) {
-      const added = new Set(), previousKeys = new Set((prior.news || {}).keys || []);
-      const newlyRead = newsSeen && prior.news && newsSeen.at > prior.news.at;
-      rosterNews.filter(item => !previousKeys.has(newsKey(item)) &&
-        (newlyRead || (item.publishedAt > prior.at && item.publishedAt <= next.at)))
-        .sort((a, b) => b.ts - a.ts).forEach(item => {
-          const detail = item.text || [item.status, item.detail].filter(Boolean).join(' · ');
-          const line = `${item.name} · ${detail}`;
-          if (!detail || added.has(line)) return;
-          added.add(line); rows.push(line);
-        });
-    }
-    return `<details class="card more" data-k="brief-changes"><summary><b>Since your last visit</b>${rows.length ? ` · ${rows.length}` : ''}</summary>
-      ${rows.map(row => `<div class="mvl">${esc(row)}</div>`).join('') || `<div class="sub">${prior ?
-        'No roster changes or newly seen news for your roster in the available data.' : 'Roster changes and newly seen news will appear after a previous visit is recorded.'}</div>`}</details>`;
-  }
   function briefHtml(p, lg, M) {
     const y = yrFor(lg); const t = usToday(); const rows = [];
     const lv = y && ST['ylive:' + y.lid]; if (M && lv && lv.week === y.week) { const card = window.CTX.liveCard(M, ST, y.lid, y, bbmView(mmWeek(lg), p)); const m0 = card.match(/<div class="score"><b>([^<]+)<\/b>/), w0 = card.match(/hero-pct">([\d.]+)<small>\/(\d+)/); if (m0 && w0) rows.push(['good', `Live: <b>${m0[1]}</b> in categories now, <b>${w0[1]} of ${w0[2]}</b> expected at the finish (Matchup Monster)`]); }
@@ -833,9 +794,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // ---- one-page app: five pages on a bottom bar. The panel never jumps by itself: the page matching the Yahoo screen
   // you're on just gets a dot, and that page shows what the co-pilot reads from it at the top ----
   const TABS = [['week', 'Matchup', '<path d="M3 5h18v16H3z"/><path d="M3 10h18M8 3v4M16 3v4"/>'], ['team', 'Lineup', '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><path d="M16 4.6a3 3 0 0 1 0 6.4M18 14.8c1.8.7 2.9 2.4 3.2 5.2"/>'], ['players', 'Pickups', '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'], ['trades', 'Trades', '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>'], ['season', 'Season', '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4"/>']];
-  const TABPARTS = { week: ['live', 'hero', 'changes', 'brief', 'next'], team: ['ilback', 'week'], players: ['ctx', 'drop', 'board'], trades: ['ctx', 'strategy'], season: ['standings', 'league', 'strategy'] };
+  const TABPARTS = { week: ['live', 'hero', 'brief', 'next'], team: ['ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['standings', 'league', 'strategy'] };
   const OLDTAB = { strategy: 'trades', league: 'season' }; // pages before 7.46.0
-  const curTab = () => { const t = OLDTAB[ST.uiTab] || ST.uiTab; return TABS.some(x => x[0] === t) ? t : 'week'; };
+  let uiTab = 'week'; // owner (30 Nov): the panel always opens on Matchup
+  const curTab = () => { const t = OLDTAB[uiTab] || uiTab; return TABS.some(x => x[0] === t) ? t : 'week'; };
   // the Yahoo screen you're on (only while it's recent): which league, which page of the co-pilot it belongs to, what to call it
   function yahooOn() { const yp = ST.ypage; if (!yp || Date.now() - yp.ts > 30 * 60e3) return null; const l = leaguesKnown().find(x => x.lid === yp.lid); if (!l) return null;
     let tab = { matchup: 'week', players: 'players', add: 'players', trade: 'trades', standings: 'season', league: 'season' }[yp.kind] || null; let label = { matchup: 'Matchup', players: 'Player list', add: 'Add a player', trade: 'Trade', standings: 'Standings', league: 'League' }[yp.kind] || '';
@@ -850,7 +812,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function navHtml(lg) { const t0 = curTab(); const yo = yahooOn();
     return TABS.map(([k, l, ic]) => { const yDot = yo && yo.league === lg && yo.tab === k; const al = navAlert[k];
       return `<button data-tab="${k}" class="${t0 === k ? 'on' : ''}" title="${esc(l)}${yDot ? ' · on Yahoo now: ' + esc(yo.label) : ''}${al ? ' · ' + esc(al) : ''}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg><span>${esc(l)}</span>${al ? '<i class="ndot alert"></i>' : yDot ? '<i class="ndot y"></i>' : ''}</button>`; }).join(''); }
-  function wireNav() { document.querySelectorAll('#bnav [data-tab]').forEach(b => b.onclick = () => { if (ST.uiTab === b.dataset.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } ST.uiTab = b.dataset.tab; browser.storage.local.set({ uiTab: ST.uiTab }); render(); window.scrollTo(0, 0); }); }
+  function wireNav() { document.querySelectorAll('#bnav [data-tab]').forEach(b => b.onclick = () => { if (uiTab === b.dataset.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = b.dataset.tab; render(); window.scrollTo(0, 0); }); }
   const yahooLine = (yo, tab, lg) => yo && yo.league === lg && yo.tab === tab ? `<div class="ynow"><i></i>On Yahoo now: <b>${esc(yo.label)}</b></div>` : '';
   // which week the panel shows: the one you're looking at on Yahoo (a team-page date or matchup week after this one means next
   // week), your own pick (until you move to another Yahoo page), and next week automatically once this one is over
@@ -959,12 +921,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!m) { const lg0 = league(); const y0 = leaguesKnown().find(l => l.league === lg0); const st0 = y0 && ST['sync:' + y0.lid];
       const why = syncing ? 'Syncing now. The first full sync downloads a lot from Basketball Monster and can take a couple of minutes.' : st0 && st0.err ? 'The first sync hasn\'t worked yet (' + esc(st0.err) + '). It keeps retrying by itself.' : 'Press Sync to fetch this week from Basketball Monster (you\'re signed in there in this browser). The first sync can take a couple of minutes.';
       const yo0 = yahooOn(); const ctxOnly = !!ypageNow() && !!yo0 && yo0.tab === curTab(); setNav(lg0);
-      const tab0 = curTab(), saved = ['players', 'trades'].includes(tab0) ? nativeResultsHtml(lg0, tab0) : tab0 === 'week' ? briefChanges(lg0) : '';
       // out of the playoffs or the season is over: no week will come, so say so and keep the standings on Season
       const ss0 = seasonState(lg0), yS = yrFor(lg0); if (ss0.over || (yS && yS.ts && !yS.oppTid && ss0.poStart && usToday() >= ss0.poStart)) {
-        paint(o, healthHtml(lg0) + saved + `<div class="card">${ss0.over ? `The season is over: Yahoo's playoffs ended ${esc(fmtD(ss0.poEnd))}.` : `You have no matchup on Yahoo this week.`} There's nothing left to set or pick up.</div>${curTab() === 'season' ? standingsCard(lg0, true) : ''}`);
+        paint(o, healthHtml(lg0) + `<div class="card">${ss0.over ? `The season is over: Yahoo's playoffs ended ${esc(fmtD(ss0.poEnd))}.` : `You have no matchup on Yahoo this week.`} There's nothing left to set or pick up.</div>${curTab() === 'season' ? standingsCard(lg0, true) : ''}`);
         o.querySelectorAll('[data-stntab]').forEach(b => b.onclick = () => { S(lg0).stnTab = b.dataset.stntab; saveS(lg0); render(); }); wireConn(); return; }
-      paint(o, healthHtml(lg0) + saved + `${ctxOnly ? `<div id="ctxBox">${ctxBlock()}</div>` : ''}<div class="card">${why}</div>${setPane(lg0, `<div class="card sets">${bbmAuthHtml()}${diagHtml(lg0, null)}</div>`)}`); wireConn();
+      paint(o, healthHtml(lg0) + `${ctxOnly ? `<div id="ctxBox">${ctxBlock()}</div>` : ''}<div class="card">${why}</div>${setPane(lg0, `<div class="card sets">${bbmAuthHtml()}${diagHtml(lg0, null)}</div>`)}`); wireConn();
       const dl0 = $('diagDl'); if (dl0) dl0.onclick = () => { const keep = Object.keys(ST).filter(k => /^(bbmFail:|sync:|diag|fullsync:|ysetp:|yWeek|bxTrace:|bx:|ypage|syncLock|yr:)/.test(k)); const rep = { at: new Date().toISOString(), version: (browser.runtime && browser.runtime.getManifest ? browser.runtime.getManifest().version : ''), store: Object.fromEntries(keep.map(k => [k, /^bx:/.test(k) ? { ts: ST[k].ts, err: ST[k].err } : ST[k]])) };
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 1)], { type: 'application/json' })); a.download = 'copilot-diagnostics.json'; document.body.appendChild(a); a.click(); a.remove(); };
       return; }
@@ -1011,7 +972,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     else if (ss.tradesShut && TAB === 'trades') shut = `Trades closed on ${esc(ss.tradeEnd)} (Yahoo's trade deadline). Trade Monster's swaps come back next season.`;
     if (shut) show = [];
     const yL = yrFor(lg); const yLn = yL ? Object.assign({}, yL, { next: ynextOf(yL) }) : null; const onLg = yo && yo.league === lg;
-    const lazy = { changes: () => briefChanges(lg), ilback: () => ilBackCard(p, lg), brief: () => briefHtml(pThis, lg, M), live: () => M && yL && !pNext ? window.CTX.liveCard(M, ST, yL.lid, yL, bbmView(m, pThis)) : '', next: () => { if (!M || !yLn || pNext) return ''; return window.CTX.nextCard(M, yLn, bbmView(nextOf(m), pThis)); }, league: () => leagueCard(lg, M, true), standings: () => standingsCard(lg, true), drop: () => dropCard(p, lg, M), board: () => boardCard(p, lg, M),
+    const lazy = { ilback: () => ilBackCard(p, lg), brief: () => briefHtml(pThis, lg, M), live: () => M && yL && !pNext ? window.CTX.liveCard(M, ST, yL.lid, yL, bbmView(m, pThis)) : '', next: () => { if (!M || !yLn || pNext) return ''; return window.CTX.nextCard(M, yLn, bbmView(nextOf(m), pThis)); }, league: () => leagueCard(lg, M, true), standings: () => standingsCard(lg, true), board: () => pickupTile(p, lg, M),
       strategy: () => { if (!M) return `<div class="card">This page needs the first full sync from Basketball Monster.</div>`; const c = strategyCard(lg, M, { page: TAB, tid: onLg && yo.kind === 'trade' && ST.ypage && ST.ypage.mid2 ? ST.ypage.mid2 : null });
         // Season: the build folds away (closed until you open it; the page remembers)
         if (TAB !== 'season' || !c) return c; const pu = puntFor(lg) || [];
@@ -1020,20 +981,24 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       ctx: () => onLg && yo.tab === TAB && ['players', 'add', 'trade'].includes(yo.kind) ? `<div id="ctxBox">${ctxBlock()}</div>` : '' };
     const liveH = show.includes('live') ? lazy.live() : ''; lazy.live = () => liveH; // the live card replaces the pre-week forecast once games have been played
     const wbar = nxOK && !shut && ['week', 'team', 'players'].includes(TAB) ? weekBar(wsel, m, nextModel(m)) : '';
-    const synNote = ['players', 'trades'].includes(TAB) ? nativeResultsHtml(lg, TAB) : ''; planFrom[lg] = m.from;
+    planFrom[lg] = m.from;
     const body = show.filter(k => !(k === 'hero' && liveH)).map(k => lazy[k] ? (() => { try { return lazy[k](); } catch (e) { console.error(k, e); return ''; } })() : part[k]).join('');
     // alerts on the bottom bar: something on another page needs you
     navAlert = {}; try { if (ilBackCard(p, lg) || ilBlocked(yL)) navAlert.team = 'Roster needs a fix'; } catch (e) {}
-    h = yahooLine(yo, TAB, lg) + wbar + healthHtml(lg) + synNote + part.note + (TAB !== 'season' ? ageLine(lg) : '') + (shut ? `<div class="card">${shut}</div>` : body || `<div class="strnone">Nothing to show here yet.</div>`) + part.settings;
+    h = yahooLine(yo, TAB, lg) + wbar + healthHtml(lg) + part.note + (TAB !== 'season' ? ageLine(lg) : '') + (shut ? `<div class="card">${shut}</div>` : body || `<div class="strnone">Nothing to show here yet.</div>`) + part.settings;
     setNav(lg);
     paint(o, h); wireHealth(); if (M) { wireTrades(lg, M); wireStrategy(lg, M); }
     o.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => { wkPick = { sel: b.dataset.wk, lg, ts: Date.now() }; selDay = null; render(); });
+    if (wbar) o.querySelectorAll('.hero').forEach(c => { let t0 = null; c.addEventListener('touchstart', e => { t0 = e.touches[0]; }, { passive: true });
+      c.addEventListener('touchend', e => { if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.clientX, dy = t.clientY - t0.clientY; t0 = null;
+        const sel = dx < 0 ? 'next' : 'this'; if (Math.abs(dx) < 50 || Math.abs(dx) < 1.5 * Math.abs(dy) || sel === wsel) return; wkPick = { sel, lg, ts: Date.now() }; selDay = null; render(); }); });
     o.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { s.exclude = (s.exclude || []).concat([b.dataset.skip]); saveS(lg); soon(); });
     o.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { s.protect = (s.protect || []).concat([b.dataset.keep]); saveS(lg); soon(); });
     const rx = $('resetX'); if (rx) rx.onclick = () => { s.exclude = []; s.protect = []; s.forceDrop = {}; s.pickAdds = {}; saveS(lg); soon(); };
     // the free-agent list: plan another player than the top one (with his drop), or go back to the top one
     o.querySelectorAll('[data-fapos]').forEach(b => b.onclick = () => { s.faPos = b.dataset.fapos; saveS(lg); render(); });
     o.querySelectorAll('[data-stntab]').forEach(b => b.onclick = () => { s.stnTab = b.dataset.stntab; saveS(lg); render(); });
+    o.querySelectorAll('[data-patab]').forEach(b => b.onclick = () => { paTab = b.dataset.patab; render(); });
     o.querySelectorAll('[data-plain-add]').forEach(b => b.onclick = () => checkPlainAdd(lg, b.dataset.plainAdd));
     o.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { s.pickAdds = { 0: b.dataset.plan }; s.forceDrop = b.dataset.pdrop ? { [K(b.dataset.plan)]: K(b.dataset.pdrop) } : {}; saveS(lg); toast('Planning ' + b.dataset.plan, 'ok'); soon(30); });
     o.querySelectorAll('[data-unplan]').forEach(b => b.onclick = () => { s.pickAdds = {}; s.forceDrop = {}; saveS(lg); toast('Back to the top pickup', 'ok'); soon(30); });
@@ -1303,7 +1268,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // same function, so the two never disagree); then every player of yours, least missed first (dropOrder): the top five, the
   // rest folded. A protected player or a recent add is listed with the reason, never chosen for you. ----
   function dropCard(p, lg, M) { if (!M || p.week === 'next') return ''; const y = yrFor(lg); const D = dropOrder(lg, M); if (!D.length) return '';
-    const fix = ilBackCard(p, lg); const rc = rosterCheck(y); const over = !!rc && rc.drops > 0; const bd = p.bd; const pair = bd && !bd.over && bd.worth && bd.dropName;
+    const rc = rosterCheck(y); const over = !!rc && rc.drops > 0; const bd = p.bd; const pair = bd && !bd.over && bd.worth && bd.dropName;
     const T = M.fa && M.fa.ts;
     const row = (d, i) => { const r = y && y.rows ? y.rows.find(z => NAMES.same(z.name, d.name)) : null; const inj = r && r.inj; const nb = d.best && M.P[d.best.id] ? M.P[d.best.id].n : null;
       const tags = []; if (pair && NAMES.same(bd.dropName, d.name)) tags.push(['g', 'Pickups pairs him with ' + bd.add]); if (d.held) tags.push(['n', 'Your keep']); if (d.recent) tags.push(['n', 'Recent add']); if (d.il) tags.push(['n', 'Injured list']);
@@ -1311,11 +1276,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return `<details class="pr dr drw" data-k="dr${esc(d.id)}"><summary><div class="l1"><span class="frk">${i + 1}</span><b>${esc(d.name)}</b>${inj ? `<span class="chip lost">${esc(injChip(inj))}</span>` : ''}<span class="fv${v != null && v >= 0 ? ' plus' : ''}">${v != null ? of99(v) : '–'}</span></div>
         <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${v != null ? `A typical free agent in his place: ${of99(v)} of 99` : "No Find Free Agents number yet: placed by Basketball Monster's rank"}${nb ? ` · his best free agent, ${esc(nb)}: ${of99(d.best.you)}` : ''}</div></div></summary>
         <div class="ld">${d.held ? '<div class="sub">Excluded from suggested drops · your keep.</div>' : ''}${d.il ? `<div class="sub">On the injured list: dropping him only frees a spot when an injured player of yours can move into his.</div>` : ''}<div class="sub">${M.P[d.id] && M.P[d.id].ros && M.P[d.id].ros.g != null ? M.P[d.id].ros.g + ' games left projected.' : ''}${M.P[d.id] && M.P[d.id].rank ? ' Basketball Monster rank ' + M.P[d.id].rank + '.' : ''}</div></div></details>`; };
-    let h = fix + `<div class="card fal dropc"><div class="h"><span>Who to drop</span>${over ? '<span class="sub">drop only, no add</span>' : ''}</div>`;
+    let h = `<div class="card fal dropc"><div class="h"><span>Who to drop</span>${over ? '<span class="sub">drop only, no add</span>' : ''}</div>`;
     h += `<div class="sub" style="margin-bottom:4px">${D.common ? `Least missed first. Each player is measured against the same ${D.common} free agents in Basketball Monster's Find Free Agents, so the number is what losing him does to your team, of 99 matchups a week (above 0: you'd be better off).${T ? ' Read ' + esc(ago(T)) + '.' : ''}` : "Basketball Monster's Find Free Agents has no free agent in common across your players yet, so this is in order of Basketball Monster's rank, lowest ranked first."}</div>`;
     h += D.slice(0, 5).map(row).join('');
     if (D.length > 5) h += `<details class="more"><summary class="lnk">Everyone else (${D.length - 5})</summary>${D.slice(5).map((d, i) => row(d, i + 5)).join('')}</details>`;
     return h + '</div>'; }
+  // Free agents and Who to drop share one spot on Pickups, switched by a sub-tab (owner, 30 Nov). Over Yahoo's limit it opens on Who to drop.
+  let paTab = null;
+  function pickupTile(p, lg, M) { const d = dropCard(p, lg, M), b = boardCard(p, lg, M); if (!d) return ilBackCard(p, lg) + b;
+    const t = paTab || (p.bd && p.bd.over ? 'drop' : 'fa');
+    return ilBackCard(p, lg) + `<div class="seg trtabs stabs">${[['fa', 'Free agents'], ['drop', 'Who to drop']].map(([k, n]) => `<button data-patab="${k}" class="${t === k ? 'on' : ''}">${n}</button>`).join('')}</div>` + (t === 'drop' ? d : b); }
   function boardCard(p, lg, M) {
     const B = boardFor(lg); if (!B || !M) return `<div class="card"><div class="h"><span>Free agents</span></div><div class="strnone">Your free-agent list appears once Basketball Monster's rest-of-season projections are in.</div></div>`;
     const bd = p.bd; const A = p.adds || {}; const y = yrFor(lg); const nx = p.week === 'next'; const nm = id => id ? M.P[id].n : '';
@@ -1327,7 +1297,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (coverage && coverage.pending.length) h += `<div class="sub">${coverage.fresh} of ${coverage.expected} drop lists checked.${coverage.retained ? ' ' + coverage.retained + ' older lists still available.' : ''} The list may be incomplete.</div>`;
     if (!B.list.length && coverage && coverage.pending.length) return h + '<div class="strnone">Some options are still being checked.</div></div>';
     if (!B.list.length) return h + `<div class="strnone">${B.open ? 'No available players appeared in the lists checked for this open spot.' : 'No available player was listed for any eligible drop.'}</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
-    if (bd && bd.over) h += `<div class="hl">Fix your roster first</div><div class="sub hls">Yahoo won't take any pickup until ${bd.over > 1 ? bd.over + ' players are' : 'one player is'} dropped: see Who to drop above.</div>`;
+    if (bd && bd.over) h += `<div class="hl">Fix your roster first</div><div class="sub hls">Yahoo won't take any pickup until ${bd.over > 1 ? bd.over + ' players are' : 'one player is'} dropped: see Who to drop.</div>`;
     else if (bd && bd.conflict) { const u = yLink(lg, bd.add);
       h += `<div class="hl">Review timing for <b>${esc(bd.add)}</b></div><div class="sub hls">${bd.dropName ? 'Drop ' + esc(bd.dropName) : 'Use your open roster spot'}${bd.ilMove ? ' after moving ' + esc(bd.ilMove) + ' off the current spot' : ''} · <b class="${bd.you >= 0 ? 'plus' : 'minus'}">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season. ${nx ? 'See This week for the timing comparison.' : 'Decide whether to make the pickup this week.'}</div>${!nx && u ? `<div class="acts"><a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Review pickup on Yahoo</a></div>` : ''}`;
     } else if (bd && bd.worth && !bd.wait) h += `<div class="hl">Add <b class="plus">${esc(bd.add)}</b>${bd.dropName ? `, drop <b>${esc(bd.dropName)}</b>${bd.ilDrop && bd.ilMove ? ` (injured list), then move <b>${esc(bd.ilMove)}</b> into his spot` : ''}` : bd.ilMove ? ` after moving <b>${esc(bd.ilMove)}</b> to the injured list (no drop needed)` : ' into your empty roster spot'}${mv ? ` on ${esc(fmtD(mv.date))}` : ''}</div><div class="sub hls"><b class="plus">${o99(bd.you, bd.atLeast)}</b> of 99 a week over the rest of the season${bd.chosen ? ' · your pick' : ''}</div>`;
@@ -1627,7 +1597,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function wireStrategy(lg, M) { const o = $('out'); const s0 = S(lg);
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
-    const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; ST.uiTab = pg; browser.storage.local.set({ uiTab: pg }); render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };
+    const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; uiTab = pg; render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };
     o.querySelectorAll('[data-gostab]').forEach(b => b.onclick = () => { const id = b.dataset.blockadd; if (id && !(s0.block || []).includes(id)) { s0.block = (s0.block || []).concat([id]); saveS(lg); } goSub(b.dataset.gostab); });
     o.querySelectorAll('[data-findmoves]').forEach(b => b.onclick = () => { b.classList.add('busy'); b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Reading your roster against Analysis Monster…'; setTimeout(() => goSub('trades:roster'), REDUCED ? 0 : 650); });
     o.querySelectorAll('[data-openset]').forEach(b => b.onclick = () => showSettings(true, b.dataset.openset));
@@ -1636,7 +1606,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-tryset]').forEach(b => b.onclick = () => { s0.tryPunt = b.dataset.tryset ? b.dataset.tryset.split(',') : []; saveS(lg); render(); });
     o.querySelectorAll('[data-tryclear]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); render(); });
     o.querySelectorAll('[data-tryp]').forEach(b => b.onclick = () => { const c = b.dataset.tryp; const L = (s0.tryPunt || []).slice(); const i = L.indexOf(c); if (i >= 0) L.splice(i, 1); else L.push(c); s0.tryPunt = L; saveS(lg); render(); });
-    o.querySelectorAll('[data-gotab]').forEach(b => b.onclick = () => { ST.uiTab = b.dataset.gotab; browser.storage.local.set({ uiTab: ST.uiTab }); render(); window.scrollTo(0, 0); });
+    o.querySelectorAll('[data-gotab]').forEach(b => b.onclick = () => { uiTab = b.dataset.gotab; render(); window.scrollTo(0, 0); });
     o.querySelectorAll('[data-fkind]').forEach(b => b.onclick = () => { s0.find = { kind: b.dataset.fkind }; saveS(lg); render(); });
     o.querySelectorAll('[data-block]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const id = b.dataset.block; const L = (s0.block || []).slice(); const i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else L.push(id); s0.block = L; saveS(lg); render(); requestAnimationFrame(() => document.querySelectorAll(`[data-block="${CSS.escape(id)}"]`).forEach(x => x.classList.add(i >= 0 ? 'popoff' : 'popon'))); const nm0 = M.P[id] ? M.P[id].n : 'Player'; toast(i >= 0 ? `${nm0} taken off the trade block` : `${nm0} is on the trade block`, i >= 0 ? '' : 'ok'); }); }
   // links that open a trade on Yahoo: in the Yahoo tab you're looking at (a new tab only if that isn't possible)

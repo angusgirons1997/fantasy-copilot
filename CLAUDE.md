@@ -503,3 +503,9 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   the lineup step: the planner's streaming uses the board's own values (`BD.mine` val, `BD.swap`), so it can't go first.
   Owner (29 Nov): every step is committed locally and checked offline and on the phone page (it serves this folder); nothing is pushed or
   released until the whole series is done. Codex's reports: OneDrive\Documents\ChatGPT\Sixth Man\Codex pickup review.
+
+## Owner's UI asks (30 Nov, not released)
+- The panel always opens on Matchup (`uiTab` is in memory only, never stored).
+- Swiping the expected-categories card (`.hero`) left shows next week, right this week (the same switch as the week bar).
+- Saved results (`nativeResultsHtml`) are for checking, not for the owner: only in Settings → Diagnostics. "Since your last visit" (`briefChanges`, `briefSeen:`) is gone.
+- Pickups: Free agents and Who to drop share one spot, switched by a sub-tab (`pickupTile`, `paTab`); over Yahoo's limit it opens on Who to drop.

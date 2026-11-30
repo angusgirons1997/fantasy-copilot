@@ -1571,14 +1571,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const byVal = ids => ids.slice().sort((x, y) => (lv(y) ?? -99) - (lv(x) ?? -99));
     const give2 = [give].concat(xp.g2 ? [xp.g2] : []), get2 = [d.id].concat(xp.t2 ? [xp.t2] : []); const needDrop = get2.length > give2.length;
     // tap a player to add him, tap again to take him off: one more a side at most (Basketball Monster rest-of-season value order)
+    // one row a player: name left, Basketball Monster's rest-of-season value right (its own number, as on its rankings), tap to tick
+    const sv = id => { const v = lv(id); return v == null ? '<b class="xpv">–</b>' : `<b class="xpv ${v > 0 ? 'plus' : v < 0 ? 'minus' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}</b>`; };
     const chips = (ids, k, cur) => { const all = byVal(ids), cut = xp.more && xp.more[k] ? all : all.slice(0, 6); if (cur && !cut.includes(cur)) cut.push(cur);
-      return `<div class="trypick">${cut.map(id => `<button class="pchip${cur === id ? ' on' : ''}" data-xpk="${k}" data-xpid="${esc(id)}">${nm(id)}</button>`).join('')}${all.length > cut.length ? `<button class="pchip more" data-xpmore="${k}">${all.length - cut.length} more</button>` : ''}</div>`; };
+      return `<div class="xpl">${cut.map(id => `<button class="xpr0${cur === id ? ' on' : ''}" data-xpk="${k}" data-xpid="${esc(id)}" aria-pressed="${cur === id}"><i class="tck"></i><span>${nm(id)}${(M.P[id] || {}).inj ? ` <small class="minus">${esc(M.P[id].inj)}</small>` : ''}</span>${sv(id)}</button>`).join('')}${all.length > cut.length ? `<button class="lnk xpm" data-xpmore="${k}">Show ${all.length - cut.length} more</button>` : ''}</div>`; };
     const side = ids => ids.map(nm).join(' + ');
     let h = `<div class="xp"><div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${side(get2)}</div><div><span class="lab minus">Give</span>${side(give2)}</div>
       ${needDrop ? `<div><span class="lab">Drop</span>${xp.drop ? nm(xp.drop) : '<span class="muted">pick one below</span>'}</div>` : ''}<div class="sub">${esc(M.teamName(d.tid))} · ${give2.length}-for-${get2.length}</div></div></div>
-      <div class="label lbl2">Add from ${esc(M.teamName(d.tid))}</div>${chips(th.ids.filter(id => id !== d.id), 't2', xp.t2)}
-      <div class="label lbl2">Add from your roster</div>${chips(me.ids.filter(id => id !== give), 'g2', xp.g2)}`;
-    if (needDrop) h += `<div class="label lbl2">You'd drop <span class="sub">to make room, your call</span></div>${chips(me.ids.filter(id => !give2.includes(id)), 'drop', xp.drop)}`;
+      <div class="sub xpn">Value is Basketball Monster's rest-of-season value for each player. Tap players to add them, then ask Trade Monster about the whole deal.</div><div class="label lbl2">Add from ${esc(M.teamName(d.tid))} <span class="sub">Value</span></div>${chips(th.ids.filter(id => id !== d.id), 't2', xp.t2)}
+      <div class="label lbl2">Add from your roster <span class="sub">Value</span></div>${chips(me.ids.filter(id => id !== give), 'g2', xp.g2)}`;
+    if (needDrop) h += `<div class="label lbl2">You'd drop, to make room <span class="sub">Value</span></div>${chips(me.ids.filter(id => !give2.includes(id)), 'drop', xp.drop)}`;
     const shape = give2.length + '-for-' + get2.length; const same = xp.ask && xp.ask.give.join() === give2.join() && xp.ask.get.join() === get2.join() && (xp.ask.drop || null) === (needDrop ? xp.drop : null);
     h += `<div class="xpa"><button class="cta" data-xpask="1"${needDrop && !xp.drop ? ' disabled' : ''}>${same ? 'Asked' : 'Ask Trade Monster'} · ${shape}</button><button class="lnk" data-xpclose="1">Close</button></div>`;
     if (xp.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += `<div class="xpr">${window.CTX.tmVerdict(M, d.tid, xp.ask.give, xp.ask.get, null, false, xp.ask.drop)}</div>`; }

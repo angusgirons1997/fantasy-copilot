@@ -1,5 +1,7 @@
 # Sixth Man handoff (29 Nov 2026, after step 5)
 
+> Out of date: this series is finished and released (8.9.0 to 8.9.2). Read `CLAUDE_HANDOFF.md` first.
+
 ## The goal
 Retire all of Sixth Man's own judgment logic. Sixth Man becomes a facilitator of Basketball Monster (BBM): it retrieves, compares and
 explains BBM's numbers; the owner decides. No competing model. Allowed: plain factual transformations (summing category chances into

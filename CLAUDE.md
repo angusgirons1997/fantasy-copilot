@@ -545,3 +545,14 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   now (`tradeRoom`, `rosterCheck().freeNow`); a spot an injured-list move would free is named as a step, never assumed.
   Tests: t_trades, t_analyze_flow (simulated Basketball Monster pages: the whole flow, league put back), t_render's swap-row checks
   on a full trade block. Still not checked live: that Basketball Monster's Analyze Trade page shows the selects as posted.
+- Third review (GPT/Codex, 1 Dec), on the review branch: the opponent each reading recorded decides, not today's rosters: Find Trades'
+  team column and the team Analyze Trade was asked against must resolve to the same league team (`teamOf`, one name match, standing
+  "(3)" ignored); missing or ambiguous = not comparable. The exact card (`tmVerdict`) for a one-for-one with no drop leads with the
+  same reading as Finder, Trade block and Yahoo's companion (`tmReading`, with your own just-asked answer standing in for the saved
+  one when newer); your ask is shown beside it, named, with the reason and its own trade impact. Bigger deals and named drops lead
+  with their confirmed Analyze Trade answer. "Not confirmed" gets "Check this exact scenario again" at once (one click, one ask).
+  Each answer keeps the evidence saved with it (`exactResult` no longer overwrites it with today's). Test: t_trade_agree.
+- Found on real data (both leagues, 1 Dec), not changed: the background's league roster read is never marked complete
+  (`completeRosterScan` wants every team page to show the league's full spot count; real pages vary, one shows none), so saved
+  Find Trades lists never record league rosters. Under the rule above an Analyze Trade answer therefore never replaces Find Trades
+  on real data: it shows beside it with "couldn't confirm it was read on the same rosters and Yahoo settings". Needs a decision.

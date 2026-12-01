@@ -22,7 +22,7 @@ const T = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       await c.fire({ 'tmx:1': ans({}) }); after = c.text(); } });
     assert.ok(/Trade block/.test(before) && !/You \+17/.test(before), 'the block was open before the answer: ' + before.slice(0, 200));
     assert.match(after, /You \+17/, 'the open block shows the new answer without a click'); assert.match(after, /Trade Monster Analyze Trade, retrieved/);
-    assert.match(after, /Replaces Find Trades \([^)]*\): same rosters and Yahoo settings; Basketball Monster's projections and settings at each read can't be checked/);
+    assert.match(after, /Replaces Find Trades \([^)]*\): same opponent, rosters and Yahoo settings; Basketball Monster's projections and settings at each read can't be checked/);
     console.log('✓ an open Trade block redraws with a newer comparable answer, saying what the comparison covers'); }
   // 2. a newer answer that isn't shown to be comparable never replaces the list number: it's shown beside it, with the reason
   const cases = [
@@ -30,7 +30,8 @@ const T = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     ['missing evidence', { inputs: { roster: 'R1', teams: 'T1' } }, /couldn't confirm it was read on the same rosters and Yahoo settings/],
     ['no evidence at all', { inputs: undefined }, /couldn't confirm it was read on the same rosters/],
     ['not confirmed as the whole deal', { checked: undefined }, /page didn't confirm the whole deal was analysed/],
-    ['against another team', { team: 'Team H' }, /read when he was on another team/]];
+    ["scored against another team (today's rosters match)", { team: 'Team E' }, /scored against a different team/],
+    ['no recorded opponent', { team: undefined }, /opponent it was scored against wasn't recorded or doesn't match one team/]];
   for (const [what, o, why] of cases) { const { at, store } = setup((s, tm, g, ans) => { s['tmx:1'] = ans(o); });
     const r = await render(store, { now: at }); const b = block(r); assert.ok(!r.errors.length, r.errors.join('\n'));
     assert.doesNotMatch(b, /You \+17/, what + ': not shown as the reading'); assert.match(b, /You \+4 · them \+1 of 99.*Trade Monster Find Trades, retrieved/, what + ': Find Trades stays');

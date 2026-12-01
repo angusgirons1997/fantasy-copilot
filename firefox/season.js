@@ -764,7 +764,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!Object.hasOwn(tmAsk, key)) return ask();
     if (cache.pending) return cache;
     const changed = Object.keys(nativeInputLabels).some(k => inputs[k] != null && cache.inputs[k] != null && inputs[k] !== cache.inputs[k]);
-    const refresh = cache.err || cache.miss || changed || now - cache.ts >= 2.5 * 3600e3;
+    const refresh = cache.err || cache.miss || cache.unverified || changed || now - cache.ts >= 2.5 * 3600e3; // "Not confirmed" can be asked again at once: one click, one ask
     if (refresh) exactActions[key] = ask;
     return { ...cache, freshness: nativeFreshHtml(cache, inputs) + (refresh ?
       `<button class="lnk" data-native-refresh="${esc(key)}">Check this exact scenario again</button>` : '') };
@@ -774,7 +774,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const prev = tmAsk[key] && Number.isFinite(tmAsk[key].you) ? tmAsk[key] : null, t0 = Date.now();
       tmAsk[key] = { pending: true, inputs, prev };
       Promise.resolve().then(fetchResult).catch(e => ({ err: e.message })).then(answer => {
-        tmAsk[key] = { ...answer, inputs, waitMs: Date.now() - t0 }; // the wait for Basketball Monster (or the PC, from the phone), not drawing
+        tmAsk[key] = { ...answer, inputs: answer.inputs || inputs, waitMs: Date.now() - t0 }; // the evidence saved with the answer, not today's // the wait for Basketball Monster (or the PC, from the phone), not drawing
         render();
       });
       return tmAsk[key];
@@ -786,9 +786,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ask) { ask(); render(); }
   });
   // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
-  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league); M.room = tradeRoom(l.league);
+  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league); M.room = tradeRoom(l.league); M.tmx = ST['tmx:' + l.lid] || {}; // the exact card reads the same saved answers as every view
     M.ana = (them, give, get, drop) => { const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : []));
-      const ids = a => a.map(String).sort().join('+'); const sv = (ST['tmx:' + l.lid] || {})[ids(give) + '>' + ids(get) + (drop ? '-' + drop : '')]; const saved = sv && (!sv.team || sv.team === M.teamName(them)) ? sv : null; // key as sync.js tmxKey
+      const ids = a => a.map(String).sort().join('+'); const sv = (ST['tmx:' + l.lid] || {})[ids(give) + '>' + ids(get) + (drop ? '-' + drop : '')]; const saved = sv && sv.team && sv.team === M.teamName(them) ? sv : null; // key as sync.js tmxKey
       const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null })
         : window.SYNC && window.SYNC.bbmAnalyze ? () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop) : null;
       if (!one) return { err: 'Trade Monster can only be asked from Sixth Man on the PC or the phone page' };

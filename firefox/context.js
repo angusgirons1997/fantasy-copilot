@@ -153,36 +153,42 @@
   // as category matchups won out of 99 a week. The co-pilot adds only checks and detail: your bar, whether they'd say yes, what
   // they need, Yahoo's ranks, injuries, Josh's notes. ----
   const o99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-  // One reading rule for a one-for-one, used by every view (Finder, Trade block, Roster, Yahoo's trade page, the exact card's saved
-  // answer): Find Trades' row for your player g and their player t. An Analyze Trade answer for that same swap (same players, no drop)
-  // replaces it only when it is newer AND shown to be comparable: Basketball Monster's page confirmed the whole deal (checked), the same
-  // opponent, and the same saved evidence on all three of your roster, the league's rosters and Yahoo's settings. Anything less (one
-  // piece of evidence missing, different, or the deal not confirmed) leaves Find Trades' number in place and shows the other reading
-  // beside it, named, with the reason (`other`, `cmp`). Basketball Monster's own projections and settings at each read can't be
-  // seen on its pages, so they're never part of the comparison: every replaced reading says so.
+  // One reading rule for a one-for-one, used by every view (Finder, Trade block, Roster, Yahoo's trade page and the exact card): Find
+  // Trades' row for your player g and their player t. An Analyze Trade answer for that same swap (same players, no drop) leads instead
+  // only when it is newer AND shown to be comparable: Basketball Monster's page confirmed the whole deal (checked); the opponent each
+  // reading recorded (Find Trades' team column, the team Analyze Trade was asked against) resolves to the same league team; and your
+  // roster, the league's rosters and Yahoo's settings were saved with both and are equal. Today's Yahoo rosters never stand in for the
+  // opponent an older reading recorded. Anything less leaves Find Trades leading and shows the Analyze reading beside it with the reason
+  // (`other`, `cmp`). Basketball Monster's own projections and settings at each read can't be seen on its pages: a replaced reading says so.
   const INKEYS = ['roster', 'teams', 'rules'];
   const sameInputs = (a, b) => { const k = INKEYS.filter(x => a && b && a[x] != null && b[x] != null); return k.some(x => a[x] !== b[x]) ? 'differ' : k.length === INKEYS.length ? 'same' : 'unknown'; };
-  // an Analyze Trade answer against a reading or today's evidence: 'same', 'differ', 'unknown', 'team' (he's on another team now), 'unverified'
-  function comparable(M, x, t, inputs) { if (x.checked !== true) return 'unverified';
-    const tm = M.L && M.L.teams && M.L.teams.find(T => T.ids.includes(t)); if (!x.team || !tm || x.team !== M.teamName(tm.tid)) return x.team && tm ? 'team' : 'unknown';
+  // a recorded team name to one league team: Basketball Monster may add a standing "(3)"; no match or two matches = unknown (null)
+  const tkey = n => String(n || '').replace(/\s*\(\d+\)\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function teamOf(M, name) { if (!name || !M.L || !M.L.teams || !M.teamName) return null; const k = tkey(name); const hit = M.L.teams.filter(T => tkey(M.teamName(T.tid)) === k); return hit.length === 1 ? hit[0].tid : null; }
+  // an Analyze Trade answer x against Find Trades' row r (or nothing): 'same', 'differ', 'unknown', 'noteam' (an opponent not recorded
+  // or not matched to one team), 'team' (different opponents), 'unverified'
+  function comparable(M, x, r, inputs) { if (x.checked !== true) return 'unverified';
+    const tx = teamOf(M, x.team); if (!tx) return 'noteam'; if (!r) return 'same';
+    const tr = teamOf(M, r.team); if (!tr) return 'noteam'; if (tx !== tr) return 'team';
     return sameInputs(x.inputs, inputs); }
   function tmReading(M, g, t) { const tm = M.tm || {}; const r = ((tm.by && tm.by[g]) || []).find(x => x.id === t && Number.isFinite(x.t1) && Number.isFinite(x.t2));
     const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0, retained = !!(tm.coverage && (tm.coverage.pending || []).includes(g));
-    const list = r ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), rawYou: r.t1, rawThem: r.t2, at: listTs, how: 'Find Trades', inputs: (tm.inputsBy || {})[g] || tm.inputs || null, retained } : null;
+    const list = r ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), rawYou: r.t1, rawThem: r.t2, at: listTs, how: 'Find Trades', inputs: (tm.inputsBy || {})[g] || tm.inputs || null, retained, team: r.team || null } : null;
     const x = (M.tmx || {})[g + '>' + t]; if (!x || !Number.isFinite(x.you) || !Number.isFinite(x.them)) return list;
     const pts = s => x.outlook && x.outlook[s] && Number.isFinite(x.outlook[s].after) && Number.isFinite(x.outlook[s].before) ? Math.round((x.outlook[s].after - x.outlook[s].before) * 1000) / 10 : null;
     // its own numbers only: never Find Trades' percentage points under an Analyze Trade label
-    const exact = { you: x.you, them: x.them, rawYou: pts('you'), rawThem: pts('them'), at: x.ts, how: 'Analyze Trade', inputs: x.inputs || null };
-    if (!list) { const c = comparable(M, x, t, null); return c === 'unverified' || c === 'team' ? null : Object.assign(exact, { cmp: 'only' }); } // no list row: the only reading, unless unconfirmed
-    const cmp = comparable(M, x, t, list.inputs);
+    const exact = { you: x.you, them: x.them, rawYou: pts('you'), rawThem: pts('them'), at: x.ts, how: 'Analyze Trade', inputs: x.inputs || null, team: x.team || null, outlook: x.outlook, gains: x.gains };
+    if (!list) { const c = comparable(M, x, null, null); return c === 'same' ? Object.assign(exact, { cmp: 'only' }) : null; } // no list row: the only reading, when confirmed and its opponent known
+    const cmp = comparable(M, x, r, list.inputs);
     if (cmp === 'same' && exact.at > list.at) return Object.assign(exact, { other: list, cmp, retained, replaced: true });
     return Object.assign(list, { other: exact, cmp }); }
-  // the reading not shown, named, with why it wasn't used; for a replaced reading, what the comparison couldn't cover
+  // the reading not leading, named, with why; for a replaced reading, what the comparison couldn't cover
   const WHY = { differ: 'read on different rosters or Yahoo settings', unknown: "Sixth Man couldn't confirm it was read on the same rosters and Yahoo settings",
-    team: 'read when he was on another team', unverified: "Basketball Monster's page didn't confirm the whole deal was analysed" };
+    noteam: "the opponent it was scored against wasn't recorded or doesn't match one team", team: 'scored against a different team',
+    unverified: "Basketball Monster's page didn't confirm the whole deal was analysed", older: 'older than Find Trades on the same rosters and settings' };
   const otherLine = d => { const o = d && d.other; if (!o) return '';
-    if (d.replaced) return `Replaces Find Trades (${ago(o.at)}: you ${o99(o.you)} · them ${o99(o.them)}): same rosters and Yahoo settings; Basketball Monster's projections and settings at each read can't be checked`;
-    if (d.cmp === 'same') return ''; // an older answer on the same evidence: the newer list stands
+    if (d.replaced) return `Replaces Find Trades (${ago(o.at)}: you ${o99(o.you)} · them ${o99(o.them)}): same opponent, rosters and Yahoo settings; Basketball Monster's projections and settings at each read can't be checked`;
+    if (d.cmp === 'same') return ''; // an older answer on the same evidence: the newer list leads
     return `Also Trade Monster ${o.how} (${ago(o.at)}, not used: ${WHY[d.cmp] || WHY.unknown}): you ${o99(o.you)} · them ${o99(o.them)} of 99`; };
   const o1 = (M, g, t) => { const r = tmReading(M, g, t); return r && Object.assign(r, { g, t }); };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
@@ -220,19 +226,33 @@
     if (more > 0 && !drop && open != null && more > open) return sides + `<div class="sub minus">Not asked: getting ${more} more player${more > 1 ? 's' : ''} than you give needs ${more} open spot${more > 1 ? 's' : ''} and you have ${open} now.${ilStep} Trade Monster would score a roster you can't have. Name a drop in the deal builder (Trades, Trade block, "Expand this deal"); Sixth Man can't read drops from Yahoo's trade page.</div>`;
     let A = M.ana ? M.ana(them, give, get, drop) : { err: 'Trade Monster can only be asked from the add-on on the PC' }; let again = false;
     if (A && A.pending && A.prev) { A = A.prev; again = true; } // the earlier answer stays while it's checked again
-    if (!A || A.pending) return roomH + sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
-    if (A.err) return roomH + sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`;
-    // an answer Basketball Monster's page didn't confirm as this whole deal is shown as unconfirmed, never as a result (and never saved)
-    if (A.unverified) return roomH + sides + `<div class="vd">Not confirmed</div><div class="sub minus">Trade Monster answered, but its page didn't show ${esc(A.unverified)}, so Sixth Man can't confirm it analysed this exact deal. Its numbers aren't shown or saved. Try again, or check the deal on Basketball Monster's own Trade Monster page.</div>${A.freshness || ''}`;
-    if (A.miss) return roomH + sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
+    // a one-for-one with no drop leads with the same reading as Finder, Trade block and Yahoo's companion (tmReading: Find Trades, or a
+    // newer comparable Analyze Trade answer). Your own ask is shown beside it, named, when it isn't that reading. A bigger deal, or one
+    // with a drop, has no Find Trades reading: its confirmed Analyze Trade answer leads. Choosing what leads never asks Basketball Monster.
+    const own = A && !A.pending && !A.err && !A.unverified && !A.miss && Number.isFinite(A.you) ? A : null;
+    // your own answer goes through the same rule as a saved one (on the phone the saved copy arrives later): it stands in for the saved
+    // answer to this swap when it's newer
+    const one = give.length === 1 && get.length === 1 && !drop, k1 = one && give[0] + '>' + get[0], sv = one && (M.tmx || {})[k1];
+    const D = one && M.tm ? tmReading(own && (!sv || sv.ts < own.ts) ? Object.assign({}, M, { tmx: Object.assign({}, M.tmx, { [k1]: own }) }) : M, give[0], get[0]) : null;
+    const lead = D || own, leadOwn = !!own && (!D || (D.how === 'Analyze Trade' && D.at === own.ts));
+    const askH = !A || A.pending ? `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade) about this exact deal…</div>${lead ? '' : '<span class="skel" style="width:70%"></span>'}`
+      : A.err ? `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`
+      // an answer Basketball Monster's page didn't confirm as this whole deal is shown as unconfirmed, never as a result (and never saved)
+      : A.unverified ? `<div class="vd">Not confirmed</div><div class="sub minus">Trade Monster answered, but its page didn't show ${esc(A.unverified)}, so Sixth Man can't confirm it analysed this exact deal. Its numbers aren't shown or saved. Check it again, or on Basketball Monster's own Trade Monster page.</div>${A.freshness || ''}`
+      : A.miss ? `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}` : '';
+    if (!lead) return roomH + sides + askH;
+    // your own Analyze Trade answer when another reading leads, with the reason it doesn't
+    const ownWhy = own && !leadOwn ? (D.other && D.other.at === own.ts ? (D.cmp === 'same' ? WHY.older : WHY[D.cmp] || WHY.unknown) : "Sixth Man couldn't compare it with Find Trades' reading") : '';
+    const ownH = ownWhy ? `<div class="sub"><b>Your Analyze Trade ask</b> (retrieved ${esc(ago(own.ts))}): you ${o99(own.you)} · them ${o99(own.them)} of 99. Not leading: ${esc(ownWhy)}.</div>${tradeDetails(own, M.ctx.cats, 'Your Analyze Trade ask: trade impact')}${own.freshness || ''}` : '';
+    const otherH = D && !(own && D.other && D.other.at === own.ts) && otherLine(D) ? `<div class="sub">${esc(otherLine(D))}</div>` : '';
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
-    const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99 (your limit ' + o99(tmin) + ')');
+    const why = []; if (lead.them < tmin) why.push('they lose ' + Math.abs(lead.them) + ' of 99 (your limit ' + o99(tmin) + ')');
     const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), fm) : null;
     if (rank && !rank.pass) why.push(rank.note);
-    let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
-    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar ` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Your filters:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes your filters` : ''}</div>` + roomH + sides;
+    let h = `<div class="vd ${lead.you >= bar ? 'good' : lead.you < 0 ? 'bad' : ''}">You ${o99(lead.you)} · them ${o99(lead.them)} <small>of 99 per week</small></div>`;
+    h += `<div class="sub">${lead.you >= bar ? `Clears your ${o99(bar)} bar` : lead.you > 0 ? `Under your ${o99(bar)} bar ` : lead.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Your filters:</b> ${esc(why.join('; '))}` : lead.you >= bar ? ` · Passes your filters` : ''}</div>` + roomH + sides;
     if (rank && rank.pass && rank.note) h += `<div class="sub">${esc(rank.note)}</div>`;
-    h += tradeDetails(A, M.ctx.cats);
+    h += otherH + ownH + tradeDetails(lead, M.ctx.cats);
     // the season so far next to Basketball Monster's projection, for players who have played enough to say anything
     const SL = { m: 'minutes', p: 'points', 3: '3-pointers', r: 'rebounds', a: 'assists', s: 'steals', b: 'blocks' }; const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
     const trend = id => { const p = M.P[id]; const x = p && p.ros, z = p && p.season; if (!x || !z || !(z.g >= 3) || !x.st || !z.st) return '';
@@ -241,9 +261,10 @@
     const extra = get.concat(give).map(trend).join(''), josh = get.map(id => joshLine(M, id)).join('');
     if (extra || josh) h += `<details class="more"><summary>Season so far and analyst notes</summary>${extra ? `<div class="label lbl2">This season so far (projection in brackets)</div>${extra}` : ''}${josh}</details>`;
     h += get.map(id => periodEvidence(M, id)).join('');
-    const took = A.waitMs ? ` Trade Monster took ${Math.max(1, Math.round(A.waitMs / 1000))} s to answer.` : '';
-    const chk = A.checked === true ? " Basketball Monster's page confirmed both teams and every player as asked." : '';
-    return (again ? `<div class="sub">Checking this deal again with Trade Monster… the answer below is the earlier one.</div>` : '') + h + `<div class="sub tcf">From Trade Monster's Analyze Trade, retrieved ${esc(ago(A.ts))}: both teams' Win% change × 99.${took}${chk}</div>${A.freshness || ''}`; }
+    const took = leadOwn && own.waitMs ? ` Trade Monster took ${Math.max(1, Math.round(own.waitMs / 1000))} s to answer.` : '';
+    const chk = leadOwn && own.checked === true ? " Basketball Monster's page confirmed both teams and every player as asked." : '';
+    const src = leadOwn ? 'Analyze Trade' : lead.how, at = leadOwn ? own.ts : lead.at;
+    return (again ? `<div class="sub">Checking this deal again with Trade Monster… the answer below is the earlier one.</div>` : '') + h + `<div class="sub tcf">From Trade Monster's ${src}, retrieved ${esc(ago(at))}: both teams' Win% change × 99.${took}${chk}</div>${leadOwn ? own.freshness || '' : ''}` + (A && (A.pending || A.err || A.unverified || A.miss) ? askH : ''); }
 
   // ---- trade card: the deal on Yahoo's screen, whether you're building it or it was offered to you ----
   function tradeCard(M, yp) {

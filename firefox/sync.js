@@ -337,23 +337,51 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return /^(Pos|Position)$/i.test(headings[0] || '') && /^Players?$/i.test(headings[1] || '');
     });
     const rosterRows = roster ? [...roster.querySelectorAll('tbody tr')].filter(tr => tr.cells.length > 1) : [];
-    const slots = rosterRows.filter(tr => links.some(a => tr.contains(a)) || /^\(?empty\)?$/i.test(sq(tr.cells[1].textContent))).length;
-    return { players: [...new Set(names)].slice(0, 30), ranks: parseRanks(d), yids, slots }; }
-  function completeRosterScan(teams, standings, me, slots) {
-    if (!(slots > 0) || !teams || !standings || standings.length < 4 || teams.length !== standings.length) return false;
+    // every row of the roster table is a player (a link to his page), an "(Empty)" spot, or unreadable: the completeness check needs all three
+    const isEmpty = tr => /^\(?empty\)?$/i.test(sq(tr.cells[1].textContent));
+    const playerRows = rosterRows.filter(tr => links.some(a => tr.contains(a))), emptyRows = rosterRows.filter(tr => !playerRows.includes(tr) && isEmpty(tr));
+    const tablePlayers = new Set(links.filter(a => roster && roster.contains(a)).map(nm).filter(n => n && n.length > 3)).size;
+    return { players: [...new Set(names)].slice(0, 30), ranks: parseRanks(d), yids, slots: playerRows.length + emptyRows.length,
+      table: !!roster, playerRows: playerRows.length, emptyRows: emptyRows.length, oddRows: rosterRows.length - playerRows.length - emptyRows.length, tablePlayers }; }
+  // Is this read of the league's rosters complete? (GPT/Codex review, 1 Dec: the old check wanted every page to show the league's full
+  // spot count; Yahoo lists filled bench and injured-list spots only, and your own page has another layout, so it was never true.)
+  // Complete only when all of these hold, else { complete: false, why }:
+  //  - every team in Yahoo's standings was read once, with no failed page, and your team is one of them;
+  //  - each team's roster table reads cleanly: every row is a player or an "(Empty)" spot (none unreadable), every player on the page
+  //    is in that table, at least one row per starting spot (Yahoo always lists those), and no more players than the league allows;
+  //  - a team page without a roster table counts only if it is your own team and matches your own roster, read in this same sync
+  //    (`mine`: its player names); any other team without one is incomplete;
+  //  - every player has a Yahoo id and no id is on two teams (or twice on one).
+  // An empty spot is fine; a missing, unreadable or doubtful one is not. Nothing is filled in from older reads.
+  function completeRosterScan(teams, standings, me, rules, mine) {
+    const no = why => ({ complete: false, why });
+    if (!teams || !teams.length) return no('no teams read');
+    if (!standings || standings.length < 4 || teams.length !== standings.length) return no('teams read (' + (teams || []).length + ") don't match Yahoo's standings (" + (standings || []).length + ')');
+    const start = rules && rules.starting, cap = rules && rules.cap; if (!(start > 0) || !(cap >= start)) return no("Yahoo's roster settings aren't known");
     const expected = new Set(standings.map(t => String(t.tid)));
-    if (expected.size !== standings.length || !expected.has(String(me))) return false;
-    const ids = new Set();
-    for (const team of teams) {
-      if (!expected.delete(String(team.tid)) || team.err || team.slots !== slots || team.players.length >= 30) return false;
-      for (const name of team.players) {
-        const id = (team.yids || {})[name];
-        if (!id || ids.has(id)) return false;
-        ids.add(id);
-      }
-    }
-    return expected.size === 0;
+    if (expected.size !== standings.length || !expected.has(String(me))) return no("Yahoo's standings don't list each team once, with yours");
+    const key = n => String(n || '').trim().toLowerCase(); const ids = new Set();
+    for (const team of teams) { const tid = String(team.tid), P = team.players || [];
+      if (!expected.delete(tid)) return no('team ' + tid + ' read twice or not in the standings');
+      if (team.err) return no('team ' + tid + ": page didn't load");
+      if (!P.length) return no('team ' + tid + ': no players read');
+      if (P.length > cap) return no('team ' + tid + ': more players (' + P.length + ') than the league allows (' + cap + ')');
+      if (team.table) {
+        if (team.oddRows) return no('team ' + tid + ': ' + team.oddRows + ' unreadable roster row(s)');
+        if (team.tablePlayers !== P.length || team.playerRows !== P.length) return no('team ' + tid + ": players on the page and in the roster table don't match");
+        if (team.playerRows + team.emptyRows < start) return no('team ' + tid + ': fewer roster rows than starting spots');
+      } else if (tid === String(me) && Array.isArray(mine) && mine.length) {
+        const a = new Set(P.map(key)), b = new Set(mine.map(key)); if (a.size !== P.length || a.size !== b.size || [...a].some(n => !b.has(n))) return no("your team's page doesn't match your roster read");
+      } else return no('team ' + tid + ': no roster table on the page');
+      for (const name of P) { const id = (team.yids || {})[name]; if (!id) return no('team ' + tid + ': ' + name + ' has no Yahoo id'); if (ids.has(id)) return no('Yahoo id ' + id + ' read twice'); ids.add(id); } }
+    return expected.size ? no(expected.size + ' team(s) not read') : { complete: true, why: null };
   }
+  // what to keep after a league roster read: the last complete read stays (with its own times) when this one isn't complete, unless
+  // it lacks the Current ranks this one has; a read most teams came back short from never replaces the last one
+  function nextScan(sc0, fresh, okScan) { const now = fresh.rkTry;
+    if (!fresh.complete && sc0 && sc0.complete && (sc0.rk === 'current' || !fresh.rk)) return Object.assign({}, sc0, { rkTry: now, lastTry: { ts: now, why: fresh.incomplete } });
+    if (okScan || (fresh.teams && !sc0)) return fresh;
+    return Object.assign({}, sc0, { rkTry: now }, fresh.teams ? { bad: fresh.teams.map(t => t.players.length).join(' ') } : {}); }
   async function yLeague(lid, teams) {
     const out = [];
     for (const tm of teams) {
@@ -892,15 +920,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const started = Date.now();
           if (tl.length) teams = await yLeague(y.lid, tl);
           const settings = all['ysetp:' + y.lid];
-          const slots = settings && settings.slots && settings.slots.length ? settings.slots.length + (settings.bench || 0) + (settings.ilSlots || 0) : 0;
-          const complete = completeRosterScan(teams, standings, y.tid, slots);
+          const rules = settings && settings.slots && settings.slots.length ? { starting: settings.slots.length, cap: settings.slots.length + (settings.bench || 0) + Math.max(settings.ilSlots || 0, (y.il && y.il.max) || 0) } : null;
+          const scan = completeRosterScan(teams, standings, y.tid, rules, (y.rows || []).map(r => r.name)), complete = scan.complete;
+          trace('Yahoo league rosters complete', complete, complete ? 'every team read and checked' : scan.why);
           // a scan where most teams came back short (Yahoo changed the page) never replaces the last good one
           const okScan = teams && teams.filter(t => t.players.length >= 10).length >= Math.max(4, teams.length - 1);
           // loud: with no Current rank every trade's Yahoo check is skipped (never fall back to Pre-Season)
           const nr = teams ? teams.reduce((a, t) => a + Object.keys(t.ranks || {}).length, 0) : 0; if (teams) trace('Yahoo Current ranks', nr > 0, nr + ' players ranked' + (nr ? '' : ": no Current rank found on Yahoo's team pages (Average Stats)"));
           // rk: the ranks are Yahoo's Current (older copies held Pre-Season, which the panel never uses); rkTry paces the retries
-          if (okScan || (teams && !sc0)) await put({ ['lgscan:' + y.lid]: { ts: Date.now(), league: y.league, teams, started, complete, myTid: y.tid, rk: nr ? 'current' : null, rkTry: Date.now() } });
-          else await put({ ['lgscan:' + y.lid]: Object.assign({}, sc0, { rkTry: Date.now() }, teams ? { bad: teams.map(t => t.players.length).join(' ') } : {}) }); } }
+          await put({ ['lgscan:' + y.lid]: nextScan(sc0, { ts: Date.now(), league: y.league, teams, started, complete, incomplete: scan.why, myTid: y.tid, rk: nr ? 'current' : null, rkTry: Date.now() }, okScan) }); } }
       if (mode === 'full') {
         // last week's result for the track record (once, after the week ends)
         const prev = (y.weeks || []).find(w => w.end === addDay(start, -1)); const pStart = prev ? prev.start : addDay(start, -7), pEnd = prev ? prev.end : addDay(start, -1), tk = 'track:' + m.league + ':' + pStart;
@@ -1091,5 +1119,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tmxKey, dealCheck, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tmxKey, dealCheck, nextScan, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

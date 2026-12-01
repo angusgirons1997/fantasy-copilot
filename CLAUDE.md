@@ -556,3 +556,12 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   (`completeRosterScan` wants every team page to show the league's full spot count; real pages vary, one shows none), so saved
   Find Trades lists never record league rosters. Under the rule above an Analyze Trade answer therefore never replaces Find Trades
   on real data: it shows beside it with "couldn't confirm it was read on the same rosters and Yahoo settings". Needs a decision.
+- Fourth review (GPT/Codex, 1 Dec), on the review branch: `completeRosterScan(teams, standings, me, rules, mine)` returns
+  `{ complete, why }`. Complete only when every team in Yahoo's standings was read once with no failed page; each roster table reads
+  cleanly (every row a player or "(Empty)", none unreadable, every player on the page in the table, at least one row per starting spot,
+  no more players than starting + bench + injured-list spots); a page without a roster table counts only for your own team and only if
+  it matches your roster read in the same sync (`y.rows`); every player has a Yahoo id, none twice. `teamPage` now reports `table`,
+  `playerRows`, `emptyRows`, `oddRows`, `tablePlayers`. `nextScan` keeps the last complete read (with its own times) through an
+  incomplete one unless that one brings Current ranks it lacks; `lgscan.incomplete` / `lastTry` say why. A complete read gives both
+  trade readings league-roster evidence (`nativeInputs` teams). Tests: t_yahoo, t_analyze_flow. Replayed on both leagues' stored
+  reads (rebuilt from the saved row counts): both complete. Not yet seen: a live sync writing the new row counts.

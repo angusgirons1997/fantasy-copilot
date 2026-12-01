@@ -24,14 +24,18 @@ function server(w, mode) { const st = { league: '7', team: '0' }, log = [];
     return { ok: true, status: 200, text: async () => page(body) }; };
   return { st, log }; }
 (async () => {
-  for (const mode of ['ok', 'unseen', 'off']) { const { at, store } = fakeLeague(); let out = null, srv = null;
+  for (const mode of ['ok', 'unseen', 'off']) { const { at, store } = fakeLeague(); let out = null, srv = null; store['lgscan:1'].complete = true; // a complete league roster read
     await render(store, { now: at, during: async w => { srv = server(w, mode);
       try { out = await w.SYNC.bbmAnalyze({ lid: '1', league: 'Test League' }, 'Team C', ['1001'], ['1002'], '1009'); } catch (e) { out = { thrown: e.message }; }
-      const saved = (await w.browser.storage.local.get('tmx:1'))['tmx:1']; out = JSON.parse(JSON.stringify({ out, saved: saved || null })); } });
-    const { out: a, saved } = out;
+      const saved = (await w.browser.storage.local.get('tmx:1'))['tmx:1'];
+      // the evidence Find Trades records for the same moment (sync.js resultInputs calls the same nativeInputs on the same stored reads)
+      const ev = await w.browser.storage.local.get(['yr:1', 'lgscan:1', 'ysetp:1', 'tx:1']); const list = w.SYNC.nativeInputs(ev['yr:1'], ev['lgscan:1'], ev['ysetp:1'], ev['tx:1']);
+      out = JSON.parse(JSON.stringify({ out, saved: saved || null, list, cmp: saved ? w.CTX.sameInputs(saved['1001>1002-1009'].inputs, list) : null })); } });
+    const { out: a, saved, list, cmp } = out;
     assert.deepStrictEqual(srv.log, ['open', 'pageTitleRowLeague', 'DD2', 'analyze', 'pageTitleRowLeague'], mode + ': league switched, team picked, analysed, league put back');
     assert.strictEqual(srv.st.league, '7', mode + ": Basketball Monster's selected league is back to what it was");
-    if (mode === 'ok') { assert.strictEqual(a.you, 6); assert.strictEqual(a.them, -1); assert.strictEqual(a.checked, true);
+    if (mode === 'ok') { assert.ok(typeof list.teams === 'string' && list.teams.length > 20, 'a complete read records league rosters'); assert.strictEqual(cmp, 'same', 'both trade readings carry the same league-roster evidence');
+      assert.strictEqual(a.you, 6); assert.strictEqual(a.them, -1); assert.strictEqual(a.checked, true);
       assert.ok(saved && saved['1001>1002-1009'] && saved['1001>1002-1009'].checked === true && saved['1001>1002-1009'].team === 'Team C' && saved['1001>1002-1009'].inputs, 'saved with its evidence');
       console.log('✓ the whole deal confirmed: answer saved with its team and evidence, league put back'); }
     if (mode === 'unseen') { assert.ok(a.unverified && a.you == null, 'unconfirmed, with no numbers'); assert.strictEqual(saved, null, 'never saved');

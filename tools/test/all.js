@@ -17,6 +17,7 @@ const steps = [
   ['t_multi', 'node', ['tools/test/t_multi.js']],
   ['t_one_reading', 'node', ['tools/test/t_one_reading.js']],
   ['t_trades', 'node', ['tools/test/t_trades.js']],
+  ['t_analyze_flow', 'node', ['tools/test/t_analyze_flow.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

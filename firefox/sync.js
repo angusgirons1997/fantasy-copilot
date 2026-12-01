@@ -656,28 +656,35 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   }
   // drop: one of your players you name to make room (Trade Monster's own Drop setting)
   async function bbmAnalyze(y0, them, give, get, drop) { const d0 = await bbmOpen(TM, y0.league, 'Analyze Trade'); let d = d0, dr = null; try {
-    const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
+    const meO = d.querySelector('select[name="DD1"] option[selected]'), me = sq((meO || {}).textContent), meV = meO && meO.getAttribute('value');
+    // the evidence this answer is read against (your roster, league rosters, Yahoo settings), as they stand when it's asked
+    const ev = await ST().get(['yr:' + y0.lid, 'lgscan:' + y0.lid, 'ysetp:' + y0.lid, 'tx:' + y0.lid]); const inputs = nativeInputs(ev['yr:' + y0.lid], ev['lgscan:' + y0.lid], ev['ysetp:' + y0.lid], ev['tx:' + y0.lid]);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
     d = await postAt(TM, d, { __EVENTTARGET: 'DD2', DD2: o.getAttribute('value') }, null, 'Analyze Trade team');
     const over = {}, miss = []; give.forEach(id => d.querySelector('select[name="DD1' + id + '"]') ? over['DD1' + id] = 'Trade' : miss.push(id)); get.forEach(id => d.querySelector('select[name="DD2' + id + '"]') ? over['DD2' + id] = 'Trade' : miss.push(id));
     if (drop) { if (d.querySelector('select[name="DD1' + drop + '"] option[value="Drop"]')) over['DD1' + drop] = 'Drop'; else miss.push(drop); }
     if (miss.length) return { miss };
     dr = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade');
-    const off = dealOff(dr, Object.assign({ DD2: o.getAttribute('value') }, over));
-    if (off.length) throw new Error('Trade Monster did not analyze the whole deal (' + (off.includes('DD2') ? 'another team was selected' : off.length + ' player' + (off.length > 1 ? 's were' : ' was') + ' not set as asked') + ')');
-    const checked = Object.keys(over).concat('DD2').every(k => ticked(dr, k) !== undefined);
+    // the page sent back must show exactly this deal: your team, their team, every player on his side (Trade / Drop) and nobody else
+    const chk = dealCheck(dr, Object.assign({ DD1: meV, DD2: o.getAttribute('value') }, over));
+    if (chk.off.length || chk.extra.length) throw new Error('Trade Monster did not analyze the whole deal (' + [chk.off.includes('DD1') || chk.off.includes('DD2') ? 'a different team was selected' : '', chk.off.filter(k => !/^DD[12]$/.test(k)).length ? chk.off.filter(k => !/^DD[12]$/.test(k)).length + ' player(s) not set as asked' : '', chk.extra.length ? chk.extra.length + ' player(s) you did not ask about were in the deal' : ''].filter(Boolean).join('; ') + ')');
+    // a part of the deal the page doesn't show can't be confirmed: the answer is returned as unconfirmed and never saved
+    if (chk.unseen.length) return { ts: Date.now(), unverified: chk.unseen.some(k => /^DD[12]$/.test(k)) ? 'which teams were selected' : chk.unseen.length + ' of the players you asked about' };
+    const checked = true;
     const r = parseAnalyze(dr);
     const answer = tradeOutlook(r, me, them);
     if (!answer) throw new Error('Trade analysis did not return before-and-after results for both teams');
-    const out = Object.assign({ ts: Date.now(), team: them, checked }, answer);
+    const out = Object.assign({ ts: Date.now(), team: them, checked, inputs }, answer);
     // one reading everywhere (owner, 1 Dec): the newest exact answer for a deal is kept, so every page and device shows it
     try { const k = 'tmx:' + y0.lid, all = (await ST().get(k))[k] || {}; const cut = Date.now() - 3 * 864e5;
       Object.keys(all).forEach(x => { if (!(all[x].ts > cut)) delete all[x]; });
-      const ev = await ST().get(['yr:' + y0.lid, 'lgscan:' + y0.lid, 'ysetp:' + y0.lid, 'tx:' + y0.lid]); out.inputs = nativeInputs(ev['yr:' + y0.lid], ev['lgscan:' + y0.lid], ev['ysetp:' + y0.lid], ev['tx:' + y0.lid]);
       all[tmxKey(give, get, drop)] = { ts: out.ts, you: out.you, them: out.them, outlook: out.outlook, gains: out.gains, team: them, inputs: out.inputs, checked }; await put({ [k]: all }); } catch (e) {}
     return out; } finally { await leagueBack(TM, dr || d, d0, 'Analyze Trade'); } }
-  // the selects (team, each player's Trade / Drop) the returned page shows set differently from what was asked; one it doesn't show can't be checked
-  const dealOff = (dr, want) => Object.entries(want).filter(([k, v]) => { const t = ticked(dr, k); return t !== undefined && t !== v; }).map(([k]) => k);
+  // the returned page against the deal asked: off = set differently, unseen = not on the page (can't be checked), extra = another player
+  // of either team set to Trade or Drop that wasn't asked about
+  const dealCheck = (dr, want) => { const off = [], unseen = []; Object.entries(want).forEach(([k, v]) => { const t = ticked(dr, k); if (t === undefined) unseen.push(k); else if (t !== v) off.push(k); });
+    const extra = [...dr.querySelectorAll('select[name^="DD1"], select[name^="DD2"]')].map(x => x.getAttribute('name')).filter(k => /^DD[12]\d+$/.test(k) && !(k in want) && /^(Trade|Drop)$/.test(ticked(dr, k) || ''));
+    return { off, unseen, extra }; };
   // the key for one exact deal: your players > theirs, and your drop if you named one
   function tmxKey(give, get, drop) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : ''); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
@@ -1084,5 +1091,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tmxKey, dealOff, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tmxKey, dealCheck, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

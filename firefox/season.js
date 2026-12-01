@@ -486,6 +486,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return { activeCap, ilCap, nActive: active.length, nIL: il.length, total: y.rows.length, back, movable, moves, need, fix: moves.slice(0, need), ilOpen, drops, open, freeNow: activeCap == null ? open : Math.max(0, activeCap - nAct), illegal: !!y.illegal }; }
   // spots a pickup can use without a drop (after moving injured players into open IL spots); none while the roster is over the limit
   function openSpots(lg) { const rc = rosterCheck(yrFor(lg)); return rc && !rc.drops && !rc.illegal ? rc.open : 0; }
+  // a trade's room (GPT/Codex review): only spots empty right now count. Spots that moving an injured player to the injured list would
+  // free are named as a step you'd take first (after, moves), never assumed done.
+  function tradeRoom(lg) { const rc = rosterCheck(yrFor(lg)); if (!rc || rc.illegal || rc.need) return { now: 0, after: 0, moves: [] };
+    return { now: rc.freeNow, after: rc.drops ? rc.freeNow : rc.open, moves: rc.moves.map(r => r.name) }; }
   const plainAddChecks = {};
   let plainAddBusy = false;
   function plainAddResults(lg, y, fa) {
@@ -754,7 +758,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // deal already asked shows its answer and age at once instead of asking again; "Check again" asks.
   function exactResult(key, lid, fetchResult, saved) {
     const now = Date.now(), inputs = nativeInputs(lid);
-    if (saved && Number.isFinite(saved.you) && now - saved.ts < 2.5 * 3600e3 && !(tmAsk[key] && (tmAsk[key].pending || tmAsk[key].ts >= saved.ts))) tmAsk[key] = Object.assign({}, saved, { inputs: saved.inputs || {} });
+    // a saved answer is shown only when it's confirmed as the whole deal and today's evidence is the same on every count
+    if (saved && Number.isFinite(saved.you) && saved.checked === true && window.CTX.sameInputs(saved.inputs, inputs) === 'same' && now - saved.ts < 2.5 * 3600e3 && !(tmAsk[key] && (tmAsk[key].pending || tmAsk[key].ts >= saved.ts))) tmAsk[key] = Object.assign({}, saved, { inputs: saved.inputs || {} });
     const cache = tmAsk[key];
     if (!Object.hasOwn(tmAsk, key)) return ask();
     if (cache.pending) return cache;
@@ -781,7 +786,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ask) { ask(); render(); }
   });
   // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
-  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league); M.open = openSpots(l.league);
+  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league); M.room = tradeRoom(l.league);
     M.ana = (them, give, get, drop) => { const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : []));
       const ids = a => a.map(String).sort().join('+'); const sv = (ST['tmx:' + l.lid] || {})[ids(give) + '>' + ids(get) + (drop ? '-' + drop : '')]; const saved = sv && (!sv.team || sv.team === M.teamName(them)) ? sv : null; // key as sync.js tmxKey
       const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null })
@@ -918,7 +923,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (String(answerLid) !== String(lid) || add !== pickup) return;
       const label = add ? `Add ${nm(first)}${second ? ` · drop ${nm(second)}` : ' without dropping anyone'}` :
         `Give ${first.map(nm).join(', ')} · get ${second.map(nm).join(', ')}`;
-      const status = answer.pending ? 'Retrieving analysis…' : answer.err ? 'Exact read failed.' : answer.miss ?
+      const status = answer.pending ? 'Retrieving analysis…' : answer.err ? 'Exact read failed.' : answer.unverified ? `Not confirmed as this deal: the page didn't show ${answer.unverified}.` : answer.miss ?
         'Exact analysis unavailable for these players.' : `You ${signed(answer.you)}${add ? '' : ` · them ${signed(answer.them)}`} of 99.`;
       const details = window.CTX.tradeDetails(answer, Object.keys(answer.gains || {}), add ? 'Pickup impact' : 'Trade impact');
       exact.push(`<div class="mvl"><b>${esc(label)}</b><div class="sub">${status}</div>${details}${answer.ts ? nativeFreshHtml(answer, current) : ''}</div>`);
@@ -1555,7 +1560,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       h += `<div class="sub" style="margin-bottom:8px">Players on other teams that Trade Monster's "Find Trades" pairs with one of yours for ${of99(bar99(lg))} of 99 or more (your minimum), best for you first. "Passes filters" also applies your limit for their loss and your Yahoo rank filter. A player paired with more than one of yours lists every pairing. Free agents are on the Pickups page.${TD && TD.pending.length ? ` Today's read failed for ${TD.pending.length} of your players: their earlier reads are used, each marked.` : ''}</div>`;
       h += !TD ? `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>` : TIER.map(([a, b, name], ti) => { const T0 = L0.filter(x => (x.brank || 9999) >= a && (x.brank || 9999) <= b); return T0.length ? `<details class="more"${ti < 2 ? ' open' : ''}><summary>${name}: ${T0.length}</summary>${T0.slice(0, 12).map(x => playerRow(x, { owner: true })).join('')}${T0.length > 12 ? `<details class="more" data-k="fmore${ti}"><summary>Show ${T0.length - 12} more</summary>${T0.slice(12).map(x => playerRow(x, { owner: true })).join('')}</details>` : ''}</details>` : ''; }).join('') || '<div class="strnone">Nobody yet.</div>';
       const rankFlags = TD ? Object.values(TD.by).flatMap(x => x.no).filter(d => d.rank && !d.rank.pass &&
-        d.why.length === 1 && d.rawThem > 0).sort((a, b) => Math.min(b.rawYou, b.rawThem) - Math.min(a.rawYou, a.rawThem)) : [];
+        d.why.length === 1 && (d.rawThem ?? d.them) > 0).sort((a, b) => Math.min(b.rawYou ?? b.you, b.rawThem ?? b.them) - Math.min(a.rawYou ?? a.you, a.rawThem ?? a.them)) : [];
       if (rankFlags.length) h += `<details class="more" data-k="rankflags"><summary>Helps both teams · rank gap (${rankFlags.length})</summary>${rankFlags.map(d =>
         tmLine(M, d, null, { team: 'for ' + esc((M.P[d.give] || {}).n || d.give) })).join('')}</details>`;
     } else if (window.STAB === 'how') h += howItWorks(lg);
@@ -1592,7 +1597,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const me = M.L.teams.find(t => t.tid === M.L.me), th = M.L.teams.find(t => t.tid === d.tid); if (!me || !th) return '';
     const nm = id => esc((M.P[id] || {}).n || id); const lv = id => ((M.P[id] || {}).ros || {}).lv;
     const byVal = ids => ids.slice().sort((x, y) => (lv(y) ?? -99) - (lv(x) ?? -99));
-    const give2 = [give].concat(xp.g2 ? [xp.g2] : []), get2 = [d.id].concat(xp.t2 ? [xp.t2] : []); const more = get2.length - give2.length, open = openSpots(lg), needDrop = more > open; // a drop only when Yahoo's empty spots can't take the extra player
+    const give2 = [give].concat(xp.g2 ? [xp.g2] : []), get2 = [d.id].concat(xp.t2 ? [xp.t2] : []); const more = get2.length - give2.length, room = tradeRoom(lg), open = room.now, needDrop = more > open; // a drop unless spots empty right now take the extra player
     const canDrop = more > 0; // with room you may still name one: Trade Monster then scores that drop too
     // tap a player to add him, tap again to take him off: one more a side at most (Basketball Monster rest-of-season value order)
     // one row a player: name left, Basketball Monster's rest-of-season value right (its own number, as on its rankings), tap to tick
@@ -1604,7 +1609,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       ${canDrop ? `<div><span class="lab">Drop</span>${xp.drop ? nm(xp.drop) : needDrop ? '<span class="muted">pick one below</span>' : `<span class="muted">nobody: uses ${more} of your ${open} open spot${open === 1 ? '' : 's'}</span>`}</div>` : ''}<div class="sub">${esc(M.teamName(d.tid))} · ${give2.length}-for-${get2.length}</div></div></div>
       <div class="sub xpn">Value is Basketball Monster's rest-of-season value for each player. Tap players to add them, then ask Trade Monster about the whole deal.</div><div class="label lbl2">Add from ${esc(M.teamName(d.tid))} <span class="sub">Value</span></div>${chips(th.ids.filter(id => id !== d.id), 't2', xp.t2)}
       <div class="label lbl2">Add from your roster <span class="sub">Value</span></div>${chips(me.ids.filter(id => id !== give), 'g2', xp.g2)}`;
-    if (canDrop) h += `<div class="label lbl2">${needDrop ? `You'd drop, to make room (you have ${open} open spot${open === 1 ? '' : 's'})` : 'Drop someone too (optional: you have room)'} <span class="sub">Value</span></div>${chips(me.ids.filter(id => !give2.includes(id)), 'drop', xp.drop)}`;
+    if (canDrop) h += `<div class="label lbl2">${needDrop ? `You'd drop, to make room (you have ${open} open spot${open === 1 ? '' : 's'} now${room.after > open ? `; moving ${esc(room.moves.join(', '))} to the injured list on Yahoo first would free ${room.after - open} more` : ''})` : 'Drop someone too (optional: you have room)'} <span class="sub">Value</span></div>${chips(me.ids.filter(id => !give2.includes(id)), 'drop', xp.drop)}`;
     const shape = give2.length + '-for-' + get2.length; const same = xp.ask && xp.ask.give.join() === give2.join() && xp.ask.get.join() === get2.join() && (xp.ask.drop || null) === (canDrop ? xp.drop || null : null);
     h += `<div class="xpa"><button class="cta" data-xpask="1"${needDrop && !xp.drop ? ' disabled' : ''}>${same ? 'Asked' : 'Ask Trade Monster'} · ${shape}</button><button class="lnk" data-xpclose="1">Close</button></div>`;
     if (xp.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += `<div class="xpr">${window.CTX.tmVerdict(M, d.tid, xp.ask.give, xp.ask.get, null, false, xp.ask.drop)}</div>`; }
@@ -1672,7 +1677,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-xpk]').forEach(b => b.onclick = () => { const k = b.dataset.xpk, id = b.dataset.xpid; xp[k] = xp[k] === id ? null : id;
       if (!(xp.t2 && !xp.g2) || xp.drop === xp.give) xp.drop = null; render(); }); // a drop only when you get more than you give
     o.querySelectorAll('[data-xpask]').forEach(b => b.onclick = () => { const give = [xp.give].concat(xp.g2 ? [xp.g2] : []), get = [xp.get].concat(xp.t2 ? [xp.t2] : []);
-      const more = get.length - give.length; if (more > openSpots(league()) && !xp.drop) return; xp.ask = { give, get, drop: more > 0 ? xp.drop || null : null }; render(); });
+      const more = get.length - give.length; if (more > tradeRoom(league()).now && !xp.drop) return; xp.ask = { give, get, drop: more > 0 ? xp.drop || null : null }; render(); });
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
     const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; uiTab = pg; render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };

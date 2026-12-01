@@ -535,3 +535,13 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
   `checked: false` says so) and puts Basketball Monster's selected league back if it switched it (`leagueBack`, asks only).
 - Not verified live: that Basketball Monster's Analyze Trade page keeps the selects as posted (standard ASP.NET; if it doesn't,
   every ask fails loudly with "did not analyze the whole deal"). Test: t_trades (made-up league).
+- Second review (GPT/Codex, 1 Dec), corrected on the review branch: an Analyze Trade answer replaces Find Trades' number only when
+  it is newer AND comparable on every count (`comparable` in context.js: Basketball Monster's page confirmed the whole deal, same
+  opponent, and all three of roster, league rosters and Yahoo settings saved and equal). Missing evidence = not replaced, shown beside
+  it with the reason. A replaced reading carries only its own numbers. `bbmAnalyze` checks the returned page shows exactly the deal
+  (`dealCheck`: your team, their team, every player on his side, nobody else set to Trade or Drop); a different deal fails, a part
+  the page doesn't show comes back as `unverified` (no numbers, never saved to `tmx:`). The evidence is read when the deal is asked.
+  An offer on Yahoo with a player Sixth Man can't match, or one on neither roster, isn't asked. A trade's room is only spots empty
+  now (`tradeRoom`, `rosterCheck().freeNow`); a spot an injured-list move would free is named as a step, never assumed.
+  Tests: t_trades, t_analyze_flow (simulated Basketball Monster pages: the whole flow, league put back), t_render's swap-row checks
+  on a full trade block. Still not checked live: that Basketball Monster's Analyze Trade page shows the selects as posted.

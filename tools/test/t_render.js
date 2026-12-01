@@ -23,6 +23,13 @@ let bad = 0; const ok = (c, m, more) => { console.log((c ? '✓ ' : '✗ ') + m 
 const frag = html => JSDOM.fragment('<div>' + (html || '') + '</div>').firstChild; const tx = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
 const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, '').trim();
 const has = (t, name) => nk(t).includes(nk(name));
+// the Trade block's swap rows: every one outside the "under your minimum" fold clears +3; those without filter flags (outside folds)
+// cost them at most 1 of 99; every row names its Trade Monster reading and when it was retrieved. Returns how many rows there were.
+const swapRows = (html, label) => { const d = frag(html); const all = [...d.querySelectorAll('.tmd')], rows = all.filter(r => !r.closest('details[data-k^="tmlow"]'));
+  const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
+  ok(rows.map(r => n99(r, 'You')).every(v => v >= 3), label + ': every swap outside the under-minimum fold clears +3 of 99 (' + rows.length + ')');
+  const real = rows.filter(r => !r.closest('details') && !/Your filters:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), label + ': swaps passing your filters cost them at most 1 of 99 (' + real.length + ')');
+  ok(all.every(r => /Trade Monster (Find Trades|Analyze Trade), retrieved/.test(tx(r))), label + ': every swap names its reading and retrieval time (' + all.length + ')'); return all.length; };
 const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does more', 'Keep'].concat(SELL);
 
 (async () => { for (const v of ['normal', 'il', 'injured', 'recent']) { console.log(`\n=== ${v}`);
@@ -59,10 +66,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   const block = P['trades:block'], roster = P['trades:roster'], finder = P['trades:finder'];
   if (!roster || /Waiting for Basketball Monster's Analysis Monster/.test(roster.text)) { console.log('  - Strategy checks skipped: no Analysis Monster in this store (use Download test data)'); continue; }
   ok(!P['trades:moves'], 'no Best trades page (removed in 8.2.0: the Trade block shows its swaps)');
-  // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
-  if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')].filter(r => !r.closest('details[data-k^="tmlow"]')); // swaps under the minimum are listed in their own fold const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
-    ok(rows.map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block clears +3 of 99 (' + rows.length + ')');
-    const real = rows.filter(r => !r.closest('details') && !/Your filters:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
+  if (block) swapRows(block.html, 'the block as you have it');
   // labels on your players: the drop reads "A free agent does more"
   const lab = {}; [P['trades:roster'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
     let row = el.parentElement; while (row && row !== d && !row.querySelector('b')) row = row.parentElement; const who = row && row.querySelector('b') ? tx(row.querySelector('b')) : null; if (who && !lab[who]) lab[who] = t; }); });
@@ -118,6 +122,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
     if (!b || !ids.length) console.log('  - skipped: no Trade block or no Find Free Agents in this store');
     else { const d = frag(b.html); const cards = [...d.querySelectorAll('.blkc')]; const tm = (st['bbmtm:' + lid] || {}).by || {};
       ok(!r.errors.length && cards.length, 'renders ' + cards.length + ' cards with no page errors', r.errors.join('\n    '));
+      ok(swapRows(b.html, 'every player on the block') > 0, 'the full block has swap rows to check');
       ok(cards.every(c => c.querySelectorAll('.bverd').length === 1), 'every card has one verdict line');
       ok(cards.every(c => /Ranks ?Yahoo/.test(tx(c))), 'every card shows his Yahoo and Basketball Monster ranks, no trade chip verdict');
       ok(!cards.some(c => /Trade chip|Looking for|Players who fit/.test(tx(c))), 'no trade chip, Looking for or Players who fit (retired 29 Nov)');

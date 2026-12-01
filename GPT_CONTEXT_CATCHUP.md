@@ -1,7 +1,13 @@
 # Sixth Man — GPT contextual catch-up
 
 Prepared by Claude (primary developer) on 1 December 2026 (Sydney) for GPT, which last reviewed the project through Codex against the
-v8.8.0 baseline (late November 2026). This is a briefing, not a handover: Claude remains the primary developer. Nothing in this
+v8.8.0 baseline (late November 2026).
+
+> **Update, 1 Dec (later):** until Claude is back next week, Codex implements and GPT reviews. What's in flight (the trade fixes on
+> branch `trade-fixes-for-review`, not released) and the next corrections are in section 0 of `CLAUDE_HANDOFF.md`. The trade work
+> since this briefing is in the newest sections of `CLAUDE.md`. Sections 2 to 6 below predate it.
+
+When written this was a briefing, not a handover: Claude was the primary developer. Nothing in this
 document changes the application. It is written from the repository, its documentation and the recent Claude development sessions;
 where something could not be verified it says so.
 

@@ -218,9 +218,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const opts = [...d.querySelectorAll('[name=pageTitleRowLeague] option')].map(o => ({ id: o.getAttribute('value'), name: strip(o.textContent) }));
     const lo = opts.find(o => o.name === strip(league)) || opts.find(o => strip(league).indexOf(o.name) === 0 || o.name.indexOf(strip(league)) === 0);
     if (!lo) { trace(tag + ' league', false, 'BBM leagues: ' + opts.map(o => o.name).join(', ')); throw new Error('Basketball Monster has no league called "' + league + '"'); }
-    if (val(d, 'pageTitleRowLeague') !== lo.id) d = await postAt(url, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league');
+    const was = val(d, 'pageTitleRowLeague'); if (was !== lo.id) { d = await postAt(url, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league'); d.__leagueWas = was; }
     return d;
   }
+  // put Basketball Monster's selected league back after an ask that switched it (owner's rule: restore page settings). Asks only.
+  async function leagueBack(url, d, d0, tag) { if (!d0.__leagueWas || !d) return; try { await postAt(url, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: d0.__leagueWas }, null, tag + ' league restored'); } catch (e) { trace(tag + ' league restored', false, e.message); } }
+  // the option a select had ticked on the page Basketball Monster sent back: undefined when the page has no such select
+  const ticked = (d, name) => { const s = d.querySelector('select[name="' + name + '"]'); if (!s) return undefined; const o = s.querySelector('option[selected]'); return o ? o.getAttribute('value') : null; };
   const r3 = x => x == null ? null : Math.round(x * 1000) / 1000;
   function projectionRows(rows, full) {
     const out = {};
@@ -651,22 +655,29 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       outlook: { you, them }, gains: response.gains };
   }
   // drop: one of your players you name to make room (Trade Monster's own Drop setting)
-  async function bbmAnalyze(y0, them, give, get, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Trade');
+  async function bbmAnalyze(y0, them, give, get, drop) { const d0 = await bbmOpen(TM, y0.league, 'Analyze Trade'); let d = d0, dr = null; try {
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
     d = await postAt(TM, d, { __EVENTTARGET: 'DD2', DD2: o.getAttribute('value') }, null, 'Analyze Trade team');
     const over = {}, miss = []; give.forEach(id => d.querySelector('select[name="DD1' + id + '"]') ? over['DD1' + id] = 'Trade' : miss.push(id)); get.forEach(id => d.querySelector('select[name="DD2' + id + '"]') ? over['DD2' + id] = 'Trade' : miss.push(id));
     if (drop) { if (d.querySelector('select[name="DD1' + drop + '"] option[value="Drop"]')) over['DD1' + drop] = 'Drop'; else miss.push(drop); }
     if (miss.length) return { miss };
-    const r = parseAnalyze(await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'));
+    dr = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade');
+    const off = dealOff(dr, Object.assign({ DD2: o.getAttribute('value') }, over));
+    if (off.length) throw new Error('Trade Monster did not analyze the whole deal (' + (off.includes('DD2') ? 'another team was selected' : off.length + ' player' + (off.length > 1 ? 's were' : ' was') + ' not set as asked') + ')');
+    const checked = Object.keys(over).concat('DD2').every(k => ticked(dr, k) !== undefined);
+    const r = parseAnalyze(dr);
     const answer = tradeOutlook(r, me, them);
     if (!answer) throw new Error('Trade analysis did not return before-and-after results for both teams');
-    const out = Object.assign({ ts: Date.now() }, answer);
+    const out = Object.assign({ ts: Date.now(), team: them, checked }, answer);
     // one reading everywhere (owner, 1 Dec): the newest exact answer for a deal is kept, so every page and device shows it
     try { const k = 'tmx:' + y0.lid, all = (await ST().get(k))[k] || {}; const cut = Date.now() - 3 * 864e5;
       Object.keys(all).forEach(x => { if (!(all[x].ts > cut)) delete all[x]; });
-      all[tmxKey(give, get, drop)] = { ts: out.ts, you: out.you, them: out.them, outlook: out.outlook, gains: out.gains }; await put({ [k]: all }); } catch (e) {}
-    return out; }
+      const ev = await ST().get(['yr:' + y0.lid, 'lgscan:' + y0.lid, 'ysetp:' + y0.lid, 'tx:' + y0.lid]); out.inputs = nativeInputs(ev['yr:' + y0.lid], ev['lgscan:' + y0.lid], ev['ysetp:' + y0.lid], ev['tx:' + y0.lid]);
+      all[tmxKey(give, get, drop)] = { ts: out.ts, you: out.you, them: out.them, outlook: out.outlook, gains: out.gains, team: them, inputs: out.inputs, checked }; await put({ [k]: all }); } catch (e) {}
+    return out; } finally { await leagueBack(TM, dr || d, d0, 'Analyze Trade'); } }
+  // the selects (team, each player's Trade / Drop) the returned page shows set differently from what was asked; one it doesn't show can't be checked
+  const dealOff = (dr, want) => Object.entries(want).filter(([k, v]) => { const t = ticked(dr, k); return t !== undefined && t !== v; }).map(([k]) => k);
   // the key for one exact deal: your players > theirs, and your drop if you named one
   function tmxKey(give, get, drop) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : ''); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
@@ -1073,5 +1084,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tmxKey, dealOff, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

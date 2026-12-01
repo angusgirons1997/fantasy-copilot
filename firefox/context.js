@@ -153,11 +153,27 @@
   // as category matchups won out of 99 a week. The co-pilot adds only checks and detail: your bar, whether they'd say yes, what
   // they need, Yahoo's ranks, injuries, Josh's notes. ----
   const o99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-  // Find Trades' one-for-one: your player g for their player t
-  // one reading per swap: an exact Analyze Trade answer newer than the Find Trades list wins (as tmDeals in season.js)
-  const o1 = (M, g, t) => { const tm = M.tm || {}; const r = ((tm.by && tm.by[g]) || []).find(x => x.id === t); const x = (M.tmx || {})[g + '>' + t];
-    const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0; if (x && x.ts > listTs && Number.isFinite(x.you) && Number.isFinite(x.them)) return { you: x.you, them: x.them, g, t };
-    return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
+  // One reading rule for a one-for-one, used by every view (Finder, Trade block, Roster, Yahoo's trade page): Find Trades' row for your
+  // player g and their player t, unless Analyze Trade scored that same swap (same players, no drop) more recently on the same rosters and
+  // Yahoo settings. An exact answer read on different rosters, or one we can't match, is kept beside the chosen reading and named
+  // (`other`, `cmp`), never mixed in. Basketball Monster's own settings can't be read, so they are never confirmed either way.
+  const INKEYS = ['roster', 'teams', 'rules'];
+  const sameInputs = (a, b) => { const k = INKEYS.filter(x => a && b && a[x] != null && b[x] != null); return !k.length ? 'unknown' : k.some(x => a[x] !== b[x]) ? 'differ' : 'same'; };
+  function tmReading(M, g, t) { const tm = M.tm || {}; const r = ((tm.by && tm.by[g]) || []).find(x => x.id === t && Number.isFinite(x.t1) && Number.isFinite(x.t2));
+    const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0, retained = !!(tm.coverage && (tm.coverage.pending || []).includes(g));
+    const list = r ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), rawYou: r.t1, rawThem: r.t2, at: listTs, how: 'Find Trades', inputs: (tm.inputsBy || {})[g] || tm.inputs || null, retained } : null;
+    const x = (M.tmx || {})[g + '>' + t]; if (!x || !Number.isFinite(x.you) || !Number.isFinite(x.them)) return list;
+    const pts = s => x.outlook && x.outlook[s] && Number.isFinite(x.outlook[s].after) ? Math.round((x.outlook[s].after - x.outlook[s].before) * 1000) / 10 : null;
+    const exact = { you: x.you, them: x.them, rawYou: pts('you'), rawThem: pts('them'), at: x.ts, how: 'Analyze Trade', inputs: x.inputs || null };
+    if (!list) return exact;
+    const cmp = sameInputs(exact.inputs, list.inputs);
+    if (exact.at > list.at && cmp !== 'differ') return Object.assign(exact, { rawYou: exact.rawYou ?? list.rawYou, rawThem: exact.rawThem ?? list.rawThem, other: list, cmp, retained });
+    return Object.assign(list, { other: exact, cmp }); }
+  // the second reading of the same swap, named, when it isn't the one shown (different rosters, or not confirmed to be the same)
+  const otherLine = d => { const o = d && d.other; if (!o || d.cmp === 'same') return '';
+    const why = d.cmp === 'differ' ? 'read on different rosters or Yahoo settings' : 'not confirmed to be on the same rosters';
+    return `Also Trade Monster ${o.how} (${ago(o.at)}, ${why}): you ${o99(o.you)} · them ${o99(o.them)} of 99`; };
+  const o1 = (M, g, t) => { const r = tmReading(M, g, t); return r && Object.assign(r, { g, t }); };
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
   // your Yahoo rank filter (owner, 29 Nov: no draft-round exception): your player's Current rank × your share no worse than theirs
   function tradeRankScreen(give, get, share) {
@@ -183,17 +199,23 @@
     const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
     const who = id => { const p = M.P[id] || {}; const r = M.yrank && M.yrank(id); const gl = (p.ros || {}).g;
       return `<span class="tdp"><b>${esc(p.n || id)}</b>${p.inj ? ` <span class="fk r">${esc(p.inj)}</span>` : ''}<small>${[r ? 'Yahoo rank ' + r : '', gl != null ? gl + ' games left' : ''].filter(Boolean).join(' · ')}</small></span>`; };
-    const sides = `<div class="tdl"><div class="tdl-sides"><div class="tds"><span class="lab plus">Get</span><span>${get.map(who).join('')}</span></div><div class="tds"><span class="lab minus">Give</span><span>${give.map(who).join('')}</span></div><div class="sub">${esc(M.teamName(them))} · ${give.length}-for-${get.length}${drop ? ' · you drop ' + esc((M.P[drop] || {}).n || drop) + ' to make room' : get.length > give.length ? ' · nobody dropped' : get.length < give.length ? ' · leaves you ' + (give.length - get.length) + ' open spot' + (give.length - get.length > 1 ? 's' : '') : ''}</div></div></div>`;
-    const A = M.ana ? M.ana(them, give, get, drop) : { err: 'Trade Monster can only be asked from the add-on on the PC' };
-    if (!A || A.pending) return sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
-    if (A.err) return sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`;
-    if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
+    // what the deal does to your roster spots (Yahoo's count, M.open: empty spots outside the injured list)
+    const more = get.length - give.length, open = M.open != null ? M.open : null, nm1 = id => esc((M.P[id] || {}).n || id);
+    const room = drop ? `You drop ${nm1(drop)} to make room` : more > 0 ? `Nobody dropped: uses ${more} of your ${open == null ? 'open spots (count unknown)' : open + ' open spot' + (open === 1 ? '' : 's')}` : more < 0 ? `Leaves you ${-more} more open spot${more < -1 ? 's' : ''}` : '';
+    const sides = `<div class="tdl"><div class="tdl-sides"><div class="tds"><span class="lab plus">Get</span><span>${get.map(who).join('')}</span></div><div class="tds"><span class="lab minus">Give</span><span>${give.map(who).join('')}</span></div><div class="sub">${esc(M.teamName(them))} · ${give.length}-for-${get.length}</div></div></div>`;
+    const roomH = room ? `<div class="sub"><b>Roster:</b> ${room}</div>` : '';
+    if (more > 0 && !drop && open != null && more > open) return sides + `<div class="sub minus">Not asked: getting ${more} more player${more > 1 ? 's' : ''} than you give needs ${more} open spot${more > 1 ? 's' : ''} and you have ${open}. Trade Monster would score a roster you can't have. Name a drop in the deal builder (Trades, Trade block, "Expand this deal"); Sixth Man can't read drops from Yahoo's trade page.</div>`;
+    let A = M.ana ? M.ana(them, give, get, drop) : { err: 'Trade Monster can only be asked from the add-on on the PC' }; let again = false;
+    if (A && A.pending && A.prev) { A = A.prev; again = true; } // the earlier answer stays while it's checked again
+    if (!A || A.pending) return roomH + sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
+    if (A.err) return roomH + sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>${A.freshness || ''}`;
+    if (A.miss) return roomH + sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>${A.freshness || ''}`;
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
-    const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99');
+    const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99 (your limit ' + o99(tmin) + ')');
     const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), fm) : null;
     if (rank && !rank.pass) why.push(rank.note);
     let h = `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">You ${o99(A.you)} · them ${o99(A.them)} <small>of 99 per week</small></div>`;
-    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar (+1 or +2 is below your optional minimum)` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Trade flags:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes trade filters: ${A.them > 0 ? 'they gain too' : A.them === 0 ? 'even for them' : 'they lose only ' + Math.abs(A.them)}` : ''}</div>` + sides;
+    h += `<div class="sub">${A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar ` : A.you === 0 ? 'No change for you' : 'Costs you'}${offer ? '' : why.length ? ` · <b>Your filters:</b> ${esc(why.join('; '))}` : A.you >= bar ? ` · Passes your filters` : ''}</div>` + roomH + sides;
     if (rank && rank.pass && rank.note) h += `<div class="sub">${esc(rank.note)}</div>`;
     h += tradeDetails(A, M.ctx.cats);
     // the season so far next to Basketball Monster's projection, for players who have played enough to say anything
@@ -204,7 +226,9 @@
     const extra = get.concat(give).map(trend).join(''), josh = get.map(id => joshLine(M, id)).join('');
     if (extra || josh) h += `<details class="more"><summary>Season so far and analyst notes</summary>${extra ? `<div class="label lbl2">This season so far (projection in brackets)</div>${extra}` : ''}${josh}</details>`;
     h += get.map(id => periodEvidence(M, id)).join('');
-    return h + `<div class="sub tcf">From Trade Monster's Analyze Trade (${esc(ago(A.ts))}): both teams' Win% change × 99.</div>${A.freshness || ''}`; }
+    const took = A.waitMs ? ` Trade Monster took ${Math.max(1, Math.round(A.waitMs / 1000))} s to answer.` : '';
+    const chk = A.checked === false ? " Sixth Man could not confirm on Basketball Monster's page that every player was set as asked." : '';
+    return (again ? `<div class="sub">Checking this deal again with Trade Monster… the answer below is the earlier one.</div>` : '') + h + `<div class="sub tcf">From Trade Monster's Analyze Trade, retrieved ${esc(ago(A.ts))}: both teams' Win% change × 99.${took}${chk}</div>${A.freshness || ''}`; }
 
   // ---- trade card: the deal on Yahoo's screen, whether you're building it or it was offered to you ----
   function tradeCard(M, yp) {
@@ -229,34 +253,36 @@
     let h = `<div class="h"><span>${offer ? 'Offer from ' : 'Trade with '}${esc(name)}</span><span class="sub" id="ctxAge"></span></div>`;
     const missH = miss.length ? `<div class="sub minus">Not found in Basketball Monster, left out: ${esc(miss.join(', '))}</div>` : '';
     // building a trade: the companion (Trade Monster's one-for-ones for every player on both rosters, and the deal as ticked)
-    if (!offer && them) return h + companion(M, them, give, get, L) + missH;
+    // a ticked player Sixth Man can't match is never left out quietly: the whole deal isn't asked
+    const missNo = miss.length ? `<div class="sub minus">Not asked: Sixth Man couldn't match ${esc(miss.join(', '))} to Basketball Monster, so Trade Monster would only score part of this deal.</div>` : '';
+    if (!offer && them) return h + companion(M, them, give, get, L, missNo) + (missNo ? '' : missH);
     if (offer && (owners.length > 1 || give.length > 3 || get.length > 3 || !give.length || !get.length)) return h + `<div class="sub">Open a single trade offer to see Trade Monster's answer.</div>`;
     if (!give.length || !get.length) {
       return h + `<div class="sub" style="margin-top:8px">Tick players on both sides for Trade Monster's answer.</div>` + missH; }
     if (owners.length > 1) return h + `<div class="sub">The players you've ticked are on more than one team.</div>`;
-    return h + tmVerdict(M, them, give, get, L, offer) + missH;
+    return h + (missNo || tmVerdict(M, them, give, get, L, offer));
   }
   // ---- trade companion: while you build a trade on Yahoo, every player on both rosters with Trade Monster's one-for-one for him
   // (their player: for the one of yours you've ticked, or your best; your player: his best swap with this team). Once both sides
   // are ticked, Trade Monster's Analyze Trade answers for the deal as it stands. ----
-  function companion(M, them, give, get, L) {
+  function companion(M, them, give, get, L, missNo) {
     const team = M.L.teams.find(t => t.tid === them), me = M.L.teams.find(t => t.tid === M.L.me); const name = M.teamName(them);
     if (!team || !team.ids.length || !me) return `<div class="sub">Couldn't find ${esc(name)}'s roster yet. It arrives with the next sync.</div>`;
     const nm = id => esc((M.P[id] || {}).n || id); const LB = c => esc(L([c])[0]);
     let h = '';
     h += `<div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${get.length ? get.map(nm).join(', ') : '<span class="muted">tick their players</span>'}</div><div><span class="lab minus">Give</span>${give.length ? give.map(nm).join(', ') : '<span class="muted">tick yours</span>'}</div></div></div>`;
-    if (give.length && get.length) h += tmVerdict(M, them, give, get, L, false);
+    if (missNo) h += missNo; else if (give.length && get.length) h += tmVerdict(M, them, give, get, L, false);
     const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {};
       const best = M.ctx.cats.filter(c => cv[c] != null && !(M.ctx.punt || []).includes(c)).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(c => LB(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1));
       const gl = p.ros && p.ros.g != null ? p.ros.g + ' games left' : ''; const yr = M.yrank && M.yrank(id);
       return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' of 99' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
-        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${best.length ? `<div><span>Best in</span>${best.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr ? `<div><span>Yahoo rank</span>${yr}</div>` : ''}</div></details>`; };
+        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99 · ${o.how}, ${esc(ago(o.at))}${otherLine(o) ? '<br>' + esc(otherLine(o)) : ''}</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${best.length ? `<div><span>Best in</span>${best.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr ? `<div><span>Yahoo rank</span>${yr}</div>` : ''}</div></details>`; };
     const sortIn = a => a.sort((x, y) => (y.inDeal - x.inDeal) || ((y.o ? y.o.you : -99) - (x.o ? x.o.you : -99)));
     const theirs = sortIn(team.ids.map(id => ({ id, inDeal: get.includes(id), o: give.length === 1 ? o1(M, give[0], id) : bestOf(me.ids.map(g => o1(M, g, id))) })));
     const mine = sortIn(me.ids.map(id => ({ id, inDeal: give.includes(id), o: bestOf(team.ids.map(t => o1(M, id, t))) })));
     h += `<div class="tch"><span>${esc(name)}</span><span class="sub">${give.length === 1 ? 'one-for-one for ' + nm(give[0]) : 'best one-for-one for you'}</span></div><div class="tcl">${theirs.map(x => row(x.id, false, x.o, x.inDeal)).join('')}</div>`;
     h += `<div class="tch"><span>Your roster</span><span class="sub">best one-for-one with ${esc(name)}</span></div><div class="tcl">${mine.map(x => row(x.id, true, x.o, x.inDeal)).join('')}</div>`;
-    h += `<div class="sub tcf">Numbers are Trade Monster's "Find Trades" (read once a day${M.tm && M.tm.ts ? ', ' + esc(ago(M.tm.ts)) : ''}): category matchups won out of 99 a week. Green: you gain. Red: you lose. Grey 0: no change. No number: Trade Monster doesn't pair him at his trade value. Tick players on Yahoo for Analyze Trade on the whole deal.</div>`;
+    h += `<div class="sub tcf">Numbers are Trade Monster's one-for-ones, category matchups won out of 99 a week: Find Trades (read once a day${M.tm && M.tm.ts ? ', last ' + esc(ago(M.tm.ts)) : ''}), or Analyze Trade where it scored the same swap more recently on the same rosters. Open a player to see which. Green: you gain. Red: you lose. Grey 0: no change. No number: Trade Monster doesn't pair him at his trade value. Tick players on Yahoo for Analyze Trade on the whole deal.</div>`;
     return h; }
   // ---- add/drop card (7.52.0): Basketball Monster's Trade Monster, like the Pickups page. Each possible drop's number is its daily
   // "Find Free Agents" (M.board.you); the drop on Yahoo's screen (or the best one) is asked live of "Analyze Add/Drop" (M.anaAdd).
@@ -402,5 +428,5 @@
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
     return h + '</div>';
   }
-  root.CTX = { tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { tmReading, otherLine, tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

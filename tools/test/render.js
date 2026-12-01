@@ -35,6 +35,9 @@ async function render(store, opt) { opt = opt || {};
   if (opt.stub) opt.stub(w); // a test may replace page functions (for example the live Trade Monster call) before the first render
   const settle = ms => new Promise(z => setTimeout(z, ms || 300)); await settle(600);
   const $ = s => w.document.querySelector(s); const text = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
+  // a test may act on the open page: click, or change storage the way the background does (onChanged), then read it without a click
+  if (opt.during) await opt.during(w, { settle, text: () => text($('#out')), click: async sel => { const b = $(sel); if (b) b.click(); await settle(400); return !!b; },
+    fire: async ch => { Object.entries(ch).forEach(([k, v]) => { ST[k] = v; }); listeners.forEach(f => f(Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, { newValue: v }])), 'local')); await settle(600); } });
   const tabs = [...w.document.querySelectorAll('#bnav [data-tab]')].map(b => b.dataset.tab); const pages = {};
   const keep = key => { const out = $('#out'); pages[key] = { html: out ? out.innerHTML : '', text: text(out), broken: /Something went wrong/.test(text(out)) };
     if (opt.dump) { fs.mkdirSync(opt.dump, { recursive: true }); fs.writeFileSync(path.join(opt.dump, (opt.name || 'normal') + '-' + key.replace(':', '-') + '.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="' + path.join(FF, 'theme.css').replace(/\\/g, '/') + '"><body class="app"><div class="w"><div id="out">' + (out ? out.innerHTML : '') + '</div></div><nav class="bnav">' + ($('#bnav') ? $('#bnav').innerHTML : '') + '</nav></body>'); } };

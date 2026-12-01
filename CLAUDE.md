@@ -516,3 +516,22 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
 - One Trade Monster reading per swap (owner, 1 Dec): every Analyze Trade answer is saved (`tmx:<lid>`, key `give>get[-drop]`, 3 days; `bbmAnalyze` in sync.js, so asks from the PC panel and the phone both count). `tmDeals` (season.js) and `o1` (context.js) use it in place of the Find Trades number when it is newer than that player's Find Trades read; each swap line names the read and its age. Test: t_one_reading.
 - Phone page: coming back to it after a minute re-reads the PC's copy (`phone-refresh`); settings changed on the phone (`sset:`, `activeLeague`) are kept in the phone's localStorage and laid over every copy (shim.js). Before this, an iPhone home-screen page kept a days-old copy (it showed Castle for White at an old +5 / 0).
 - Full lineups (owner, 1 Dec, 8.9.2): a spot Basketball Monster's starters leave free (one of them out or on the injured list on Yahoo, or none fits the spot) goes to a benched player with a game, healthy before questionable, highest Basketball Monster rest-of-season value (`ros.lv`) first (`resolveDay`, `fill`). Replaces step 7's "Sixth Man doesn't fill it". Found when Basketball Monster had Jalen Duren (Yahoo injured list) active on Wed 2 Dec and the page benched Stephon Castle with a spot empty. Test: t_lineup sections 3 and 4.
+
+## Trade readings, coverage and exact asks (1 Dec, from GPT/Codex's review of 8.9.2; not released)
+- One reading rule, every view: `CTX.tmReading` (context.js) for Finder, Trade block, Roster and Yahoo's trade page. Find Trades' row,
+  unless Analyze Trade scored the same swap (same players, no drop) more recently and its saved evidence (your roster, league rosters,
+  Yahoo settings: `inputs`, now saved in `tmx:` with the team) doesn't differ from the list's (`inputsBy`). An answer on different
+  rosters is shown beside the list number ("Also Trade Monster Analyze Trade ..."), never mixed in. Basketball Monster's own settings
+  can't be read, so they are never confirmed. Each line names its reading and its retrieval time; a failed refresh keeps the player's
+  own earlier time and says so. A saved `tmx:` answer redraws open panels (`tmx:` in the onChanged lists).
+- Exact card (`exactResult`): a saved answer for the same deal under 2.5 h old is shown at once instead of asking again; while
+  rechecking, the earlier answer stays with "Checking this deal again"; the request wait is shown ("Trade Monster took N s").
+- Nothing hidden for space: Finder tiers past 12, more than three swaps with one team, every flagged swap, swaps under your minimum
+  and rows without numbers are all reachable. A player paired with several of yours lists each pairing. Wording names your filters
+  ("Your filters:", "Highest for you that passes your filters") instead of "best deal", "worth asking", "no deal that helps".
+- Analyze Trade is never asked about part of a deal (a ticked player Sixth Man can't match) or a roster you can't have (more players
+  in than your open spots, `openSpots`, without a named drop). The builder lets you skip the drop when you have room. `bbmAnalyze`
+  checks the returned page still has the team and every player set as asked (`dealOff`; a select it doesn't show can't be checked,
+  `checked: false` says so) and puts Basketball Monster's selected league back if it switched it (`leagueBack`, asks only).
+- Not verified live: that Basketball Monster's Analyze Trade page keeps the selects as posted (standard ASP.NET; if it doesn't,
+  every ask fails loudly with "did not analyze the whole deal"). Test: t_trades (made-up league).

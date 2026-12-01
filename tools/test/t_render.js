@@ -60,9 +60,9 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   if (!roster || /Waiting for Basketball Monster's Analysis Monster/.test(roster.text)) { console.log('  - Strategy checks skipped: no Analysis Monster in this store (use Download test data)'); continue; }
   ok(!P['trades:moves'], 'no Best trades page (removed in 8.2.0: the Trade block shows its swaps)');
   // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
-  if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')]; const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
+  if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')].filter(r => !r.closest('details[data-k^="tmlow"]')); // swaps under the minimum are listed in their own fold const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
     ok(rows.map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block clears +3 of 99 (' + rows.length + ')');
-    const real = rows.filter(r => !r.closest('details') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
+    const real = rows.filter(r => !r.closest('details') && !/Your filters:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
   // labels on your players: the drop reads "A free agent does more"
   const lab = {}; [P['trades:roster'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
     let row = el.parentElement; while (row && row !== d && !row.querySelector('b')) row = row.parentElement; const who = row && row.querySelector('b') ? tx(row.querySelector('b')) : null; if (who && !lab[who]) lab[who] = t; }); });
@@ -121,5 +121,5 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
       ok(cards.every(c => c.querySelectorAll('.bverd').length === 1), 'every card has one verdict line');
       ok(cards.every(c => /Ranks ?Yahoo/.test(tx(c))), 'every card shows his Yahoo and Basketball Monster ranks, no trade chip verdict');
       ok(!cards.some(c => /Trade chip|Looking for|Players who fit/.test(tx(c))), 'no trade chip, Looking for or Players who fit (retired 29 Nov)');
-      const unread = cards.filter(c => /hasn't read him yet/.test(tx(c.querySelector('.bverd')))); ok(unread.every(c => !/No Trade Monster swap for him adds/.test(tx(c))), 'an unread player never gets "no swap adds" (' + unread.length + ' unread of ' + Object.keys(tm).length + ' read)'); } }
+      const unread = cards.filter(c => /hasn't read him yet/.test(tx(c.querySelector('.bverd')))); ok(unread.every(c => !/returned no swaps|none reaching your/.test(tx(c))), 'an unread player never gets "no swaps" or "none reaching your minimum" (' + unread.length + ' unread of ' + Object.keys(tm).length + ' read)'); } }
   console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0); })();

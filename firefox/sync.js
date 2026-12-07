@@ -90,7 +90,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (el.tagName === 'SELECT') { const o = el.querySelector('option[selected]') || el.querySelector('option'); if (o) b.append(n, o.getAttribute('value') != null ? o.getAttribute('value') : o.textContent); return; }
       b.append(n, el.getAttribute('value') != null ? el.getAttribute('value') : (t === 'checkbox' || t === 'radio' ? 'on' : (el.textContent || '')));
     });
-    Object.entries(over || {}).forEach(([k, v]) => b.set(k, v)); if (click) b.set(click[0], click[1]);
+    Object.entries(over || {}).forEach(([k, v]) => v === null ? b.delete(k) : b.set(k, v)); if (click) b.set(click[0], click[1]);
     return b;
   }
   const val = (d, id) => { const s = d.querySelector('select[name="' + id + '"], input[name="' + id + '"]') || d.getElementById(id); if (!s) return null; if (s.tagName === 'SELECT') { const o = s.querySelector('option[selected]'); return o ? o.getAttribute('value') : null; } return s.getAttribute('value'); };
@@ -219,8 +219,25 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const lo = opts.find(o => o.name === strip(league)) || opts.find(o => strip(league).indexOf(o.name) === 0 || o.name.indexOf(strip(league)) === 0);
     if (!lo) { trace(tag + ' league', false, 'BBM leagues: ' + opts.map(o => o.name).join(', ')); throw new Error('Basketball Monster has no league called "' + league + '"'); }
     if (val(d, 'pageTitleRowLeague') !== lo.id) d = await postAt(url, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league');
+    if (url === TM) { const rs = rosBox(d); if (rs && !rs.hasAttribute('checked')) { d = await postAt(url, d, { __EVENTTARGET: rs.getAttribute('name'), [rs.getAttribute('name')]: rs.getAttribute('value') || 'on' }, null, tag + ' rest of season');
+      const r2 = rosBox(d); trace(tag + ' rest of season', !!(r2 && r2.hasAttribute('checked')), 'Trade Monster was left on a date range: ticked Rest of Season again');
+      if (!(r2 && r2.hasAttribute('checked'))) throw new Error("Trade Monster's Rest of Season box could not be ticked again"); } }
     return d;
   }
+  // Trade Monster's "Rest of Season" box (unticked = a future date range: owner's screenshots, 7 Dec): found by its words, never its id
+  function rosBox(d) { return [...d.querySelectorAll('input[type=checkbox]')].find(el => { const id = el.getAttribute('id'); const lab = id && d.querySelector('label[for="' + id + '"]');
+    const near = (lab ? lab.textContent : '') + ' ' + ((el.parentElement || {}).textContent || '') + ' ' + ((el.nextSibling || {}).textContent || '');
+    return /Rest of Season/i.test(near) && !/Replacement|Good Health|Monster Bar|Punt/i.test((lab ? lab.textContent : '') || ((el.nextSibling || {}).textContent || '')); }) || null; }
+  // the two date fields of the range (start, end), and how this page writes a date (ISO for date inputs; else d/m or m/d, told apart by today's start)
+  function rangeBoxes(d) { const f = [...d.querySelectorAll('input')].filter(el => { const t = (el.getAttribute('type') || '').toLowerCase(), v = el.getAttribute('value') || '', n = el.getAttribute('name') || '';
+      return n && (t === 'date' || (t === 'text' && /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(v))); }); return f.length >= 2 ? f.slice(0, 2) : null; }
+  function dateWriter(sample, today) { if (!sample || /^\d{4}-\d{2}-\d{2}$/.test(sample)) return iso => iso;
+    const m = sample.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/); if (!m) return null; const [y, mo, da] = today.split('-').map(Number);
+    const dm = +m[1] === da && +m[2] === mo, md = +m[1] === mo && +m[2] === da; const sep = sample.match(/[/.-]/)[0], pad = m[1].length === 2;
+    const two = v => pad ? String(v).padStart(2, '0') : String(v); void y;
+    if (dm && !md) return iso => { const [a, b, c] = iso.split('-'); return two(+c) + sep + two(+b) + sep + a; };
+    if (md && !dm) return iso => { const [a, b, c] = iso.split('-'); return two(+b) + sep + two(+c) + sep + a; };
+    return null; }
   const r3 = x => x == null ? null : Math.round(x * 1000) / 1000;
   function projectionRows(rows, full) {
     const out = {};
@@ -354,9 +371,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const out = [];
     for (const tm of teams) {
       try { const d = html(await req(`${YH}/nba/${lid}/${tm.tid}`, null, 'Yahoo roster ' + tm.tid)); const t = teamPage(d); t.observed = Date.now();
-        // owner's rule (25 Nov): Yahoo's Current rank only, never Pre-Season. It's on the team page's "Average Stats" view: follow
-        // Yahoo's own link to it (by its words), else the same view by its address. Every Yahoo rank the add-on uses comes from here.
-        if (!Object.keys(t.ranks).length) { const a = [...d.querySelectorAll('a')].find(x => /^\s*Average Stats\s*$/i.test(x.textContent || '')); const href = a && a.getAttribute('href');
+        // owner's rules: Yahoo's Current rank only, never Pre-Season (25 Nov), and always the "Average Stats" view's (7 Dec): the
+        // default view's Current is on season totals, so missed games pull a player down. Follow Yahoo's own link to that view (by its
+        // words), else the same view by its address. No Average Stats rank = no rank. Every Yahoo rank the add-on uses comes from here.
+        t.ranks = {}; { const a = [...d.querySelectorAll('a')].find(x => /^\s*Average Stats\s*$/i.test(x.textContent || '')); const href = a && a.getAttribute('href');
           const now = new Date(), season = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
           const urls = [href && !/^(#|javascript:)/i.test(href) ? new URL(href, YH + '/').href : null, `${YH}/nba/${lid}/${tm.tid}?stat1=AS&stat2=AS_${season}`].filter(Boolean);
           for (const u of urls) { try { const r = parseRanks(html(await req(u, null, 'Yahoo average stats ' + tm.tid))); if (Object.keys(r).length) { t.ranks = r; break; } } catch (e) { if (e.auth) throw e; } } }
@@ -712,6 +730,30 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       coverage: { expected: mine.length, fresh, retained: pending.filter(id => read[id] || batchRead[id]).length, pending } };
   }
   // Trade Monster's "Analyze Add/Drop" for one pickup (the Yahoo add card): your Win% before and after, x 99. No drop: a plain add.
+  // Find Free Agents over the next N days (owner, 7 Dec: pickups on 7, 14 and 21 days as well as the rest of the season). Trade Monster's
+  // own Win% change for that range: untick Rest of Season, set the dates, ask for each of your players, then tick it again. A page that
+  // doesn't show the range we set is a failure, never a rest-of-season number filed under a horizon.
+  async function bbmFAsRange(y0, days) { const start = usToday(), end = addDay(start, days - 1); const tag = 'Find Free Agents ' + days + ' days';
+    let d = await bbmOpen(TM, y0.league, tag); const rs = rosBox(d); if (!rs) throw new Error("Trade Monster's Rest of Season box wasn't found");
+    const rn = rs.getAttribute('name'); const out = {}, read = {}, pending = [];
+    try {
+      d = await postAt(TM, d, { __EVENTTARGET: rn, [rn]: null }, null, tag + ' date range');
+      const bx0 = rangeBoxes(d); if (!bx0) throw new Error("Trade Monster's date range fields weren't found");
+      const w = dateWriter(bx0[0].getAttribute('value'), start); if (!w) throw new Error("Trade Monster's date format wasn't recognised: " + bx0[0].getAttribute('value'));
+      const dates = { [bx0[0].getAttribute('name')]: w(start), [bx0[1].getAttribute('name')]: w(end), [rn]: null };
+      const mine = [...new Set([...d.querySelectorAll('select[name^="DD1"]')].map(x => x.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))];
+      if (!mine.length) throw new Error('No roster players were available to check');
+      for (const id of mine) {
+        try { const r = await postAt(TM, d, Object.assign({ ['DD1' + id]: 'Drop', DD2: '0' }, dates), ['FINDFREEAGENTS', 'Find Free Agents'], tag + ' ' + id);
+          const b = rangeBoxes(r), on = rosBox(r); const okRange = b && b[0].getAttribute('value') === w(start) && b[1].getAttribute('value') === w(end) && !(on && on.hasAttribute('checked'));
+          const rows = okRange ? parseFF(r) : null; if (!okRange) trace(tag + ' ' + id, false, 'the page did not keep the date range ' + start + ' to ' + end);
+          if (rows) { out[id] = rows; read[id] = Date.now(); } else pending.push(id);
+        } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); pending.push(id); } }
+      trace(tag, !pending.length, (mine.length - pending.length) + ' of ' + mine.length + ' drops checked, ' + start + ' to ' + end);
+      return { ts: Date.now(), days, start, end, by: out, read, coverage: { expected: mine.length, fresh: mine.length - pending.length, retained: 0, pending } };
+    } finally { // owner's rule: Basketball Monster's settings are put back after every read
+      try { const d2 = await bbmGet(TM, tag + ' restore'); const back = rosBox(html(d2)); if (back && !back.hasAttribute('checked')) await bbmOpen(TM, y0.league, tag + ' restore'); }
+      catch (e) { trace(tag + ' restore', false, e.message); } } }
   async function bbmAnalyzeAdd(y0, add, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop');
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent); if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
     if (!d.querySelector('select[name="DD0' + add + '"]')) d = await postAt(TM, d, { __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, null, 'Analyze Add/Drop list');
@@ -867,7 +909,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         else st.nextErr = 'next opponent not found on Yahoo';
       }
       // league rosters and Yahoo's Current ranks: every full sync when 6 hours old; with no Current ranks yet, any sync (at most hourly)
-      { const sc0 = all['lgscan:' + y.lid], noRk = !sc0 || sc0.rk !== 'current';
+      { const sc0 = all['lgscan:' + y.lid], noRk = !sc0 || sc0.rk !== 'avg';
         if ((mode === 'full' && (old('lgscan:' + y.lid) || noRk || !(sc0.teams || []).some(t => t.players && t.players.length))) || (noRk && (!sc0 || !sc0.rkTry || Date.now() - sc0.rkTry > 3600e3))) { log('league rosters'); let teams = null;
           const standings = (all['ystand:' + y.lid] || {}).teams || [];
           const tl = standings.length ? standings : m.teams || [];
@@ -880,8 +922,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const okScan = teams && teams.filter(t => t.players.length >= 10).length >= Math.max(4, teams.length - 1);
           // loud: with no Current rank every trade's Yahoo check is skipped (never fall back to Pre-Season)
           const nr = teams ? teams.reduce((a, t) => a + Object.keys(t.ranks || {}).length, 0) : 0; if (teams) trace('Yahoo Current ranks', nr > 0, nr + ' players ranked' + (nr ? '' : ": no Current rank found on Yahoo's team pages (Average Stats)"));
-          // rk: the ranks are Yahoo's Current (older copies held Pre-Season, which the panel never uses); rkTry paces the retries
-          if (okScan || (teams && !sc0)) await put({ ['lgscan:' + y.lid]: { ts: Date.now(), league: y.league, teams, started, complete, myTid: y.tid, rk: nr ? 'current' : null, rkTry: Date.now() } });
+          // rk 'avg': Yahoo's Current rank on the Average Stats view (older copies held Pre-Season or the season-totals Current: the panel ignores them); rkTry paces the retries
+          if (okScan || (teams && !sc0)) await put({ ['lgscan:' + y.lid]: { ts: Date.now(), league: y.league, teams, started, complete, myTid: y.tid, rk: nr ? 'avg' : null, rkTry: Date.now() } });
           else await put({ ['lgscan:' + y.lid]: Object.assign({}, sc0, { rkTry: Date.now() }, teams ? { bad: teams.map(t => t.players.length).join(' ') } : {}) }); } }
       if (mode === 'full') {
         // last week's result for the track record (once, after the week ends)
@@ -923,6 +965,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3;
           if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry, await resultInputs()) }); }
             catch (e) { trace('Find Free Agents', false, e.message); } } }
+        // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days, each re-read after 12 hours, one horizon per sync pass
+        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const due = [7, 14, 21].filter(n => !H[n] || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
+            .sort((a, b) => ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
+          if (due.length) { const n = due[0]; try { log('Find Free Agents ' + n + ' days'); const r = await bbmFAsRange(y, n); const cur = ((await ST().get(hk))[hk]) || {};
+              await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign(r, { attempt: Date.now() }) }) }); }
+            catch (e) { trace('Find Free Agents ' + n + ' days', false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message }) }) }); } } }
         if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
       }
       // the league week by week: the regular-season schedule (once) and every team's category results for each finished week
@@ -1002,7 +1050,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const y = all['yr:' + l.lid]; ck(l.league + ': Yahoo roster', y && y.rows && y.rows.length >= 10, y && y.rows ? y.rows.length + ' players' : 'missing');
       // owner's rule (25 Nov): trades are judged on Yahoo's Current rank, never Pre-Season; without it the Yahoo checks can't run
       { const sc = all['lgscan:' + l.lid] || {}; const nr = (sc.teams || []).reduce((a, t) => a + Object.keys(t.ranks || {}).length, 0);
-        ck(l.league + ': Yahoo Current ranks', sc.rk === 'current' && nr >= 50, sc.rk === 'current' ? nr + ' players' : "not read yet from Yahoo's Average Stats view"); }
+        ck(l.league + ': Yahoo Current ranks', sc.rk === 'avg' && nr >= 50, sc.rk === 'avg' ? nr + ' players' : "not read yet from Yahoo's Average Stats view"); }
       // this week's Matchup Monster copy: both rosters, and the free agents the pickups are chosen from
       const t0 = usToday(); const m = Object.keys(all).filter(k => k.startsWith('mmw:' + l.league + ':') && all[k] && all[k].start <= t0 && all[k].end >= t0).map(k => all[k]).sort((a, b) => b.ts - a.ts)[0] || all['mm:' + l.league];
       const ros = m && m.players ? m.players.filter(p => p.type !== 'fa').length : 0, fas = m && m.players ? m.players.filter(p => p.type === 'fa').length : 0;
@@ -1073,5 +1121,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

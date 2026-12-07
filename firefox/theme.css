@@ -1112,3 +1112,6 @@ details.pr.frow>summary{display:block;list-style:none}details.pr.frow>summary::-
 details.pr.frow .ld{margin-top:10px}
 @media (prefers-color-scheme:dark){.frh .fnum.a{color:var(--warn)}}
 details.ftier>summary b{color:var(--ink);font:600 19px/1.3 var(--body)}
+/* pickup horizon switch (owner, 7 Dec): 7 / 14 / 21 days / rest of season, at the top of Pickups */
+.hzc{padding:12px 14px}.hzh{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-bottom:8px}.hzh b{font-size:14px}.hzh .sub{margin:0}
+.hzseg{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}.hzseg button{min-height:40px;white-space:nowrap}

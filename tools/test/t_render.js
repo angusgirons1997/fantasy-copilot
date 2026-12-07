@@ -37,14 +37,15 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   const add = tx(top.querySelector('.l1 b')); const dropEl = top.querySelector('.ld > .sub:first-child > b'); const drop = tx(dropEl); const faNames = [...pl.querySelectorAll('details.pr.fa .l1 b')].map(tx);
   console.log(`  Players #1: ${add}, drop ${drop}`);
   // Week brief
-  const brief = frag(P.week && P.week.html); const rl = brief && [...brief.querySelectorAll('.brief .brow')].map(tx).find(t => /Roster:/.test(t));
+  const brief = frag(P.week && P.week.html); // the Matchup page's roster line: the old brief's "Roster:" row, or (Stitch redesign) "Do this today"'s lead or its Best pickup step
+  const rl = brief && ([...brief.querySelectorAll('.brief .brow')].map(tx).find(t => /Roster:/.test(t)) || [...brief.querySelectorAll('.today li, .today .tdl, .today h3')].map(tx).find(t => /pickup|^Add /i.test(t)));
   const headline = pl.querySelector('.fal:not(.dropc) .hl'); const hl = tx(headline); const actionable = /^Add /.test(hl);
   const none = /No free agent clears your bar/.test(hl), open = /empty roster spot/.test(hl);
   const reason = /Yahoo weekly add limit reached|One add reserved for injuries|Your planning limit is reached|No adds left under the current limit/;
   const unavailable = /is the top pickup/.test(hl) && tx(headline.nextElementSibling).match(reason);
   const review = /^Review timing for /.test(hl);
   if (open) ok(!drop && (!rl || !/, drop /.test(rl)), 'an empty roster spot: Players and the Week brief name no drop', rl + ' | Players: ' + hl);
-  if (unavailable) ok(has(rl || '', add) && has(rl || '', drop) && (rl || '').includes(unavailable[0]),
+  if (unavailable) ok(has(rl || '', add) && has(rl || '', drop) && (rl || '').toLowerCase().includes(unavailable[0].toLowerCase()),
     'Week and Pickups name the same option and the same add constraint', rl + ' | Players: ' + hl);
   else if (review) ok(/review timing/.test(rl || '') && has(rl, add), 'Week and Pickups request a timing decision', rl + ' | Players: ' + hl);
   else if (/Roster:\s*add |\. Next: /i.test(rl || '')) ok(actionable && has(rl, add) && has(rl, drop),
@@ -61,7 +62,10 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   ok(!P['trades:moves'], 'no Best trades page (removed in 8.2.0: the Trade block shows its swaps)');
   // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
   if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')]; const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
-    ok(rows.map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block clears +3 of 99 (' + rows.length + ')');
+    // trade bar as tiers (owner, 7 Dec): small gains sit in their own fold; every other swap clears +3, and no swap shown costs you
+    const inSmall = r => { const f = r.closest('details[data-k^="tmsm"]'); return !!f; };
+    ok(rows.filter(r => !inSmall(r)).map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block outside Small gains clears +3 of 99 (' + rows.length + ')');
+    ok(rows.map(r => n99(r, 'You')).every(v => v > 0), 'no swap on the block costs you');
     const real = rows.filter(r => !r.closest('details') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
   // labels on your players: the drop reads "A free agent does more"
   const lab = {}; [P['trades:roster'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;

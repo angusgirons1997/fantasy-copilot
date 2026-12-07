@@ -538,3 +538,28 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
   old override still shows with "Use Yahoo's").
 - Yahoo-page cards: fonts and colours only.
 - Renders: `capture.js`/`shoot.js` in the session scratchpad compared with Stitch's own screenshots, light and dark, 390 px.
+
+## Owner's review, 7 Dec 2026 (not released)
+- **Yahoo ranks:** always the team page's "Average Stats" view (`yLeague` reads it for every team, one extra Yahoo page per team per
+  roster read). The default view's Current rank is on season totals, so missed games pulled players down; it is never used. No
+  Average Stats rank = no rank. `lgscan.rk = 'avg'` marks these copies; older ones are ignored. Every Yahoo rank shows a BBM rank beside
+  it (`M.brank` in context.js: rest-of-season value order with no punt, the same order as the Trades cards; BBM's own Rank column follows
+  its site's punts). Free agents have no Yahoo rank (not on team pages).
+- **Trade bar as tiers, not a filter** (after a logic review): the realistic swaps that clear the bar are the headline (5, then "Show N
+  more"); clean swaps from +1 up to the bar sit in "Small gains, under your bar · within normal noise" (`tmDeals` `small`, `tgtSmall`,
+  open when nothing clears the bar); swaps that clear the bar but fail a check (they lose more than your limit, Yahoo rank share) sit in
+  "Clear your bar, unlikely to be accepted", never in the headline (the review's example: Giannis for Duncan Robinson, +5 / −10). Nothing
+  clears the bar: the block says so, names the best swap found, that Find Trades only pairs players of about equal value, and Analysis
+  Monster's win rate. Small gains are display only: Roster labels, Do next and the block verdict still need the bar. Finder: a folded
+  "Small gains · under your bar" card. Test: t_render (outside Small gains every block swap clears +3; none costs you).
+- **Pickup horizon** (owner's screenshots, 7 Dec: Trade Monster's "Rest of Season" box, unticked, gives a future date range with
+  start/end dates): `bbmFAsRange` in sync.js reads Find Free Agents over the next 7, 14 and 21 days (`bbmfaH:<lid>`, each re-read after
+  12 hours, one horizon per sync pass, owner OK'd the ~100 extra Basketball Monster loads a day per league). The box is ticked again after
+  every read, and `bbmOpen(TM)` ticks it if any read left it off. A page that doesn't keep the dates we set is a failure, never filed under
+  a horizon. Pickups has a switch (7 days / 14 days / 21 days / Rest of season, `S(lg).hz`, `faFor`): every page reads that list (Pickups,
+  Do this today, Lineup, Who to drop, roster labels); a horizon not read yet falls back to rest of season and says so. Open roster spot
+  plain adds are still scored on rest of season. Not yet seen live: the box and date fields are found by their words and values (no saved
+  markup); the first live sync's status line shows it. Test: t_horizon (fake Trade Monster).
+- **Top half is never a suggested drop** (owner, 7 Dec): top half of every rostered player on Basketball Monster's rest-of-season value,
+  no punt (`b.top` in `boardFor`), whatever the horizon, unless the free agent coming in ranks higher on that value. Who to drop lists them
+  as "Top half of the league", never chosen for you; the roster's "A free agent does more" follows the same rule. "1 add left" grammar.

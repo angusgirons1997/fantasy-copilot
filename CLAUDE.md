@@ -539,7 +539,7 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
 - Yahoo-page cards: fonts and colours only.
 - Renders: `capture.js`/`shoot.js` in the session scratchpad compared with Stitch's own screenshots, light and dark, 390 px.
 
-## Owner's review, 7 Dec 2026 (not released)
+## Owner's review, 7 Dec 2026 (released as 9.1.0)
 - **Yahoo ranks:** always the team page's "Average Stats" view (`yLeague` reads it for every team, one extra Yahoo page per team per
   roster read). The default view's Current rank is on season totals, so missed games pulled players down; it is never used. No
   Average Stats rank = no rank. `lgscan.rk = 'avg'` marks these copies; older ones are ignored. Every Yahoo rank shows a BBM rank beside
@@ -563,3 +563,21 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
 - **Top half is never a suggested drop** (owner, 7 Dec): top half of every rostered player on Basketball Monster's rest-of-season value,
   no punt (`b.top` in `boardFor`), whatever the horizon, unless the free agent coming in ranks higher on that value. Who to drop lists them
   as "Top half of the league", never chosen for you; the roster's "A free agent does more" follows the same rule. "1 add left" grammar.
+- **Header and dock** (item 4): the league picker is a "Select league" button opening a list of the leagues with a tick on the
+  active one (`#lgBtn`/`#lgMenu`, `lgopt`; closes on a tap outside or Escape). Under 400 px its label sits on two lines so it never
+  covers the sync orb. The dock is bigger (60 px buttons, 13 px labels, 26 px icons) and near-solid (`--panel` 96%).
+- **Names never split by a pill** (owner rule): a player's name and its number share the first line; every pill (injury status,
+  "One add reserved for injuries", Recent add, You +N · them −N when it can't fit) goes underneath (theme.css block "pills never
+  share a line"). Names are never cut with "…", and a name inside a sentence (`.ln b`) stays on one line.
+- **Trades, player-first** (item 5): Trades = Your players / Finder. Roster and Trade block are one list (`STAB 'players'`; old
+  'roster'/'block' map to it, a block link opens it filtered). Each row: his read chip, injury and analyst tags, "On the block", and
+  his best Find Trades swap ("Swap +N": green when it clears your bar, grey for a small gain, none when unread). Tapping a row opens
+  his sheet (`details.tpr`): block toggle, ranks, the read lines, the one verdict, Trade Monster's swaps in tiers with Expand this
+  deal (the deal builder opens inside the sheet), then Projections. "All / On the block" is a filter (`S(lg).trf`). The Matchup
+  line reads "Trade swap for X" and opens X's sheet. No separate "create a trade" page yet.
+- **Create a trade** (owner, 7 Dec): Trades = Your players / Create a trade / Finder. Pick any team (the list folds to one line with
+  Change team), tick up to three players a side (`CT_MAX`), each list in Basketball Monster's rest-of-season value order, six then
+  Show more. Getting one more than you give needs a drop (Trade Monster takes one drop, so two more is refused with a note). Ask
+  Trade Monster sends exactly that deal, once, through `anaOn` / `bbmAnalyze` (phone: the PC's queue); the answer is `tmVerdict`.
+  Nothing is suggested by Sixth Man. "Create a trade with him" on a player's sheet starts it with him on your side. State `ct` is in
+  memory only. The phone server accepts up to three a side (was two). Test: t_create (made-up league, Trade Monster stubbed).

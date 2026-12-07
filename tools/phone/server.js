@@ -18,7 +18,7 @@ const sameSite = q => { const o = q.headers.origin; if (!o) return false; try { 
 const fromAddon = q => /^moz-extension:\/\//.test(q.headers.origin || '');
 function readJson(q, done) { const parts = []; let n = 0; q.on('data', c => { n += c.length; if (n < 2e7) parts.push(c); }); q.on('end', () => { try { done(JSON.parse(Buffer.concat(parts).toString('utf8'))); } catch (e) { done(null); } }); }
 function validAsk(j) { return !!j && typeof j.lid === 'string' && j.lid.length < 20 && typeof j.league === 'string' && j.league.length < 120 && typeof j.them === 'string' && j.them.length < 120 &&
-  [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 2 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)); }
+  [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 3 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)); }
 function handle(q, r) {
   // the add-on has no host permission for this server, so Firefox lets it read a reply only when the reply allows its origin
   const send = (code, body, type) => { r.writeHead(code, Object.assign({ 'content-type': type || 'text/plain', 'cache-control': 'no-store' }, fromAddon(q) ? { 'access-control-allow-origin': q.headers.origin } : {})); r.end(body); };

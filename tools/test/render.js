@@ -52,6 +52,7 @@ async function render(store, opt) { opt = opt || {};
     // the League page's standings tabs (Current, Still to win, Projected final), clicked like a user would
     const stn = [...w.document.querySelectorAll('#out [data-stntab]')].map(x => x.dataset.stntab);
     for (const s of stn) { const sb = $(`#out [data-stntab="${s}"]`); if (sb) sb.click(); await settle(400); keep(t + ':stn-' + s); } }
+  if (opt.after) await opt.after(w, settle); // a test may drive the page further (clicks) before it closes
   w.close(); return { tabs, pages, errors, writes };
 }
 module.exports = { render, variant };

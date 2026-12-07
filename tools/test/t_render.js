@@ -57,18 +57,18 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   if (unavailable || review) ok(!s1, 'Team stages no pickup while it is unavailable or up for review', tx(s1));
   else if (s1) ok(has(tx(s1), add) && has(tx(s1), drop), 'Team step 1 is the same pickup and drop', tx(s1)); else ok(!rl || !/Add .* now/.test(rl), 'no Team step 1, and the Week brief isn\'t asking for an add now', rl);
   // Strategy
-  const block = P['trades:block'], roster = P['trades:roster'], finder = P['trades:finder'];
+  const block = P['trades:players'], roster = P['trades:players'], finder = P['trades:finder'];
   if (!roster || /Waiting for Basketball Monster's Analysis Monster/.test(roster.text)) { console.log('  - Strategy checks skipped: no Analysis Monster in this store (use Download test data)'); continue; }
-  ok(!P['trades:moves'], 'no Best trades page (removed in 8.2.0: the Trade block shows its swaps)');
+  ok(!P['trades:moves'] && !P['trades:block'] && !P['trades:roster'], 'one Your players page (Roster and Trade block merged 7 Dec; Best trades removed in 8.2.0)');
   // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
   if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')]; const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
     // trade bar as tiers (owner, 7 Dec): small gains sit in their own fold; every other swap clears +3, and no swap shown costs you
     const inSmall = r => { const f = r.closest('details[data-k^="tmsm"]'); return !!f; };
     ok(rows.filter(r => !inSmall(r)).map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block outside Small gains clears +3 of 99 (' + rows.length + ')');
     ok(rows.map(r => n99(r, 'You')).every(v => v > 0), 'no swap on the block costs you');
-    const real = rows.filter(r => !r.closest('details') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
+    const real = rows.filter(r => !r.closest('details.more') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
   // labels on your players: the drop reads "A free agent does more"
-  const lab = {}; [P['trades:roster'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
+  const lab = {}; [P['trades:players'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
     let row = el.parentElement; while (row && row !== d && !row.querySelector('b')) row = row.parentElement; const who = row && row.querySelector('b') ? tx(row.querySelector('b')) : null; if (who && !lab[who]) lab[who] = t; }); });
   // (the label means a top-10 free agent clears your pickup bar in his place: only then, and only when there is a drop)
   if (drop && actionable) ok(['A free agent does more'].concat(SELL).includes(lab[drop]), `the drop (${drop}) reads "A free agent does more"`, 'reads: ' + (lab[drop] || 'no label found'));
@@ -118,7 +118,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   // never gets "no swap adds"
   { const st = JSON.parse(JSON.stringify(base)); const yk = Object.keys(st).find(k => k.startsWith('yr:') && st[k] && st[k].league === st.activeLeague) || Object.keys(st).find(k => k.startsWith('yr:') && st[k] && st[k].lid);
     const lg = st[yk].league, lid = st[yk].lid; st.activeLeague = lg; const ids = Object.keys((st['bbmfa:' + lid] || {}).by || {}); st['sset:' + lg] = Object.assign(st['sset:' + lg] || {}, { block: ids });
-    const r = await render(st, { now: rep.at }); const b = r.pages['trades:block']; console.log(`\n=== Trade block, ${ids.length} players on it`);
+    const r = await render(st, { now: rep.at }); const b = r.pages['trades:players']; console.log(`\n=== Trade block, ${ids.length} players on it`);
     if (!b || !ids.length) console.log('  - skipped: no Trade block or no Find Free Agents in this store');
     else { const d = frag(b.html); const cards = [...d.querySelectorAll('.blkc')]; const tm = (st['bbmtm:' + lid] || {}).by || {};
       ok(!r.errors.length && cards.length, 'renders ' + cards.length + ' cards with no page errors', r.errors.join('\n    '));

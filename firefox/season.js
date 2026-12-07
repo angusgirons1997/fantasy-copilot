@@ -608,7 +608,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
     const points = v => (v > 0 ? '+' : '') + v;
     void points; const good = d.you > 0 && d.them >= 0;
-    return `<div class="mvl tmd"><div class="tmh"><span class="tmn">${esc(p.n || d.id)}${injT ? injT(d.id) : ''}${o.team ? ` · ${o.team}` : ''}</span>${o.chip ? `<span class="fk g">${esc(o.chip)}</span>` : ''}</div><div class="tmv ${good ? 'plus' : d.you > 0 ? 'mixed' : 'minus'}">You ${of99(d.you)} · <span class="${d.them >= 0 ? '' : 'minus'}">them ${of99(d.them)}</span> of 99</div>${d.ra || d.rb ? `<div class="sub">Ranks: yours Yahoo ${d.ra || '–'} · BBM ${(M.brank && M.brank(d.give)) || '–'}; his Yahoo ${d.rb || '–'} · BBM ${(M.brank && M.brank(d.id)) || '–'}</div>` : ''}${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
+    return `<div class="mvl tmd"><div class="tmh"><span class="tmn">${esc(p.n || d.id)}${o.team ? ` · ${o.team}` : ''}</span>${injT ? injT(d.id) : ''}${o.chip ? `<span class="fk g">${esc(o.chip)}</span>` : ''}</div><div class="tmv ${good ? 'plus' : d.you > 0 ? 'mixed' : 'minus'}">You ${of99(d.you)} · <span class="${d.them >= 0 ? '' : 'minus'}">them ${of99(d.them)}</span> of 99</div>${d.ra || d.rb ? `<div class="sub">Ranks: yours Yahoo ${d.ra || '–'} · BBM ${(M.brank && M.brank(d.give)) || '–'}; his Yahoo ${d.rb || '–'} · BBM ${(M.brank && M.brank(d.id)) || '–'}</div>` : ''}${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
   // The board selects a long-term pickup. The planner handles lineup fit and timing.
   function boardPick(lg, A) { const B = boardFor(lg); const M = modelFor(lg); if (!B || !M || !B.list.length) return null; const y = yrFor(lg); const s = S(lg);
     { const nx = ynextOf(y); M.L.oppNext = nx && nx.oppTid ? String(nx.oppTid) : null; }
@@ -757,7 +757,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // 3 the best realistic swap (the same list as the Trades page)
     const ss = seasonState(lg);
     if (!ss.tradesShut && M) try { const TD = tmDeals(lg, M); if (TD) { let bt = null; Object.values(TD.by).forEach(x => { const d0 = x.ok[0]; if (d0 && (!bt || Math.min(d0.you, d0.them) > Math.min(bt.you, bt.them))) bt = d0; });
-      if (bt) { const nm = esc((M.P[bt.give] || {}).n || bt.give); items.push({ later: true, line: `Trade block swap for <button class="lnk" data-gostab="trades:block" data-blockadd="${esc(bt.give)}">${nm}</button> (<span class="up">${of99(bt.you)} of 99</span>)` }); } } } catch (e) { console.error('brief trade', e); }
+      if (bt) { const nm = esc((M.P[bt.give] || {}).n || bt.give); items.push({ later: true, line: `Trade swap for <button class="lnk" data-gostab="trades:players" data-blockadd="${esc(bt.give)}">${nm}</button> (<span class="up">${of99(bt.you)} of 99</span>)` }); } } } catch (e) { console.error('brief trade', e); }
     if (ss.tradesShut) items.push({ later: true, line: `Yahoo's trades closed on ${esc(ss.tradeEnd)}` });
     const A = p.adds; const lead = items.find(x => !x.later);
     const quiet = items.filter(x => x.quiet);
@@ -1458,7 +1458,6 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   //    trade bar, or keep. Analyst tags are shown as grey labels and never change a read.
   window.STAB = window.STAB || 'standings';
   const FIT = { costs: ['r', 'A free agent does more'], sell: ['a', 'Trade Monster has a swap'], keep: ['g', 'Keep'] };
-  const GDESC = { keep: 'No pickup or swap beats your bars.', sell: 'A realistic swap clears your trade bar.', costs: 'A free agent beats his spot by your pickup bar.' };
   function strategyState(lg, M) { const STR = window.STRAT; const l = leaguesKnown().find(x => x.league === lg); if (!STR || !l || !M) return null;
     return memo('strat|' + lg, () => { const cats = M.ctx.cats; const punt = M.ctx.punt || [];
       const winNow = STR.catWin(ST['bbmstand:' + l.lid], cats);
@@ -1503,21 +1502,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return `<table class="stt2"><thead><tr><th></th>${cols.map(c => `<th>${c[0]}${c[1].g ? `<i>${c[1].g} g</i>` : ''}</th>`).join('')}</tr></thead><tbody>${cats.map(c => `<tr><td>${esc(window.STRAT.Name(c))}</td>${cols.map(x => `<td>${v(x[1].st, c)}${vol(x[1].st, c)}</td>`).join('')}</tr>`).join('')}${cols[0] && cols[0][1].m ? `<tr><td>Minutes</td>${cols.map(x => `<td>${x[1].m ? (+x[1].m).toFixed(1) : '–'}</td>`).join('')}</tr>` : ''}</tbody></table>`; }
   function strategyCard(lg, M, opt) { const V = strategyState(lg, M); if (!V) return '';
     // Trades holds the trade sub-pages; Season the occasional ones (7.46.0). Each page remembers its own sub-page.
-    const season = opt.page === 'season'; const sub = season ? [['standings', 'Standings'], ['build', 'Build'], ['how', 'How it works']] : [['roster', 'Roster'], ['block', 'Trade block'], ['finder', 'Finder']];
+    const season = opt.page === 'season'; const sub = season ? [['standings', 'Standings'], ['build', 'Build'], ['how', 'How it works']] : [['players', 'Your players'], ['create', 'Create a trade'], ['finder', 'Finder']];
+    // the old Roster and Trade block pages are one list now (owner, 7 Dec); a link to the block opens it filtered
+    if (!season && (window.STAB === 'roster' || window.STAB === 'block')) { if (window.STAB === 'block') S(lg).trf = 'block'; window.STAB = 'players'; }
+    if ((window.STABS || {})[opt.page] === 'roster' || (window.STABS || {})[opt.page] === 'block') window.STABS[opt.page] = 'players';
     const SB = window.STABS = window.STABS || {}; if (sub.some(x => x[0] === window.STAB)) SB[opt.page] = window.STAB; else window.STAB = SB[opt.page] || sub[0][0];
     const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`; let h = '';
     if (season && window.STAB === 'standings') return tabs + standingsPage(lg, M, V);
     if (season && window.STAB === 'how') return tabs + howItWorks(lg);
     if (!V.winNow) return `${tabs}<div class="card strat"><div class="strnone">Waiting for Basketball Monster's Analysis Monster, which comes with the next sync.<span class="skel" style="width:70%"></span><span class="skel" style="width:45%"></span></div></div>`;
     const N = c => esc(NN(c)); const nOpp = Math.max(1, V.rows.length - 1); const beat = w => w == null ? null : Math.round(w * nOpp);
-    const owner = tid => tid ? esc(M.teamName(tid)) : 'Free agent';
     const tagChip = t => t && showTags(lg) ? `<span class="chip plain tagl" title="Basketball Monster analyst tag (general fantasy value, not your build): ${esc(t.text)}">${esc(t.by)}: ${esc(t.tag)}</span>` : '';
-    const dot = k => `<i class="fd ${FIT[k][0]}"></i>`;
-    // one player: a coloured read in words; the stats behind it on tap
-    const playerRow = (r, o) => { o = o || {}; const words = (o.extra || []).concat(fitWords(r, V));
-      return `<details class="pr" data-k="pr${esc(r.id)}"><summary><div class="l1">${r.mine ? dot(r.kind) : ''}<b>${esc(r.n)}</b>${r.mine ? `<span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>` : ''}${r.inj ? `<span class="chip lost">${esc(injChip(r.inj))}</span>` : ''}${tagChip(r.tag)}</div>${o.block != null ? `<button class="blk wide${o.block ? ' on' : ''}" data-block="${esc(r.id)}">${o.block ? 'On the trade block · tap to take off' : 'Put on the trade block'}</button>` : ''}
-        <div class="l2">${words.map(w => `<div class="ln">${w[0] ? `<span>${esc(w[0])}</span> ` : ''}${esc(w[1])}</div>`).join('')}${r.tg ? `<div class="ln${r.g < 0.6 * r.tg ? ' warnl' : ''}"><span>Plays</span> ${Math.min(r.g, r.tg)} of ${r.tg} games left${r.g < 0.6 * r.tg ? ` (projected to miss ${r.tg - r.g})` : ''}</div>` : ''}${o.owner ? `<div class="ln muted">${owner(r.own)}</div>` : ''}</div></summary>
-        <div class="ld">${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left${r.brank ? ' · Basketball Monster rank ' + r.brank : ''}${r.yrank ? ' · Yahoo rank ' + r.yrank : ''}</div>${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</div></details>`; };
     if (window.STAB === 'build') {
       const B = Object.fromEntries(V.cats.map(c => [c, V.punt.includes(c) ? 'punt' : ''])); const N1 = c => N(c).replace(/^./, x => x.toUpperCase()); const me = V.rows.find(r => r.tid === M.L.me);
       const W = V.winNow; // Analysis Monster: the share of teams you're projected to beat in each category
@@ -1542,27 +1537,35 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           <div class="row"><button class="btn small" data-usebuild="${esc(tryP.slice().sort().join(','))}">Use this build</button><button class="btn ghost small" data-tryclear>Clear</button></div></div>`; }
       if (V.miss.length) h += `<div class="sfoot">Not in Basketball Monster's projections: ${esc(V.miss.slice(0, 10).join(', '))}${V.miss.length > 10 ? ' and others' : ''}.</div>`;
       h += '</div>';
-    } else if (window.STAB === 'roster') {
-      const block = S(lg).block || []; const ORD = ['costs', 'sell', 'keep'];
-      const cnt = k => V.mine.filter(r => r.kind === k).length;
-      h += `<div class="card rsum"><div class="h"><span>Your roster</span><span class="sub">${V.mine.length} players</span></div><div class="rchips">${ORD.filter(k => cnt(k)).map(k => `<span class="rchip k-${FIT[k][0]}"><i></i>${FIT[k][1]} · ${cnt(k)}</span>`).join('')}</div></div>`;
-      const lose = r => r.read && r.read.best ? r.read.best.you : -99; // keeps: what his best free agent would cost you, most first
-      ORD.forEach(k => { const R = V.mine.filter(r => r.kind === k).sort((a, b) => k === 'keep' ? lose(a) - lose(b) : b.lv - a.lv); if (!R.length) return;
-        // each group is a dropdown, closed when the page opens (8.2.0: the full list was too many names at once)
-        h += `<details class="rgrp card k-${FIT[k][0]}" data-k="rg-${k}"><summary class="grh2 k-${FIT[k][0]}"><div><b>${FIT[k][1]}</b><span class="cnt">${R.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></div><span class="gd">${GDESC[k]}</span></summary>` + R.map(r => playerRow(r, { block: block.includes(r.id) })).join('') + '</details>'; });
-    } else if (window.STAB === 'block') {
-      // the block, Basketball Monster's numbers only (owner, 29 Nov: no "needs" or swing-category matching): his verdict, his best
-      // category values, then Trade Monster's own lists
-      const block = (S(lg).block || []).filter(id => V.mine.some(r => r.id === id)); const LV = V.league.concat(V.mine).reduce((m, x) => (m[x.id] = x, m), {});
+    } else if (window.STAB === 'players') {
+      // player-first Trades (owner, 7 Dec): Roster and Trade block in one list. Each row: his read and his best Find Trades swap; tap
+      // him for his sheet (block toggle, verdict, Trade Monster's swaps with Expand this deal, projections). The block is a filter.
+      const s1 = S(lg); const block = (s1.block || []).filter(id => V.mine.some(r => r.id === id)); const onlyB = s1.trf === 'block' && block.length;
+      const LV = V.league.concat(V.mine).reduce((m, x) => (m[x.id] = x, m), {}); const TD = tmDeals(lg, M); const ORD = ['costs', 'sell', 'keep'];
       const injT = id => { const st = LV[id] && LV[id].inj; return st ? `<span class="fk r">${esc(injWord(st))}</span>` : ''; };
-      if (!block.length) h += `<div class="card"><div class="strnone">Nobody on the block yet. Tap "Put on the trade block" next to a player under Roster.</div></div>`;
-      block.forEach(id => { const r = V.mine.find(x => x.id === id); if (!r) return;
-        const dd = xp && xp.give === id ? dealOf(lg, M, xp) : null;
-        if (dd) { h += `<div class="card blkc blkmini"><div class="bkh"><div><b>${esc(r.n)}</b>${injT(id)}<span class="rk">Yahoo rank ${r.yrank ? '#' + r.yrank : '–'} · BBM rank ${r.brank ? '#' + r.brank : '–'}</span></div><div class="onblk glass"><span>On block</span><button class="xbtn lens" data-block="${esc(r.id)}" aria-label="Take ${esc(r.n)} off the trade block" title="Take off the trade block"><i class="ms" aria-hidden="true">close</i></button></div></div></div>` + dealCard(lg, M, id, dd); return; }
-        const str = valW(r.cv || {}, V.cats.filter(c => !V.punt.includes(c)));
-        h += `<div class="card blkc"><div class="bkh"><div><b>${esc(r.n)}</b>${injT(id)}<span class="rk">Yahoo rank ${r.yrank ? '#' + r.yrank : '–'} · BBM rank ${r.brank ? '#' + r.brank : '–'}</span></div><span class="fk ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span></div>
-          <div class="onblk glass"><span>On the trade block</span><button class="xbtn lens" data-block="${esc(r.id)}" aria-label="Take ${esc(r.n)} off the trade block" title="Take off the trade block"><i class="ms" aria-hidden="true">close</i></button></div>
-          ${blockVerdict(lg, M, r, str)}</div>${tmBlock(lg, M, r, injT)}`; });
+      const lose = r => r.read && r.read.best ? r.read.best.you : -99;
+      const cnt = k => V.mine.filter(r => r.kind === k).length;
+      h += `<div class="card rsum"><div class="h"><span>Your players</span><span class="sub">Tap a player for his trades</span></div><div class="rchips">${ORD.filter(k => cnt(k)).map(k => `<span class="rchip k-${FIT[k][0]}"><i></i>${FIT[k][1]} · ${cnt(k)}</span>`).join('')}</div>
+        <div class="seg trf">${[['all', 'All · ' + V.mine.length], ['block', 'On the block · ' + block.length]].map(([k, t]) => `<button data-trf="${k}" class="${(onlyB ? 'block' : 'all') === k ? 'on' : ''}" aria-pressed="${(onlyB ? 'block' : 'all') === k}">${t}</button>`).join('')}</div></div>`;
+      // his best swap: one that clears your bar (green), else his best small gain (grey); none read, no number
+      const best = r => { const X = TD && TD.by[r.id]; const d = X && (X.ok[0] || X.small[0]); return d ? `<span class="fv ${X.ok[0] ? 'plus' : 'tsm'}" title="Best swap on Trade Monster's Find Trades, of 99 a week">Swap ${of99(d.you)}</span>` : ''; };
+      const ranks = r => `<div class="rk">Yahoo rank ${r.yrank ? '#' + r.yrank : '–'} · BBM rank ${r.brank ? '#' + r.brank : '–'}</div>`;
+      const row = r => { const on = block.includes(r.id); const dd = xp && xp.give === r.id ? dealOf(lg, M, xp) : null; const words = fitWords(r, V).filter(w => !/^(Best in|Trade Monster)$/.test(w[0] || ''));
+        const open = dd || window.TROPEN === r.id ? ' open' : '';
+        let body;
+        if (dd) body = ranks(r) + dealCard(lg, M, r.id, dd);
+        else { const str = valW(r.cv || {}, V.cats.filter(c => !V.punt.includes(c)));
+          body = `<button class="blk wide${on ? ' on' : ''}" data-block="${esc(r.id)}">${on ? 'On the trade block · tap to take off' : 'Put on the trade block'}</button><button class="btn ghost ctfrom" data-ctgive="${esc(r.id)}">Create a trade with him</button>${ranks(r)}
+            <div class="l2">${words.map(w => `<div class="ln">${w[0] ? `<span>${esc(w[0])}</span> ` : ''}${esc(w[1])}</div>`).join('')}${r.tg ? `<div class="ln${r.g < 0.6 * r.tg ? ' warnl' : ''}"><span>Plays</span> ${Math.min(r.g, r.tg)} of ${r.tg} games left${r.g < 0.6 * r.tg ? ` (projected to miss ${r.tg - r.g})` : ''}</div>` : ''}</div>
+            ${blockVerdict(lg, M, r, str)}${tmBlock(lg, M, r, injT)}
+            <details class="more" data-k="tpst${esc(r.id)}"><summary>Projections</summary>${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left</div>${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</details>`; }
+        return `<details class="pr tpr${dd ? ' blkmini' : ''}" data-k="tp${esc(r.id)}"${open}><summary><div class="l1"><b>${esc(r.n)}</b>${best(r)}<span class="fk tfit ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${injT(r.id)}${tagChip(r.tag)}${on ? '<span class="chip plain">On the block</span>' : ''}</div></summary><div class="blkc">${body}</div></details>`; };
+      const R = V.mine.filter(r => !onlyB || block.includes(r.id)).sort((a, b) => ORD.indexOf(a.kind) - ORD.indexOf(b.kind) || (a.kind === 'keep' ? lose(a) - lose(b) : b.lv - a.lv));
+      h += `<div class="card tlist">${R.map(row).join('')}</div>`; window.TROPEN = null;
+    } else if (window.STAB === 'create') {
+      // Create a trade (owner, 7 Dec): any team, up to three players a side, scored by Trade Monster's Analyze Trade when you press
+      // (one ask). Nothing suggested by Sixth Man: the lists are each roster in Basketball Monster's rest-of-season value order.
+      h += ctHtml(lg, M);
     } else if (window.STAB === 'finder') {
       const f0 = S(lg).find || {}; const kind = f0.kind === 'all' ? 'all' : 'fits'; const TIER = [[1, 30, 'Stars'], [31, 75, 'Starters'], [76, 130, 'Rotation players'], [131, 9999, 'Depth']]; const TD = tmDeals(lg, M);
       // other teams' players Trade Monster pairs with one of yours, by your gain (realistic only, or any that clears your bar)
@@ -1572,7 +1575,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const kept = V.cats.filter(c => !V.punt.includes(c));
       const frow = x => { const d = x.small ? TD.tgtSmall[x.id] : TD.tgt[x.id]; const good = d.you > 0 && d.them >= 0; const best = valW(x.cv || {}, kept);
         return `<details class="pr frow" data-k="pr${esc(x.id)}"><summary><div class="frh"><b>${esc(x.n)}</b>${x.inj ? `<span class="chip lost">${esc(injChip(x.inj))}</span>` : ''}<span class="fnum ${good ? 'g' : 'a'}">You ${of99(d.you)} · them ${of99(d.them)}</span></div><div class="frt">${x.own ? esc(M.teamName(x.own)) + ' · ' : ''}For ${esc((M.P[d.give] || {}).n || d.give)}</div>${best ? `<div class="frb">Best: ${esc(best)}</div>` : ''}${x.tg ? `<div class="frg">${Math.min(x.g, x.tg)} of ${x.tg} games left</div>` : ''}${d.why.length ? `<div class="frg">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}</summary><div class="ld">${statsTable(x.p, V.cats)}<div class="sub">${x.brank ? 'Basketball Monster rank ' + x.brank : ''}${x.yrank ? ' · Yahoo rank ' + x.yrank : ''}</div></div></details>`; };
-      h += !TD ? `<div class="card"><div class="strnone">No swaps read for this league yet. They're read once a day with the full sync.</div></div>` : TIER.map(([a, b, name]) => { const T0 = L0.filter(x => (x.brank || 9999) >= a && (x.brank || 9999) <= b); return T0.length ? `<details class="card ftier rfold" data-k="ft${esc(name)}" open><summary><b>${name}</b><span class="cnt">${T0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="frl">${T0.slice(0, 12).map(frow).join('')}</div></details>` : ''; }).join('') || `<div class="card"><div class="strnone">No swap clears your ${of99(bar99(lg))} bar${TD && Object.keys(TD.tgtSmall).length ? ': smaller gains are below' : ''}. For a bigger or uneven deal, put a player on the trade block and use Expand this deal.</div></div>`;
+      h += !TD ? `<div class="card"><div class="strnone">No swaps read for this league yet. They're read once a day with the full sync.</div></div>` : TIER.map(([a, b, name]) => { const T0 = L0.filter(x => (x.brank || 9999) >= a && (x.brank || 9999) <= b); return T0.length ? `<details class="card ftier rfold" data-k="ft${esc(name)}" open><summary><b>${name}</b><span class="cnt">${T0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="frl">${T0.slice(0, 12).map(frow).join('')}</div></details>` : ''; }).join('') || `<div class="card"><div class="strnone">No swap clears your ${of99(bar99(lg))} bar${TD && Object.keys(TD.tgtSmall).length ? ': smaller gains are below' : ''}. For a bigger or uneven deal, open one of your players under Your players and use Expand this deal.</div></div>`;
       { const S0 = TD ? V.league.filter(x => TD.tgtSmall[x.id]).map(x => Object.assign({}, x)).sort((a, b) => TD.tgtSmall[b.id].you - TD.tgtSmall[a.id].you || TD.tgtSmall[b.id].them - TD.tgtSmall[a.id].them) : [];
         const srow = x => frow(Object.assign({}, x, { small: 1 }));
         if (S0.length) h += `<details class="card ftier rfold" data-k="ftsmall"><summary><b>Small gains · under your bar</b><span class="cnt">${S0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="sub">Within normal noise.</div><div class="frl">${S0.slice(0, 12).map(srow).join('')}</div></details>`; }
@@ -1582,7 +1585,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         tmLine(M, d, null, { team: 'for ' + esc((M.P[d.give] || {}).n || d.give) })).join('')}</details>`;
     } else if (window.STAB === 'how') h += howItWorks(lg);
     // the rules behind the reads: kept out of the sub-tab row, at the foot of the card
-    return tabs + (['roster', 'block', 'finder', 'build', 'how'].includes(window.STAB) ? h : `<div class="card strat">${h}</div>`); }
+    return tabs + (['players', 'create', 'finder', 'build', 'how'].includes(window.STAB) ? h : `<div class="card strat">${h}</div>`); }
   // ---- one block player's Trade Monster swaps, as Best trades showed them before 8.2.0: the teams with a realistic deal (best deal
   // first, then how many of the categories they need he brings), up to three deals each; then the ones good for you only ----
   // a block player's one verdict (owner's review, 25 Nov): his best realistic swap on Trade Monster's Find Trades,
@@ -1604,6 +1607,35 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Expand a swap (owner, 30 Nov): tick one more player on either side, then Trade Monster's Analyze Trade scores exactly that deal
   // (asked only when you press, one page load). Getting more players than you give: you name who you'd drop. No suggestions of ours.
   let xp = null; // { give, tid, get, g2, t2, drop, ask }
+  // ---- Create a trade: your own deal, any shape up to three a side, scored only by Trade Monster's Analyze Trade ----
+  let ct = { tid: null, give: [], get: [], drop: null, ask: null, more: {} };
+  const CT_MAX = 3;
+  function ctHtml(lg, M) {
+    const me = M.L.teams.find(t => t.tid === M.L.me); if (!me) return `<div class="card"><div class="strnone">Your Yahoo roster hasn't been read yet.</div></div>`;
+    const others = M.L.teams.filter(t => t.tid !== M.L.me); if (ct.tid && !others.some(t => t.tid === ct.tid)) ct = { tid: null, give: ct.give, get: [], drop: null, ask: null, more: {} };
+    ct.give = ct.give.filter(id => me.ids.includes(id));
+    const nm = id => esc((M.P[id] || {}).n || id); const lv = id => ((M.P[id] || {}).ros || {}).lv; const gl = id => ((M.P[id] || {}).ros || {}).g;
+    const byVal = ids => ids.slice().sort((x, y) => (lv(y) ?? -99) - (lv(x) ?? -99));
+    const sv = id => { const v = lv(id); return v == null ? '<b class="xpv">–</b>' : `<b class="xpv ${v > 0 ? 'plus' : v < 0 ? 'minus' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}</b>`; };
+    const list = (title, ids, k, sel, full) => { const all = byVal(ids); const cut = ct.more[k] ? all : all.slice(0, 6); sel.forEach(id => { if (!cut.includes(id) && all.includes(id)) cut.push(id); });
+      return `<div class="xlh"><b>${title}</b><span>Value</span></div><div class="xpl">${cut.map(id => { const on = sel.includes(id); const off = !on && full;
+        return `<button class="xpr0${on ? ' on' : ''}" data-ctk="${k}" data-ctid="${esc(id)}" aria-pressed="${on}"${off ? ' disabled' : ''}><i class="tck"></i><span>${nm(id)}${(M.P[id] || {}).inj ? ` <small class="minus">${esc(M.P[id].inj)}</small>` : ''}</span>${sv(id)}</button>`; }).join('')}</div>${all.length > cut.length ? `<button class="btn ghost xpm" data-ctmore="${k}">Show ${all.length - cut.length} more</button>` : ''}`; };
+    let h = `<div class="card xdeal ctc"><div class="stt">Create a trade</div><div class="sub">Pick a team, tick up to ${CT_MAX} players a side, then ask Trade Monster. Values are Basketball Monster's rest of season.</div>
+      ${ct.tid && !ct.choose ? `<div class="ctpick"><span>Trade with <b>${esc(M.teamName(ct.tid))}</b></span><button class="btn ghost small" data-ctchange="1">Change team</button></div>` : `<div class="xlh"><b>Trade with</b></div><div class="ctteams">${others.map(t => `<button class="pchip${ct.tid === t.tid ? ' on' : ''}" data-ctt="${esc(t.tid)}" aria-pressed="${ct.tid === t.tid}">${esc(M.teamName(t.tid))}</button>`).join('')}</div>`}`;
+    if (!ct.tid) return h + (ct.give.length ? `<div class="sub ctg">Giving ${ct.give.map(nm).join(', ')}: pick the team.</div>` : '') + '</div>';
+    const th = others.find(t => t.tid === ct.tid); const tn = esc(M.teamName(ct.tid)); ct.get = ct.get.filter(id => th.ids.includes(id));
+    const needDrop = ct.get.length > ct.give.length; const tooUneven = ct.get.length - ct.give.length > 1; if (!needDrop || ct.give.includes(ct.drop)) ct.drop = null;
+    const rows = (lab, cls, ids) => ids.length ? ids.map((id, i) => `<div class="xdr"><span class="lab ${cls}">${i ? '' : lab}</span><b>${nm(id)}</b><small>${gl(id) != null ? gl(id) + ' games left' : ''}</small></div>`).join('') : `<div class="xdr"><span class="lab ${cls}">${lab}</span><span class="muted">nobody yet</span></div>`;
+    h += `<div class="xside ctside">${rows('Get', 'plus', ct.get)}${rows('Give', 'minus', ct.give)}${needDrop ? `<div class="xdr"><span class="lab">Drop</span>${ct.drop ? `<b>${nm(ct.drop)}</b><small>${gl(ct.drop) != null ? gl(ct.drop) + ' games left' : ''}</small>` : '<span class="muted">pick one below</span>'}</div>` : ''}<div class="xsh">${tn}${ct.give.length && ct.get.length ? ' · ' + ct.give.length + '-for-' + ct.get.length : ''}</div></div>`;
+    const ready = ct.give.length && ct.get.length && !tooUneven && (!needDrop || ct.drop);
+    const same = ct.ask && ct.ask.tid === ct.tid && ct.ask.give.join() === ct.give.join() && ct.ask.get.join() === ct.get.join() && (ct.ask.drop || null) === (ct.drop || null);
+    if (ct.ask) { anaOn(M, leaguesKnown().find(x => x.league === lg)); h += `<div class="xpr">${same ? '' : '<div class="sub">Answer for the deal as it was when you asked:</div>'}${window.CTX.tmVerdict(M, ct.ask.tid, ct.ask.give, ct.ask.get, null, false, ct.ask.drop, { noSides: true })}</div>`; }
+    h += `<button class="cta xask" data-ctask="1"${ready ? '' : ' disabled'}>${same ? 'Asked' : 'Ask Trade Monster'}${ct.give.length && ct.get.length ? ' · ' + ct.give.length + '-for-' + ct.get.length : ''}</button>`;
+    if (tooUneven) h += `<div class="sub warnl">Getting two more players than you give needs two drops: Trade Monster takes one. Give one more or get one fewer.</div>`;
+    else if (!ct.give.length || !ct.get.length) h += `<div class="sub">Tick at least one player on each side.</div>`;
+    h += list('Get from ' + tn, th.ids, 'get', ct.get, ct.get.length >= CT_MAX) + list('Give from your roster', me.ids, 'give', ct.give, ct.give.length >= CT_MAX);
+    if (needDrop && !tooUneven) h += list("You'd drop, to make room", me.ids.filter(id => !ct.give.includes(id)), 'drop', ct.drop ? [ct.drop] : [], false);
+    return h + `<button class="btn ghost ctclear" data-ctclear="1">Start again</button></div>`; }
   function xpHtml(lg, M, give, d, first) { const key = esc([give, d.tid, d.id].join('|'));
     return `<button class="${first ? 'btn' : 'btn ghost'} xpb" data-xp="${key}">Expand this deal</button>`; }
   // the swap the open deal started from (Find Trades' one-for-one, realistic or not)
@@ -1680,8 +1712,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { window.STAB = b.dataset.stab; render(); });
     // a link to another page's sub-page (Do next → Trade block, Build → Roster); data-blockadd also puts that player on the block
     const goSub = v => { const [pg, sb] = v.split(':'); window.STAB = sb; (window.STABS = window.STABS || {})[pg] = sb; uiTab = pg; render(); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); };
-    o.querySelectorAll('[data-gostab]').forEach(b => b.onclick = () => { const id = b.dataset.blockadd; if (id && !(s0.block || []).includes(id)) { s0.block = (s0.block || []).concat([id]); saveS(lg); } goSub(b.dataset.gostab); });
-    o.querySelectorAll('[data-findmoves]').forEach(b => b.onclick = () => { b.classList.add('busy'); b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Reading your roster against Analysis Monster…'; setTimeout(() => goSub('trades:roster'), REDUCED ? 0 : 650); });
+    o.querySelectorAll('[data-gostab]').forEach(b => b.onclick = () => { const id = b.dataset.blockadd; if (id && !(s0.block || []).includes(id)) { s0.block = (s0.block || []).concat([id]); saveS(lg); } if (id) window.TROPEN = id; goSub(b.dataset.gostab); });
+    o.querySelectorAll('[data-findmoves]').forEach(b => b.onclick = () => { b.classList.add('busy'); b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Reading your roster against Analysis Monster…'; setTimeout(() => goSub('trades:players'), REDUCED ? 0 : 650); });
     o.querySelectorAll('[data-openset]').forEach(b => b.onclick = () => showSettings(true, b.dataset.openset));
     o.querySelectorAll('[data-setp]').forEach(b => b.onclick = () => { const c = b.dataset.setp; const cur = (puntFor(lg) || []).slice(); setPunt(lg, cur.includes(c) ? cur.filter(x => x !== c) : cur.concat([c])); });
     o.querySelectorAll('[data-usebuild]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); setPunt(lg, b.dataset.usebuild ? b.dataset.usebuild.split(',') : []); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); });
@@ -1689,6 +1721,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-tryclear]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); render(); });
     o.querySelectorAll('[data-tryp]').forEach(b => b.onclick = () => { const c = b.dataset.tryp; const L = (s0.tryPunt || []).slice(); const i = L.indexOf(c); if (i >= 0) L.splice(i, 1); else L.push(c); s0.tryPunt = L; saveS(lg); render(); });
     o.querySelectorAll('[data-gotab]').forEach(b => b.onclick = () => { uiTab = b.dataset.gotab; render(); window.scrollTo(0, 0); });
+    // Create a trade
+    o.querySelectorAll('[data-ctt]').forEach(b => b.onclick = () => { const t = b.dataset.ctt; if (ct.tid !== t) { ct.tid = t; ct.get = []; ct.drop = null; ct.more = {}; } ct.choose = false; render(); });
+    o.querySelectorAll('[data-ctchange]').forEach(b => b.onclick = () => { ct.choose = true; render(); });
+    o.querySelectorAll('[data-ctk]').forEach(b => b.onclick = () => { const k = b.dataset.ctk, id = b.dataset.ctid;
+      if (k === 'drop') ct.drop = ct.drop === id ? null : id; else { const L = ct[k]; const i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else if (L.length < CT_MAX) L.push(id); }
+      render(); });
+    o.querySelectorAll('[data-ctmore]').forEach(b => b.onclick = () => { ct.more[b.dataset.ctmore] = true; render(); });
+    o.querySelectorAll('[data-ctask]').forEach(b => b.onclick = () => { if (b.disabled) return; ct.ask = { tid: ct.tid, give: ct.give.slice(), get: ct.get.slice(), drop: ct.get.length > ct.give.length ? ct.drop : null }; render(); });
+    o.querySelectorAll('[data-ctclear]').forEach(b => b.onclick = () => { ct = { tid: null, give: [], get: [], drop: null, ask: null, more: {} }; render(); });
+    o.querySelectorAll('[data-ctgive]').forEach(b => b.onclick = e => { e.preventDefault(); ct = { tid: null, give: [b.dataset.ctgive], get: [], drop: null, ask: null, more: {} }; goSub('trades:create'); });
+    o.querySelectorAll('[data-trf]').forEach(b => b.onclick = () => { s0.trf = b.dataset.trf === 'block' ? 'block' : null; saveS(lg); render(); });
     o.querySelectorAll('[data-fkind]').forEach(b => b.onclick = () => { s0.find = { kind: b.dataset.fkind }; saveS(lg); render(); });
     o.querySelectorAll('[data-block]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const id = b.dataset.block; const L = (s0.block || []).slice(); const i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else L.push(id); s0.block = L; saveS(lg); render(); requestAnimationFrame(() => document.querySelectorAll(`[data-block="${CSS.escape(id)}"]`).forEach(x => x.classList.add(i >= 0 ? 'popoff' : 'popon'))); const nm0 = M.P[id] ? M.P[id].n : 'Player'; toast(i >= 0 ? `${nm0} taken off the trade block` : `${nm0} is on the trade block`, i >= 0 ? '' : 'ok'); }); }
   // links that open a trade on Yahoo: in the Yahoo tab you're looking at (a new tab only if that isn't possible)
@@ -1916,9 +1959,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function render() {
     const ls = leaguesKnown(); const lg = league();
     const yoL = yahooOn(); // the other league gets a dot when it's the one on your Yahoo screen (the panel doesn't switch by itself)
-    const lgT = ls.map(l => `<option value="${esc(l.league)}"${l.league === lg ? ' selected' : ''}>${esc(l.league)}${yoL && yoL.league === l.league && l.league !== lg ? ' · on Yahoo now' : ''}</option>`).join('');
+    // league menu (owner, 7 Dec): the button reads "Select league"; the list ticks the one you're on
+    const tick = '<svg class="lgtick" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const lgT = ls.map(l => `<button class="lgopt${l.league === lg ? ' on' : ''}" role="option" aria-selected="${l.league === lg}" data-lg="${esc(l.league)}"><span>${esc(l.league)}${yoL && yoL.league === l.league && l.league !== lg ? '<small>On Yahoo now</small>' : ''}</span>${l.league === lg ? tick : '<i class="lgtick"></i>'}</button>`).join('');
     // only redrawn when it changes: rebuilding it on every redraw made the league tabs flicker (owner, 25 Nov)
-    if (lgT !== window.__lgT) { window.__lgT = lgT; const sel = $('lgSel'); sel.innerHTML = lgT; sel.closest('.lgsel').hidden = !ls.length; sel.onchange = () => { ST.activeLeague = sel.value; browser.storage.local.set({ activeLeague: sel.value }); render(); }; }
+    if (lgT !== window.__lgT) { window.__lgT = lgT; const menu = $('lgMenu'), btn = $('lgBtn'); menu.innerHTML = lgT; $('lgWrap').hidden = !ls.length;
+      const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+      btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) { const on = menu.querySelector('.on') || menu.querySelector('.lgopt'); if (on) on.focus(); } };
+      menu.querySelectorAll('[data-lg]').forEach(o => o.onclick = () => { close(); if (o.dataset.lg === league()) return; ST.activeLeague = o.dataset.lg; browser.storage.local.set({ activeLeague: o.dataset.lg }); render(); });
+      if (!window.__lgClose) { window.__lgClose = true; document.addEventListener('click', e => { if (!e.target.closest('#lgWrap')) { const m = $('lgMenu'); if (m && !m.hidden) { m.hidden = true; $('lgBtn').setAttribute('aria-expanded', 'false'); } } });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $('lgMenu'); if (m && !m.hidden) { m.hidden = true; $('lgBtn').setAttribute('aria-expanded', 'false'); $('lgBtn').focus(); } } }); } }
     syncBar();
     // no leagues yet: the background finds them on Yahoo by itself (your teams are in Yahoo's top bar); only a Yahoo sign-in needs you
     if (!ls.length) { const found = Object.keys(ST.ymine || {}).length; const busy = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3);

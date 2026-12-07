@@ -48,6 +48,7 @@ async function render(store, opt) { opt = opt || {};
     // a page's own sub-tabs (Strategy: build, best moves, roster, trade block, finder, how it works)
     const subs = [...w.document.querySelectorAll('#out [data-stab]')].map(x => x.dataset.stab);
     for (const s of subs) { const sb = $(`#out [data-stab="${s}"]`); if (sb) sb.click(); await settle(400); keep(t + ':' + s); }
+    if (subs.length) { const f0 = $(`#out [data-stab="${subs[0]}"]`); if (f0) f0.click(); await settle(400); } // back to the first sub-tab (Season: Standings)
     // the League page's standings tabs (Current, Still to win, Projected final), clicked like a user would
     const stn = [...w.document.querySelectorAll('#out [data-stntab]')].map(x => x.dataset.stntab);
     for (const s of stn) { const sb = $(`#out [data-stntab="${s}"]`); if (sb) sb.click(); await settle(400); keep(t + ':stn-' + s); } }

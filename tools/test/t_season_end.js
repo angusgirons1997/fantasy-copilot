@@ -9,7 +9,7 @@ const { render } = require('./render.js'); const SE = require('./season_end.js')
   const base = await render(store, { now: at }); const b0 = SE.check(base, { trades: true });
   assert.ok(/categories expected/.test(base.pages.week.text), 'the fixture renders a normal week'); assert.deepStrictEqual(b0, [], 'normal week: ' + b0.join('; '));
   const expect = {
-    a: p => !/Trades closed/.test(p.trades.text) && /Trade Monster/.test(p.week.text),
+    a: p => !/Trades closed/.test(p.trades.text) && /Trade block swap/.test(p.week.text),
     b: p => /Trades closed on February 4, 2027/.test(p.trades.text) && /trades closed/.test(p.week.text),
     c: p => /playoff week/.test(p.week.text) && /regular season is over/.test(p['season:stn-left'].text),
     d: p => ['week', 'team', 'players'].every(k => /no matchup on Yahoo this week/.test(p[k].text)) && /Current standings/.test(p.season.text),

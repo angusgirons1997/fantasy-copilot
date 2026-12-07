@@ -516,3 +516,25 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
 - One Trade Monster reading per swap (owner, 1 Dec): every Analyze Trade answer is saved (`tmx:<lid>`, key `give>get[-drop]`, 3 days; `bbmAnalyze` in sync.js, so asks from the PC panel and the phone both count). `tmDeals` (season.js) and `o1` (context.js) use it in place of the Find Trades number when it is newer than that player's Find Trades read; each swap line names the read and its age. Test: t_one_reading.
 - Phone page: coming back to it after a minute re-reads the PC's copy (`phone-refresh`); settings changed on the phone (`sset:`, `activeLeague`) are kept in the phone's localStorage and laid over every copy (shim.js). Before this, an iPhone home-screen page kept a days-old copy (it showed Castle for White at an old +5 / 0).
 - Full lineups (owner, 1 Dec, 8.9.2): a spot Basketball Monster's starters leave free (one of them out or on the injured list on Yahoo, or none fits the spot) goes to a benched player with a game, healthy before questionable, highest Basketball Monster rest-of-season value (`ros.lv`) first (`resolveDay`, `fill`). Replaces step 7's "Sixth Man doesn't fill it". Found when Basketball Monster had Jalen Duren (Yahoo injured list) active on Wed 2 Dec and the page benched Stephon Castle with a spot empty. Test: t_lineup sections 3 and 4.
+
+## Stitch redesign 2.1.0 "iOS 26 Liquid Glass" (owner, 7 Dec 2026, not released)
+Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance stays exactly as the Stitch upload (the export in
+`stitch/` in the main folder); a workaround that looks different gets reverted.
+- Type: Inter (bundled `fonts/inter-latin-var.woff2`), Barlow Condensed for the wordmark and LET'S PLAY, Graduate for the 6. Icons:
+  Material Symbols Outlined subset (`fonts/material-symbols-outlined-subset.woff2`, `.ms` class with ligatures; add a glyph = regenerate the subset).
+- Colours: orange #F26414, glow #FDA73F, cream page, dark #080E18 with obsidian gradients. Glass, lens and tile tokens are in the
+  "Liquid Glass" block at the end of `theme.css` (`--glass`, `--lens`, `--tile(-good/-bad)`, `--page`, `--court`).
+- Owner rule 6: no source names or ages next to numbers ("From Basketball Monster's …", "read N h ago", "Retrieved …"). Sources are
+  assumed current. Failure notices (sync status, health line, Diagnostics) stay. Abbreviations are allowed.
+- Header: wordmark badge = Home, league dropdown (`#lgSel`), sync and settings orbs, "Updated N min ago" caption. Floating 5-tab dock.
+- Matchup: Do this today (one lead move, then Next), the expected-categories hero with a segment bar and category tiles.
+- Trade block: an expanded deal compacts the block card and shows the deal as its own card (`dealCard`, `dealOf`); Trade Monster's
+  answer is a tile (`tmVerdict(..., { noSides: true })`).
+- Season: sub-tabs Standings / Build / How it works. Standings = the table (tabs Current, Still to win, Projected), then under
+  Current "Your punt build" (teams beaten per category, Analysis Monster; punted tiles red, no other colouring: no cut-offs of ours)
+  and League so far; under Projected, Your schedule and the playoff tiles (most games highlighted). Build = punt chips, Compare
+  punts (top 3, then Show all), Try a different build.
+- Settings: sheet under the top bar; League and Advice fold; bar numbers next to the words; the Yahoo override inputs are gone (an
+  old override still shows with "Use Yahoo's").
+- Yahoo-page cards: fonts and colours only.
+- Renders: `capture.js`/`shoot.js` in the session scratchpad compared with Stitch's own screenshots, light and dark, 390 px.

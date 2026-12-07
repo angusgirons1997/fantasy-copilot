@@ -13,8 +13,8 @@ const run = async (ahead) => {
   return Object.values(r.pages).map(p => p.text || '').join(' ');
 };
 (async () => {
-  const newer = await run(3600e3); assert.match(newer, /You \+17/, 'the newer exact answer is shown'); assert.match(newer, /Trade Monster Analyze Trade/);
+  const newer = await run(3600e3); assert.match(newer, /You \+17/, 'the newer exact answer is shown'); // owner, 7 Dec: no source or age line on the swap
   console.log('✓ a newer Analyze Trade answer replaces the Find Trades number');
-  const older = await run(-3600e3); assert.doesNotMatch(older, /You \+17/, 'an older exact answer is not shown'); assert.match(older, /Trade Monster Find Trades/);
-  console.log('✓ an older one leaves the Find Trades number, and each line says which read it is');
+  const older = await run(-3600e3); assert.doesNotMatch(older, /You \+17/, 'an older exact answer is not shown');
+  console.log('✓ an older one leaves the Find Trades number');
 })().catch(e => { console.error(e); process.exit(1); });

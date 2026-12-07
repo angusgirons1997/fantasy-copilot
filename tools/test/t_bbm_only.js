@@ -18,8 +18,8 @@ const { render } = require('./render.js'); const { fakeLeague } = require('./fix
   assert.match(row.textContent, /Best in [a-z0-9 %-]+ [+−]\d\.\d/, n + ' shows his best category values as numbers'); assert.ok(p, n + ' in the fixture');
   console.log('✓ ' + n + ' shows his best Basketball Monster category values');
   // every punt of none, one or two categories is ranked
-  const m = T('season:build').match(/All (\d+) punts/);
-  assert.ok(m, 'the punt list has an "All N punts" fold');
+  const m = T('season:build').match(/Show all (\d+) punts/);
+  assert.ok(m, 'the punt list has a "Show all N punts" fold');
   const c = r.pages['season:build'].html.match(/data-setp="/g).length; assert.strictEqual(+m[1], 1 + c + c * (c - 1) / 2, 'every pair is compared');
   console.log(`✓ ${m[1]} punts compared for ${c} categories (none, each one, every pair)`);
 })().catch(e => { console.error(e); process.exit(1); });

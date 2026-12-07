@@ -86,7 +86,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
     console.log('\n=== Matchup hero' + (mw ? ' against ' + mw.opp : ''));
     if (!mw) ok(/Matchup Monster hasn't given/.test(t), 'no Matchup Monster week: the hero says so', t.slice(0, 300));
     else { const E = Object.values(mw.bbmWin).reduce((a, v) => a + v, 0); ok(t.includes(E.toFixed(1) + '/') || /chance to beat/.test(t), `the hero is Matchup Monster's ${E.toFixed(1)} categories`, t.slice(0, 300));
-      ok(/From Basketball Monster's Matchup Monster/.test(t) && !/fills every start/.test(t), 'the hero names Matchup Monster and has no planner odds switch', t.slice(0, 300)); } }
+      ok(!/fills every start/.test(t), 'the hero has no planner odds switch (owner, 7 Dec: no source line)', t.slice(0, 300)); } }
   // the Yahoo trade card (7.51.0): a one-for-one from Trade Monster's lists, with Analyze Trade's answer stubbed; it shows Trade
   // Monster's numbers and nothing of the co-pilot's own season measure
   { const tmk = Object.keys(base).find(k => k.startsWith('bbmtm:') && (!active || k === 'bbmtm:' + active) && base[k].by && Object.keys(base[k].by).length); const lid = tmk && tmk.slice(6); const bx = lid && base['bx:' + lid];
@@ -119,7 +119,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
     else { const d = frag(b.html); const cards = [...d.querySelectorAll('.blkc')]; const tm = (st['bbmtm:' + lid] || {}).by || {};
       ok(!r.errors.length && cards.length, 'renders ' + cards.length + ' cards with no page errors', r.errors.join('\n    '));
       ok(cards.every(c => c.querySelectorAll('.bverd').length === 1), 'every card has one verdict line');
-      ok(cards.every(c => /Ranks ?Yahoo/.test(tx(c))), 'every card shows his Yahoo and Basketball Monster ranks, no trade chip verdict');
+      ok(cards.every(c => /Yahoo rank .*BBM rank/.test(tx(c))), 'every card shows his Yahoo and BBM ranks, no trade chip verdict');
       ok(!cards.some(c => /Trade chip|Looking for|Players who fit/.test(tx(c))), 'no trade chip, Looking for or Players who fit (retired 29 Nov)');
       const unread = cards.filter(c => /hasn't read him yet/.test(tx(c.querySelector('.bverd')))); ok(unread.every(c => !/No Trade Monster swap for him adds/.test(tx(c))), 'an unread player never gets "no swap adds" (' + unread.length + ' unread of ' + Object.keys(tm).length + ' read)'); } }
   console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0); })();

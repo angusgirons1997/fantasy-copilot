@@ -6,7 +6,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // the bar full = whistle, Let's play = swish then the crowd. Sound needs a tap first on most phones; a tap anywhere turns it on. ----
   const SND = window.SND || { on: () => false, unlock() {}, at() {} }; const secs = el => parseFloat(getComputedStyle(el).animationDuration) || 0;
   ['touchend', 'pointerdown'].forEach(ev => addEventListener(ev, () => SND.unlock(), { capture: true, passive: true }));
-  const court = document.querySelector('.court path'); if (court) court.addEventListener('animationstart', () => { const d = secs(court); SND.at('squeak', 0.05, 900); SND.at('squeak', d * 0.42, 1180); SND.at('squeak', d * 0.78, 1020); });
+  const court = document.querySelector('.lcourt path'); if (court) court.addEventListener('animationstart', () => { const d = secs(court); SND.at('squeak', 0.05, 900); SND.at('squeak', d * 0.42, 1180); SND.at('squeak', d * 0.78, 1020); });
   const ball = document.querySelector('.ball'); if (ball) ball.addEventListener('animationstart', e => { if (e.target !== ball) return; const d = secs(ball); SND.at('bounce', d * 0.55, 1); SND.at('bounce', d * 0.85, 0.45); }); // the drop keyframes land at 55% and 85%
   const go = (mode, page) => browser.storage.local.set({ uiMode: mode }).then(() => { location.href = page; });
   // Let's play: the swish, then on to the page once it's been heard

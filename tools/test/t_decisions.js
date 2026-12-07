@@ -61,7 +61,7 @@ assert.equal(periodEvidence({ P: { p: { n: 'Old entry' } } }, 'p'), '');
 assert.equal(tradeRankScreen(27, 21, 0.8).pass, false);
 assert.equal(tradeRankScreen(27, 21, 0.75).pass, true);
 assert.equal(tradeRankScreen(105, 84, 0.8).note, null);
-assert.match(tradeRankScreen(null, 1, 0.8).note, /unavailable/);
+assert.equal(tradeRankScreen(null, 1, 0.8).pass, true); // owner, 7 Dec: no "unavailable" line
 const postseason = playoffSchedule([
   { name: 'Alpha', team: 'NOP', slot: 'PG' }, { name: 'Beta', team: 'PHX', slot: 'BN' },
   { name: 'Gamma', team: 'PHX', slot: 'IL+' }, { name: 'Unknown', team: '' },

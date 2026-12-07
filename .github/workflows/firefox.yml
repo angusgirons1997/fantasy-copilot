@@ -34,12 +34,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
-      - name: Sign with Mozilla (unlisted, waits up to 15 minutes for approval)
+      - name: Sign with Mozilla (unlisted, waits up to 45 minutes for approval)
         if: steps.chk.outputs.skip != '1'
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: npx --yes web-ext@8.3.0 sign --source-dir firefox --artifacts-dir dist --channel unlisted --approval-timeout 900000
+        run: npx --yes web-ext@8.3.0 sign --source-dir firefox --artifacts-dir dist --channel unlisted --approval-timeout 2700000
       - name: Publish the signed file and tell Firefox about it
         if: steps.chk.outputs.skip != '1'
         env:

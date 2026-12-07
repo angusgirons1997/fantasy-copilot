@@ -517,7 +517,7 @@ Built after a devil's-advocate pass on real data (Suggs: Basketball Monster 79, 
 - Phone page: coming back to it after a minute re-reads the PC's copy (`phone-refresh`); settings changed on the phone (`sset:`, `activeLeague`) are kept in the phone's localStorage and laid over every copy (shim.js). Before this, an iPhone home-screen page kept a days-old copy (it showed Castle for White at an old +5 / 0).
 - Full lineups (owner, 1 Dec, 8.9.2): a spot Basketball Monster's starters leave free (one of them out or on the injured list on Yahoo, or none fits the spot) goes to a benched player with a game, healthy before questionable, highest Basketball Monster rest-of-season value (`ros.lv`) first (`resolveDay`, `fill`). Replaces step 7's "Sixth Man doesn't fill it". Found when Basketball Monster had Jalen Duren (Yahoo injured list) active on Wed 2 Dec and the page benched Stephon Castle with a spot empty. Test: t_lineup sections 3 and 4.
 
-## Stitch redesign 2.1.0 "iOS 26 Liquid Glass" (owner, 7 Dec 2026, released as 9.0.0)
+## Stitch redesign 2.1.0 "iOS 26 Liquid Glass" (owner, 7 Dec 2026, released as 9.0.1: Mozilla kept 9.0.0 after its approval outran the 15-minute wait, now 45)
 Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance stays exactly as the Stitch upload (the export in
 `stitch/` in the main folder); a workaround that looks different gets reverted.
 - Type: Inter (bundled `fonts/inter-latin-var.woff2`), Barlow Condensed for the wordmark and LET'S PLAY, Graduate for the 6. Icons:

@@ -390,22 +390,24 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function txWhen(w) { const m = (w || '').match(/([A-Z][a-z]{2}) (\d{1,2}),? (\d{1,2}):(\d{2}) ?([ap]m)/i); if (!m) return null; const mo = MON.indexOf(m[1]) / 3; if (mo < 0 || mo % 1) return null;
     const t = usToday(); let yr = +t.slice(0, 4); if (mo > +t.slice(5, 7)) yr--; let h = +m[3] % 12; if (/pm/i.test(m[5])) h += 12;
     return { date: yr + '-' + String(mo + 1).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0'), mins: h * 60 + +m[4] }; }
-  function parseTx(d, lid) { const rows = [];
+  // trades (League page, 8 Dec) go in their own list (rows.trades), never among the adds and drops other pages count
+  function parseTx(d, lid) { const rows = []; const trades = [];
     d.querySelectorAll('tr').forEach(tr => {
       const icons = [...tr.querySelectorAll('[title="Added Player"], [title="Dropped Player"], [title="Traded Player"]')].map(e => e.getAttribute('title').split(' ')[0].toLowerCase()); if (!icons.length) return;
       const blocks = [...tr.querySelectorAll('td div.Pbot-xs')].filter(b => b.querySelector('a[href*="/nba/players/"]'));
       const teams = [...tr.querySelectorAll('a.Tst-team-name, a[href]')].map(a => (a.getAttribute('href') || '').match(new RegExp('/nba/' + lid + '/(\\d+)/?$'))).filter(Boolean).map(m => m[1]);
       const ts = (tr.querySelector('.F-timestamp') || {}).textContent || ''; const w = txWhen(ts.replace(/\s+/g, ' ').trim()); const tid = teams[0]; if (!tid || !w) return;
       blocks.forEach((b, i) => { const a = b.querySelector('a[href*="/nba/players/"]'); const name = (a.textContent || '').trim(); const kind = icons[i] || icons[0]; const how = ((b.querySelector('h6') || {}).textContent || '').trim();
-        const pm = (a.getAttribute('href') || '').match(/players\/(\d+)/); if (!name || kind === 'traded') return;
+        const pm = (a.getAttribute('href') || '').match(/players\/(\d+)/); if (!name) return;
+        if (kind === 'traded') { let t = trades.find(x => x.row === tr); if (!t) trades.push(t = { row: tr, tids: [...new Set(teams)], players: [], date: w.date, mins: w.mins, when: ts.trim() }); t.players.push({ name, pid: pm ? pm[1] : null, how }); return; }
         rows.push({ tid, players: [name], pid: pm ? pm[1] : null, add: kind === 'added', drop: kind === 'dropped', date: w.date, mins: w.mins, when: ts.trim(), src: how }); }); });
-    return rows; }
+    rows.trades = trades.map(t => { delete t.row; return t; }); return rows; }
   async function yTransactions(lid) {
     try { const d = html(await req(`${YH}/nba/${lid}/transactions`, null, 'Yahoo transactions')); const rows = parseTx(d, lid);
       trace('Yahoo transactions read', rows.length > 0, rows.length + ' moves' + (rows.length ? ', newest ' + rows[0].when : ''));
       // if Yahoo changes the layout, keep a small anonymous sample of the page structure for the diagnostics report
       const sample = rows.length ? null : [...d.querySelectorAll('tr')].slice(0, 6).map(tr => tr.outerHTML.replace(/<(img|svg|script)[^>]*>/g, '').replace(/\s+/g, ' ').slice(0, 600));
-      return { ts: Date.now(), rows, src: rows.length ? 'page' : 'none', sample };
+      return { ts: Date.now(), rows, trades: rows.trades || [], src: rows.length ? 'page' : 'none', sample };
     } catch (e) { return { ts: Date.now(), rows: [], err: e.message, src: 'none' }; }
   }
   // trade offers (owner, 8 Dec): your team page links each pending trade (sent or received) to its own page. Links are found by
@@ -1034,6 +1036,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       {
         if (old('tx:' + y.lid, 0.15)) { log('transactions'); const tx = await yTransactions(y.lid); if (tx.rows.length || !all['tx:' + y.lid] || (all['tx:' + y.lid].src !== 'page')) await put({ ['tx:' + y.lid]: tx }); }
         if (y.tid && old('yoffers:' + y.lid, 0.15)) { log('trade offers'); const of = await yOffers(y); if (!of.err || !all['yoffers:' + y.lid]) await put({ ['yoffers:' + y.lid]: of }); }
+        // every matchup's score this week (League page, owner 8 Dec): every 30 minutes from noon to 2 am New York time, when games
+        // are on, every 3 hours otherwise; one Yahoo matchup page per pair
+        { const lk = 'lglive:' + y.lid, L0 = all[lk]; const hr = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date());
+          const gap = (hr >= 12 || hr < 2 ? 30 : 180) * 60e3; const pr = ((all['ysched:' + y.lid] || {}).weeks || {})[y.week];
+          if (y.week && pr && pr.length && (!L0 || L0.week !== y.week || Date.now() - (L0.attempt || L0.ts || 0) >= gap)) {
+            log('league scores'); try { const lw = await yWeekAll(y.lid, y.week, pr); await put({ [lk]: lw ? Object.assign(lw, { attempt: Date.now() }) : Object.assign({}, L0 || {}, { attempt: Date.now() }) }); }
+            catch (e) { if (e.auth) throw e; trace('Yahoo league scores', false, e.message); await put({ [lk]: Object.assign({}, L0 || {}, { attempt: Date.now() }) }); } } }
         { try { const lv = await yLive(y); if (lv && (lv.week || y.week)) await put({ ['ylive:' + y.lid]: { ts: Date.now(), week: lv.week || y.week, start, end, status: 'live', me: lv.me, opp: lv.op, src: 'page' } }); else if (!lv) trace('Yahoo live totals', false, 'no totals on the matchup page'); } catch (e) { trace('Yahoo live totals', false, e.message); } }
         // last week's final result, straight from Yahoo's matchup page (once per week): feeds the track record and teaches the
         // co-pilot how sure its forecasts should be
@@ -1227,5 +1236,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

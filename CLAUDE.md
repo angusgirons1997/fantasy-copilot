@@ -624,6 +624,11 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
     (`bbmfaX:<lid>`, about 42 page loads a league). `faMore` in season.js files the answers under that drop in `M.fa` while the roster
     signature (`tx`) matches, so every page reads them as Find Free Agents rows. Rest of season only: the 7/14/21-day horizons still
     show the rest as "not scored yet". Not yet seen live.
+  - Pickups games column (owner, 8 Dec, released as 9.3.0): his team's games in the range picked, full health: 7/14/21 days from today to
+    the range's end, Rest of season to the end of the regular season (not Basketball Monster's projected games played, which take
+    off missed games). Days inside a week Matchup Monster has read come from its grid (`mmTeamDays`, `teamGames` in season.js), so
+    NBA Cup knockout games count; other days from the schedule. Found because the shipped schedule has no 8–11 Dec games and NBA's
+    file refuses plain downloads (the weekly refresh fails silently), so every 7-day count read 2.
   - Your players: "Free agents better than him" (his Find Free Agents list, the Pickups pool, top 5, Add on Yahoo), first for
     "A free agent does more" players, after the swaps otherwise.
   - Build a trade: player search (combobox, arrows/Enter/Escape); picking a player opens his team with him ticked (yours go on your side).
@@ -634,4 +639,12 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
     Stitch's "Needs …" partner line is the team's standing instead (needs were retired). "Open in Build a trade" fills the builder.
   - Contrast: every desktop page passes 4.5:1 in both themes; light link #A84208 and green ink #0D6B3C (a shade darker than Stitch),
     the dark deal card #0F2A1F. Test: t_desk.
-- Still to come from Stitch: a League page (all matchup scores, standings, league-wide transactions).
+- League page and Season → Build / How it works (owner's Stitch zip 3, 8 Dec, released as 9.3.0; `stitch/desktop/zip3`):
+  - League (`leaguePage`, desk-only tab key `lgpage`, first in the top bar; Matchup stays the opening page): Week N matchups with
+    every pair's score (Yahoo matchup pages via `yWeekAll`, stored `lglive:<lid>`: every 30 min from noon to 2 am New York time,
+    every 3 h otherwise, one Yahoo page per pair; a finished week from `lgweek:`), week arrows, Yahoo's standings table (GB, waiver
+    order, moves as Yahoo shows them; Last = that team's categories won-lost-tied in last week's `lgweek:`), League movement from
+    `tx:` with filters. Trades on Yahoo's transactions page are now kept in `tx.trades` (`parseTx`), never among `rows`.
+  - Build (`buildPage`): punt chips (data-setp), your rank per category on Analysis Monster team values, Try a different build,
+    Compare punts (top 4 plus your active build, Show all). How it works (`howPage`): the phone's words with your bars.
+  - Contrast: dark category tiles #0F2A1F / #3A1518, light "Active" in link orange. Test: t_league.

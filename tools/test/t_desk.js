@@ -20,6 +20,7 @@ const assert = require('assert');
     const pc = $('#out [data-pc]'); if (pc) { pc.click(); await settle(200); out.tabs = $$('#dsheet [data-cw]').map(b => b.dataset.cw);
       const b = $('#dsheet [data-cw="l21"]'); if (b) { b.click(); await settle(100); out.l21 = T($('#dsheet').textContent); } $('#dsheet [data-pcclose]:not(.dback)').click(); }
     $('#dnav [data-dtab="players"]').click(); await settle(400); out.fa = $$('#out tr[data-dsel="fa"]').length; out.more = /More free agents/.test($('#out').textContent);
+    out.gms = {}; for (const h of ['7', 'ros']) { const b = $('#out [data-hz="' + h + '"]'); if (b) { b.click(); await settle(300); } const tr = $('#out tr[data-dsel="fa"]'); out.gms[h] = tr ? +tr.children[1].textContent : null; }
     out.extra = extra.map(id => { const tr = $('#out tr[data-dsel="fa"][data-dv="' + id + '"]'); return tr ? T(tr.textContent) : null; });
     $('#dnav [data-dtab="trades"]').click(); await settle(400); $('#out [data-stab="players"]').click(); await settle(400); out.players = T($('#out').textContent);
     $('#out [data-stab="finder"]').click(); await settle(400); out.finder = T($('#out').textContent);
@@ -36,6 +37,8 @@ const assert = require('assert');
   console.log('✓ Player card: Projection, 7, 14, 21 days and Season, each with its own numbers');
   assert.ok(out.fa >= 1, 'free agents listed');
   assert.ok(extra.length === 2 && out.extra.every(t => t && !/Not scored/.test(t) && /\+4|−1|-1/.test(t)), 'free agents past Find Free Agents are scored: ' + JSON.stringify(out.extra));
+  assert.ok(out.gms['7'] >= 0 && out.gms.ros > out.gms['7'], 'games column follows the range: ' + JSON.stringify(out.gms));
+  console.log('✓ Pickups: the games column counts the range picked (' + out.gms['7'] + ' in 7 days, ' + out.gms.ros + ' rest of season)');
   console.log('✓ Pickups: free agents past Find Free Agents’ lists carry Analyze Add/Drop’s number, not "Not scored"'); console.log('✓ Pickups: ' + out.fa + ' free agents' + (out.more ? ', with more after Find Free Agents’ list' : ''));
   assert.ok(/Your players · Trade & waiver scan/.test(out.players) && /Best swap/.test(out.players) && /Free agents better than him/.test(out.players), 'Your players: ' + out.players.slice(0, 300));
   console.log('✓ Your players: the list, reads and best swaps, and the picked player’s panel');

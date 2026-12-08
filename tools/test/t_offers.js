@@ -27,6 +27,15 @@ assert.strictEqual(pend.length, 2, JSON.stringify(pend));
 assert.ok(pend[0].dir === 'out' && pend[0].team === 'SlavicSlayer A BallBro Story' && pend[1].dir === 'in' && pend[1].team === 'Kumbucket! Yessir yessir', JSON.stringify(pend));
 console.log('✓ Pending Transactions: sent and received lines, the other team, Yahoo’s link; another league left out');
 
+// 1c the transactions page: a completed trade is kept apart (rows.trades) and never counted as an add or drop
+const txd = SY.parseTx(doc(`<table><tr><td><span title="Traded Player"></span><span title="Traded Player"></span></td>
+  <td><div class="Pbot-xs"><a href="/nba/players/1">Player One</a><h6>To Team B</h6></div><div class="Pbot-xs"><a href="/nba/players/2">Player Two</a><h6>To Team A</h6></div></td>
+  <td><a href="/nba/1/1">Team A</a> <a href="/nba/1/2">Team B</a><span class="F-timestamp">Dec 5, 9:15 pm</span></td></tr>
+  <tr><td><span title="Added Player"></span></td><td><div class="Pbot-xs"><a href="/nba/players/3">Free Guy</a><h6>Free Agent</h6></div></td><td><a href="/nba/1/3">Team C</a><span class="F-timestamp">Dec 5, 8:00 pm</span></td></tr></table>`), '1');
+assert.strictEqual(txd.length, 1, 'only the add is a row: ' + JSON.stringify(txd));
+assert.ok(txd.trades.length === 1 && txd.trades[0].players.map(p => p.name).join() === 'Player One,Player Two' && txd.trades[0].tids.join() === '1,2', JSON.stringify(txd.trades));
+console.log('✓ transactions: a trade is its own entry (both players, both teams), not an add or a drop');
+
 // 2 an offer page: players, the other team (not yours), direction from the buttons
 const offerIn = doc(`<h1><a href="/nba/1/1">Team A</a> and <a href="/nba/1/2">Team B</a></h1>
   <table><tr><td><a href="https://sports.yahoo.com/nba/players/1000">Avery Ashby</a></td><td><a href="/nba/players/1001">Blake Ashby</a></td></tr></table>

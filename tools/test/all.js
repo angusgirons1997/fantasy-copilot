@@ -20,6 +20,7 @@ const steps = [
   ['t_create', 'node', ['tools/test/t_create.js']],
   ['t_offers', 'node', ['tools/test/t_offers.js']],
   ['t_desk', 'node', ['tools/test/t_desk.js']],
+  ['t_league', 'node', ['tools/test/t_league.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

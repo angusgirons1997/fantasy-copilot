@@ -24,6 +24,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // his team's games left this regular season, from the bundled NBA schedule
   const SCC = { NOP: 'NOR', NO: 'NOR', PHX: 'PHO', GS: 'GSW', SA: 'SAS', NY: 'NYK', UTAH: 'UTA', WSH: 'WAS', BRK: 'BKN', CHO: 'CHA' };
   const teamLeft = t => { const by = (ST.nbasched || window.NBA_SCHED || {}).by; if (!by || !t) return null; const u = String(t).toUpperCase(); const L = by[SCC[u] || u]; if (!L) return null; const d0 = usToday(); return L.filter(d => d >= d0).length; };
+  // his team's games between two dates (inclusive), from the same schedule: the Pickups games column for 7, 14 and 21 days
+  // Basketball Monster first: inside a week Matchup Monster has read (this week and next), a team's days are the days its players
+  // have a game in that grid (team level, so full health; NBA Cup games included, which the shipped schedule lacks); other days
+  // come from the schedule.
+  const tcode = t => { const u = String(t || '').toUpperCase(); return SCC[u] || u; };
+  function mmTeamDays(lg) { return memo('mmdays|' + lg + '|' + Object.keys(ST).filter(k => k.startsWith('mmw:' + lg + ':')).map(k => k + (ST[k] && ST[k].ts)).join(','), () => {
+    const wk = []; Object.keys(ST).filter(k => k.startsWith('mmw:' + lg + ':')).forEach(k => { const m = ST[k]; if (!m || !m.players || !m.days) return; const by = {};
+      m.players.forEach(p => { const t = tcode(p.team); if (!t) return; by[t] = by[t] || new Set(); (p.games || []).forEach((g, i) => { if (g && m.days[i]) by[t].add(m.days[i].date); }); });
+      if (Object.keys(by).length >= 30) wk.push({ start: m.days[0].date, end: m.days[m.days.length - 1].date, by }); });
+    return wk; }); }
+  const teamGames = (t, from, to, lg) => { const by = (ST.nbasched || window.NBA_SCHED || {}).by; if (!t) return null; const u = tcode(t); const L = by && by[u]; const W = lg ? mmTeamDays(lg) : [];
+    if (!L && !W.length) return null; const inW = d => W.find(w => d >= w.start && d <= w.end); let n = 0;
+    W.forEach(w => (w.by[u] ? [...w.by[u]] : []).forEach(d => { if (d >= from && (!to || d <= to)) n++; }));
+    (L || []).forEach(d => { if (d >= from && (!to || d <= to) && !inW(d)) n++; }); return n; };
   const fmtD = date => new Date(date + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   let ST = {};
   // league rules: read from each league's own Yahoo settings page (nothing about any particular league is built in).
@@ -855,10 +869,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // ---- one-page app: five pages on a bottom bar. The panel never jumps by itself: the page matching the Yahoo screen
   // you're on just gets a dot, and that page shows what the co-pilot reads from it at the top ----
   const TABS = [['week', 'Matchup', 'calendar_today'], ['team', 'Lineup', 'groups'], ['players', 'Pickups', 'search'], ['trades', 'Trades', 'swap_horiz'], ['season', 'Season', 'emoji_events']];
-  const TABPARTS = { week: ['brief', 'live', 'hero', 'next'], team: ['ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['strategy'] };
+  const TABPARTS = { week: ['brief', 'live', 'hero', 'next'], team: ['ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['strategy'], lgpage: [] }; // lgpage: the desktop's League page (desk.js), never on the phone
   const OLDTAB = { strategy: 'trades', league: 'season' }; // pages before 7.46.0
   let uiTab = 'week'; // owner (30 Nov): the panel always opens on Matchup
-  const curTab = () => { const t = OLDTAB[uiTab] || uiTab; return TABS.some(x => x[0] === t) ? t : 'week'; };
+  const curTab = () => { const t = OLDTAB[uiTab] || uiTab; return TABS.some(x => x[0] === t) || (DESK && t === 'lgpage') ? t : 'week'; };
   // the Yahoo screen you're on (only while it's recent): which league, which page of the co-pilot it belongs to, what to call it
   function yahooOn() { const yp = ST.ypage; if (!yp || Date.now() - yp.ts > 30 * 60e3) return null; const l = leaguesKnown().find(x => x.lid === yp.lid); if (!l) return null;
     let tab = { matchup: 'week', players: 'players', add: 'players', trade: 'trades', standings: 'season', league: 'season' }[yp.kind] || null; let label = { matchup: 'Matchup', players: 'Player list', add: 'Add a player', trade: 'Trade', standings: 'Standings', league: 'League' }[yp.kind] || '';
@@ -1996,9 +2010,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { get ST() { return ST; }, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { get ST() { return ST; }, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
-    yLink, injFor, briefItems, tmDeals, boardFor, faFor, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
+    yLink, injFor, briefItems, tmDeals, boardFor, faFor, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };
   $('setBtn').onclick = () => { if (!$('setPane')) { setOpen = true; render(); showSettings(true); return; } showSettings(!setOpen); };
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#setClose')) showSettings(false); });

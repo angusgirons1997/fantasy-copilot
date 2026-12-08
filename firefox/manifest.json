@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Sixth Man",
-  "version": "9.1.0",
+  "version": "9.2.0",
   "description": "Sixth Man, your fantasy basketball co-pilot: plans each Yahoo head-to-head week from Basketball Monster, syncs in the background and sets your lineups. Draft: reads Yahoo draft picks live.",
   "permissions": [
     "storage",
@@ -20,6 +20,13 @@
     "default_title": "Sixth Man",
     "default_panel": "home.html",
     "open_at_install": true,
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "browser_action": {
+    "default_title": "Sixth Man desktop",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"

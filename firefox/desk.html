@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sixth Man</title>
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="desk-tw.css"><link rel="stylesheet" href="desk.css">
+<script src="desk-theme.js"></script></head>
+<body class="desk bg-light-background dark:bg-dark-background text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+<a href="#out" class="dskip">Skip to the page</a>
+<div class="relative min-h-screen flex flex-col overflow-x-hidden">
+<div aria-hidden="true" class="pointer-events-none fixed inset-0 flex items-center justify-center overflow-hidden opacity-5">
+<svg viewBox="0 0 940 500" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[1280px] text-light-on-surface dark:text-dark-on-surface" fill="none" stroke="currentColor" stroke-width="2"><line x1="470" y1="0" x2="470" y2="500"></line><circle cx="470" cy="250" r="60"></circle><circle cx="470" cy="250" r="20"></circle><rect x="0" y="170" width="190" height="160"></rect><circle cx="190" cy="250" r="60"></circle><path d="M 0 30 L 140 30 A 237.5 237.5 0 0 1 140 470 L 0 470"></path><rect x="750" y="170" width="190" height="160"></rect><circle cx="750" cy="250" r="60"></circle><path d="M 940 30 L 800 30 A 237.5 237.5 0 0 0 800 470 L 940 470"></path></svg>
+</div>
+<header class="dtop sticky top-0 z-30 w-full backdrop-blur-md bg-light-background/90 dark:bg-dark-background/90 border-b border-light-line dark:border-dark-line">
+<div class="max-w-[1280px] mx-auto px-xl py-md flex items-center justify-between gap-lg">
+<div class="flex items-center gap-md">
+<button id="toDraft" title="Matchup" aria-label="Sixth Man: Matchup" class="inline-flex items-center gap-sm px-md py-xs rounded-xs bg-light-hero dark:bg-dark-hero text-on-secondary border border-dark-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary text-on-primary font-grad text-label-md">6</span>
+<span class="font-wordmark text-wordmark uppercase tracking-wider whitespace-nowrap">SIXTH MAN</span>
+</button>
+</div>
+<nav id="dnav" aria-label="Pages" class="hidden md:flex items-center p-xs rounded-xs bg-light-surface-soft/90 dark:bg-dark-surface-soft/90 border border-light-line dark:border-dark-line gap-xs"></nav>
+<div class="flex items-center gap-sm">
+<div class="lgsel relative" id="lgWrap"><button id="lgBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lgMenu" class="inline-flex items-center gap-xs px-md py-xs rounded-xs bg-light-surface-soft dark:bg-dark-surface-soft border border-light-line dark:border-dark-line text-light-on-surface dark:text-dark-on-surface hover:bg-light-track dark:hover:bg-dark-track transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="font-label text-label-md" id="lgName">Select league</span><span class="ms text-[16px] text-light-muted dark:text-dark-muted" aria-hidden="true">expand_more</span></button><div class="lgmenu dlgmenu" id="lgMenu" role="listbox" aria-label="League" hidden></div></div>
+<button id="syncNow" type="button" aria-label="Sync now" class="dsync inline-flex items-center justify-center w-9 h-9 rounded-xs bg-light-surface-soft dark:bg-dark-surface-soft border border-light-line dark:border-dark-line text-light-on-surface dark:text-dark-on-surface hover:bg-light-track dark:hover:bg-dark-track transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="ms text-[18px]" aria-hidden="true">sync</span></button>
+<button id="themeBtn" type="button" aria-label="Switch between light and dark" title="Light or dark" class="inline-flex items-center justify-center w-9 h-9 rounded-xs bg-light-surface-soft dark:bg-dark-surface-soft border border-light-line dark:border-dark-line text-light-on-surface dark:text-dark-on-surface hover:bg-light-track dark:hover:bg-dark-track transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="ms text-[18px]" aria-hidden="true">dark_mode</span></button>
+<button id="setBtn" type="button" aria-label="Settings" title="Settings" aria-expanded="false" class="inline-flex items-center justify-center w-9 h-9 rounded-xs bg-light-surface-soft dark:bg-dark-surface-soft border border-light-line dark:border-dark-line text-light-on-surface dark:text-dark-on-surface hover:bg-light-track dark:hover:bg-dark-track transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="ms text-[18px]" aria-hidden="true">settings</span></button>
+</div>
+</div>
+<div class="dsyncbar max-w-[1280px] mx-auto px-xl font-caption text-caption text-light-muted dark:text-dark-muted" id="syncbar"></div>
+</header>
+<main id="out" tabindex="-1" class="relative z-10 flex-1 w-full max-w-[1280px] mx-auto px-xl py-lg flex flex-col gap-lg"></main>
+</div>
+<div id="dsheet"></div>
+<script src="data.js"></script><script src="names.js"></script><script src="advice.js"></script><script src="yapi.js"></script><script src="nbasched.js"></script><script src="mm.js"></script><script src="yroster.js"></script><script src="bbmx.js"></script><script src="sync.js"></script><script src="engine.js"></script><script src="h2h.js"></script><script src="strategy.js"></script><script src="context.js"></script><script src="season.js"></script><script src="desk.js"></script></body></html>

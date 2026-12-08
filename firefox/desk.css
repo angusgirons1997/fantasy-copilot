@@ -1,0 +1,61 @@
+/* Desktop dashboard: the few things the Stitch Tailwind classes (desk-tw.css) don't cover. Colours are the Stitch tokens. */
+body.desk{margin:0;font:inherit}
+.desk .font-grad{font-family:Graduate,serif;font-weight:400}
+.desk .ms{font-family:"Material Symbols Outlined";font-weight:400;font-style:normal;line-height:1;display:inline-block;width:1em;height:1em;overflow:hidden;white-space:nowrap;direction:ltr;vertical-align:middle;letter-spacing:normal;text-transform:none;font-feature-settings:"liga";font-variation-settings:'FILL' 0}
+.desk .text-\[16px\].ms{font-size:16px}.desk .text-\[18px\].ms{font-size:18px}.desk .text-\[20px\].ms{font-size:20px}
+.desk .player-link{display:inline;padding:0;text-align:left;background:none;border:0}
+/* the top bar: sync button states (season.js syncBar toggles busy / err / done) */
+.desk .dsync .ms{color:#0F7A45}.dark .desk .dsync .ms,.dark.desk .dsync .ms{color:#5BE3A0}
+html.dark .dsync .ms{color:#5BE3A0}
+.dsync.busy .ms{color:#F26414!important;animation:dspin 1s linear infinite}
+.dsync.err .ms{color:#E5484D!important}html.dark .dsync.err .ms{color:#FF6B6E!important}
+.dsync.done .ms{color:#17A05D!important}
+@keyframes dspin{to{transform:rotate(360deg)}}
+.dsync .spin{animation:none}
+.dsyncbar{padding-bottom:6px;min-height:0}.dsyncbar:empty{display:none}
+.dsyncbar button{font:inherit;color:inherit}.dsyncbar .dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:#C77417;margin-right:6px;vertical-align:middle}
+/* league menu under its button */
+.dlgmenu{position:absolute;right:0;top:calc(100% + 6px);min-width:240px;z-index:60;padding:4px;border-radius:14px;background:#FFFCF6;border:1px solid #E4DCCE;box-shadow:0 12px 32px rgba(14,26,43,.14)}
+html.dark .dlgmenu{background:#111C2D;border-color:#24354F;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.dlgmenu .lgopt{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border-radius:8px;font:600 13px/1.2 Inter,sans-serif;color:#0E1A2B}
+html.dark .dlgmenu .lgopt{color:#F5F1EA}
+.dlgmenu .lgopt:hover,.dlgmenu .lgopt:focus-visible{background:#EFE8DC;outline:none}html.dark .dlgmenu .lgopt:hover,html.dark .dlgmenu .lgopt:focus-visible{background:#19283F}
+.dlgmenu .lgopt small{display:block;font-weight:400;color:#5A6475}html.dark .dlgmenu .lgopt small{color:#9AA5B8}
+.dlgmenu .lgtick{color:#F26414;width:18px;height:18px;flex:none}
+/* player photos: Yahoo's own picture, cropped to the face (its name strip sits above the crop); initials underneath */
+.dav{position:relative;flex:none;width:var(--s);height:var(--s);border-radius:999px;overflow:hidden;background:#EFE8DC;display:inline-flex;align-items:center;justify-content:center;font:600 calc(var(--s)*.36)/1 Inter,sans-serif;color:#5A6475}
+html.dark .dav{background:#19283F;color:#9AA5B8}
+.dav i{font-style:normal}
+.dav img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.55) translateY(4%);transform-origin:50% 55%}
+/* the live dot */
+.dlive{display:inline-block;width:6px;height:6px;border-radius:99px;background:currentColor;animation:dpulse 1.6s ease-in-out infinite}
+@keyframes dpulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dlive,.dsync.busy .ms{animation:none}}
+/* pages still drawn by the panel (until each is rebuilt for the desktop): its cards in a readable column */
+.dphone{max-width:760px;width:100%;margin:0 auto}
+.dphone .card,.dphone .hero{margin-bottom:12px}
+/* settings: the panel's own sheet, under the top bar */
+.desk .setpane{top:0;max-width:760px;margin:0 auto;left:0;right:0}
+body.desk.setopen{overflow:hidden}
+.desk .health,.desk .healthln{margin:0}
+.desk table{font-size:inherit}
+/* the Set lineups bar under the grid, and the player card over the page */
+.dsetbar{background:linear-gradient(to top,var(--page,#F5F1EA) 70%,transparent)}html.dark .dsetbar{background:linear-gradient(to top,#080E18 70%,transparent)}
+.dback{background:rgba(8,14,24,.55);backdrop-filter:blur(4px)}
+body.dmodal{overflow:hidden}
+.dtm .tmv,.dtm>div{margin:0}
+.dphone .stabs{display:none}
+.dpoline td{box-shadow:inset 0 -2px 0 #F26414}
+/* the light/dark button decides, not only Firefox's setting: scrollbars and form controls follow it */
+html.dark{color-scheme:dark}html:not(.dark){color-scheme:light}
+.dback{overscroll-behavior:contain}.dcard{overscroll-behavior:contain}
+[data-dsel]:focus-visible{outline:2px solid #F26414;outline-offset:-2px}
+.dskip{position:absolute;left:12px;top:-60px;z-index:100;padding:8px 14px;border-radius:8px;background:#F26414;color:#fff;font:600 13px Inter,sans-serif}.dskip:focus{top:12px}
+#out{scroll-margin-top:80px}
+/* dark mode (owner, 8 Dec): hovering a player row is the same faint orange as a picked one, never a full-row block of colour.
+   Light mode keeps the Stitch colours. */
+html.dark body.desk :is([data-dsel],[data-ctk],[data-ctt],[data-dpick]):is(:hover,[aria-selected=true],[aria-pressed=true]):not(:disabled){background-color:rgba(242,100,20,.10)!important}
+/* contrast (owner, 8 Dec: check text on coloured cards): Stitch's light link orange and green ink sit just under 4.5:1 on its tinted
+   cards, so they are a shade darker here. Dark mode is unchanged. */
+html:not(.dark) body.desk .text-light-link{color:#A84208}
+html:not(.dark) body.desk .text-light-good-ink{color:#0D6B3C}

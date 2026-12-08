@@ -16,8 +16,9 @@ function variant(store, v) { const ST = JSON.parse(JSON.stringify(store)); if (!
 async function render(store, opt) { opt = opt || {};
   const errors = [], writes = {}; const vc = new VirtualConsole();
   vc.on('error', (...a) => errors.push(a.map(x => x && x.stack || String(x)).join(' '))); vc.on('jsdomError', e => errors.push('jsdom: ' + (e.stack || e.message)));
-  const html = fs.readFileSync(path.join(FF, 'season.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
-  const dom = new JSDOM(html, { url: 'moz-extension://test/season.html', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
+  const PAGE = opt.page || 'season.html', DSK = PAGE === 'desk.html'; // desk.html: the desktop dashboard, same scripts plus desk.js
+  const html = fs.readFileSync(path.join(FF, PAGE), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
+  const dom = new JSDOM(html, { url: 'moz-extension://test/' + PAGE, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window; const ST = JSON.parse(JSON.stringify(store)); const listeners = [];
   // the page's clock at a fixed moment (the export's own time), so "today" and every freshness check match the data
   if (opt.now) { const off = Date.parse(opt.now) - Date.now(); const D0 = w.Date;
@@ -30,15 +31,16 @@ async function render(store, opt) { opt = opt || {};
   w.fetch = async () => { throw new Error('offline test: no network'); }; w.scrollTo = () => {}; w.CSS = w.CSS || {}; if (!w.CSS.escape) w.CSS.escape = s => String(s).replace(/["\\]/g, '\\$&');
   w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
   w.HTMLElement.prototype.scrollIntoView = function () {};
-  const files = [...fs.readFileSync(path.join(FF, 'season.html'), 'utf8').matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+  const files = [...fs.readFileSync(path.join(FF, PAGE), 'utf8').matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   for (const f of files) { try { w.eval(fs.readFileSync(path.join(FF, f), 'utf8') + '\n//# sourceURL=' + f); } catch (e) { errors.push(f + ': ' + (e.stack || e.message)); } }
   if (opt.stub) opt.stub(w); // a test may replace page functions (for example the live Trade Monster call) before the first render
   const settle = ms => new Promise(z => setTimeout(z, ms || 300)); await settle(600);
   const $ = s => w.document.querySelector(s); const text = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
-  const tabs = [...w.document.querySelectorAll('#bnav [data-tab]')].map(b => b.dataset.tab); const pages = {};
+  const NAV = DSK ? '#dnav [data-dtab]' : '#bnav [data-tab]', navOf = t => DSK ? '#dnav [data-dtab="' + t + '"]' : '#bnav [data-tab="' + t + '"]';
+  const tabs = [...w.document.querySelectorAll(NAV)].map(b => b.dataset.dtab || b.dataset.tab); const pages = {};
   const keep = key => { const out = $('#out'); pages[key] = { html: out ? out.innerHTML : '', text: text(out), broken: /Something went wrong/.test(text(out)) };
     if (opt.dump) { fs.mkdirSync(opt.dump, { recursive: true }); fs.writeFileSync(path.join(opt.dump, (opt.name || 'normal') + '-' + key.replace(':', '-') + '.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="' + path.join(FF, 'theme.css').replace(/\\/g, '/') + '"><body class="app"><div class="w"><div id="out">' + (out ? out.innerHTML : '') + '</div></div><nav class="bnav">' + ($('#bnav') ? $('#bnav').innerHTML : '') + '</nav></body>'); } };
-  for (const t of tabs) { const b = $(`#bnav [data-tab="${t}"]`); if (b) b.click(); await settle(400);
+  for (const t of tabs) { const b = $(navOf(t)); if (b) b.click(); await settle(400);
     if (t === 'team' && opt.lineupDay) {
       const day = [...w.document.querySelectorAll('#out .dchip')].find(x => x.dataset.day === opt.lineupDay);
       if (!day) throw Error('Lineup day missing from Team page: ' + opt.lineupDay);

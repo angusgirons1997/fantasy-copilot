@@ -1,0 +1,45 @@
+// The desktop dashboard's owner asks of 8 Dec, on the made-up league: the slate's day picker, the player card's periods (Basketball
+// Monster's Player Rankings for 7, 14 and 21 days and the season), more free agents on Pickups, the player search on Build a trade,
+// and the Stitch Your players and Finder pages. Run: node tools/test/t_desk.js
+'use strict';
+const assert = require('assert');
+(async () => { const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
+  const { at, store } = fakeLeague(); const ros = store['bx:1'].views.ros; const ids = Object.keys(ros); const want = ros[ids[1]].n;
+  // Player Rankings periods for everyone: games grow with the period, values differ so the switch shows
+  const per = (g, k) => Object.fromEntries(ids.map((id, i) => [id, { g, m: 30, rank: i + 1, st: { p: 10 + k, r: 5, a: 3, 3: 1, s: 1, b: 0.5, fgp: 0.5, fga: 10, ftp: 0.8, fta: 4, to: 2 }, cv: { p: k / 10, r: 0, a: 0, 3: 0, s: 0, b: 0, 'fg%': 0, 'ft%': 0, to: 0 } }]));
+  store.bbmpast = { ts: Date.parse(at), l7: per(3, 1), l14: per(6, 2), l21: per(9, 3), season: per(15, 4) };
+  // every free agent scored: Analyze Add/Drop's answers for two free agents past Find Free Agents' lists, filed under one drop
+  const F = store['bbmfa:1']; const listed = new Set(Object.values(F.by).flat().map(r => r.id)); const drop = Object.keys(F.by).slice(-1)[0];
+  const rostered = new Set(store['lgscan:1'].teams.flatMap(t => t.players)); const extra = ids.filter(id => !listed.has(id) && !rostered.has(ros[id].n) && ros[id].g > 0).slice(0, 2);
+  store['bbmfaX:1'] = { ts: Date.parse(at), tx: F.tx, drop, rows: extra.map((id, i) => ({ id, d: 0.04 - i * 0.05, after: 0.6 })) };
+  const T = s => String(s || '').replace(/\s+/g, ' '); const out = {};
+  const r = await render(store, { now: at, page: 'desk.html', after: async (w, settle) => { const $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
+    $('#dnav [data-dtab="week"]').click(); await settle(400);
+    const slate = () => T(($$('#out section').find(x => /slate/.test(x.textContent)) || {}).textContent);
+    out.s0 = slate(); const nx = $('#out [data-slate]:not([disabled])[aria-label="Day after"]'); if (nx) { nx.click(); await settle(300); out.s1 = slate(); }
+    const pc = $('#out [data-pc]'); if (pc) { pc.click(); await settle(200); out.tabs = $$('#dsheet [data-cw]').map(b => b.dataset.cw);
+      const b = $('#dsheet [data-cw="l21"]'); if (b) { b.click(); await settle(100); out.l21 = T($('#dsheet').textContent); } $('#dsheet [data-pcclose]:not(.dback)').click(); }
+    $('#dnav [data-dtab="players"]').click(); await settle(400); out.fa = $$('#out tr[data-dsel="fa"]').length; out.more = /More free agents/.test($('#out').textContent);
+    out.extra = extra.map(id => { const tr = $('#out tr[data-dsel="fa"][data-dv="' + id + '"]'); return tr ? T(tr.textContent) : null; });
+    $('#dnav [data-dtab="trades"]').click(); await settle(400); $('#out [data-stab="players"]').click(); await settle(400); out.players = T($('#out').textContent);
+    $('#out [data-stab="finder"]').click(); await settle(400); out.finder = T($('#out').textContent);
+    $('#out [data-stab="create"]').click(); await settle(400); const q = $('#ctq');
+    if (q) { q.value = want.split(' ')[1].slice(0, 4); q.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(50); out.hits = T($('#ctqlist').textContent);
+      const o = [...$$('#ctqlist [data-ctq]')].find(x => x.dataset.ctq === ids[1]); if (o) { o.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true })); await settle(400); }
+      const tk = $('#out [data-ctid="' + ids[1] + '"]'); out.picked = tk && tk.getAttribute('aria-pressed'); } } });
+  assert.ok(!r.errors.length, r.errors.join('\n'));
+  assert.ok(/(Tonight|Tomorrow|day)’s slate/.test(out.s0), 'slate title: ' + out.s0.slice(0, 120));
+  if (out.s1) assert.ok(/’s slate/.test(out.s1) && out.s1 !== out.s0, 'the day after shows another day');
+  console.log('✓ Matchup: the slate steps through the days ("Tonight’s", "Tomorrow’s", a weekday)');
+  assert.deepStrictEqual(out.tabs, ['ros', 'l7', 'l14', 'l21', 'season'], 'card periods: ' + JSON.stringify(out.tabs));
+  assert.ok(/last 21 days/.test(out.l21) && /Games9/.test(out.l21.replace(/\s/g, '')), 'the 21 days tab shows its own games: ' + (out.l21 || '').slice(0, 300));
+  console.log('✓ Player card: Projection, 7, 14, 21 days and Season, each with its own numbers');
+  assert.ok(out.fa >= 1, 'free agents listed');
+  assert.ok(extra.length === 2 && out.extra.every(t => t && !/Not scored/.test(t) && /\+4|−1|-1/.test(t)), 'free agents past Find Free Agents are scored: ' + JSON.stringify(out.extra));
+  console.log('✓ Pickups: free agents past Find Free Agents’ lists carry Analyze Add/Drop’s number, not "Not scored"'); console.log('✓ Pickups: ' + out.fa + ' free agents' + (out.more ? ', with more after Find Free Agents’ list' : ''));
+  assert.ok(/Your players · Trade & waiver scan/.test(out.players) && /Best swap/.test(out.players) && /Free agents better than him/.test(out.players), 'Your players: ' + out.players.slice(0, 300));
+  console.log('✓ Your players: the list, reads and best swaps, and the picked player’s panel');
+  assert.ok(/Trade Finder ·/.test(out.finder) && /Passes filters/.test(out.finder), 'Finder: ' + out.finder.slice(0, 300)); console.log('✓ Finder: tiers and the picked deal');
+  assert.ok(out.hits && out.hits.includes(want), 'search finds ' + want + ': ' + out.hits); assert.strictEqual(out.picked, 'true', 'picked player ticked on his team');
+  console.log('✓ Build a trade: search finds a player and opens his team with him ticked');
+})().catch(e => { console.error(e); process.exit(1); });

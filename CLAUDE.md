@@ -581,3 +581,57 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
   Trade Monster sends exactly that deal, once, through `anaOn` / `bbmAnalyze` (phone: the PC's queue); the answer is `tmVerdict`.
   Nothing is suggested by Sixth Man. "Create a trade with him" on a player's sheet starts it with him on your side. State `ct` is in
   memory only. The phone server accepts up to three a side (was two). Test: t_create (made-up league, Trade Monster stubbed).
+
+## Desktop dashboard (owner, 8 Dec 2026, released as 9.2.0)
+- A new desktop UI, not a stretched phone: the page the owner opens INSTEAD of Yahoo, snapped to half the screen beside it. First
+  screen is always Today: the matchup plus a to-do list. Same logic and numbers as the phone; the phone layout (under ~700 px) stays.
+- It runs inside the add-on (a toolbar button opening its own window), not a Claude artifact: only Firefox has the Yahoo and
+  Basketball Monster sign-ins.
+- Actions: one click to Yahoo's own confirm page with the players filled in ("Do it on Yahoo"); Sixth Man still never changes the
+  roster itself (Set lineup stays the one exception). Coming back re-reads Yahoo and ticks the task off.
+- New automatic Yahoo reads approved: league transactions and trade offers every sync; live scores every few minutes only while
+  your players are in a game.
+- Design: Stitch from my brief (`stitch/desktop/BRIEF.md`), owner generates in Stitch, then it's built exactly.
+- Built (8 Dec): `desk.html` loads the panel's scripts plus `desk.js`; season.js renders as usual and, with `body.desk`, hands the
+  computed week to `DESKUI.page(tab, X)` (`window.SIXTH` exposes season.js functions, never copies). Tailwind classes from the Stitch
+  export are compiled once into `desk-tw.css` by `node tools/desk/build-css.js` (needs Edge and the internet; rerun after adding
+  classes to desk.js). Toolbar button (bg.js) opens it in its own window, left half of the screen. Light/dark button kept in
+  localStorage (`desk-theme.js`).
+- Pages: Matchup (to-do, tonight, scoreboard, league pulse, news), Lineup (week grid from `luLast` in lineupCard, side panel under it
+  below 1280 px), Pickups (Find Free Agents list + detail, Who to drop), Trades (Your players / Build a trade / Finder / Offers), Season
+  (standings tabs, league activity, your schedule). Build, How it works and Your players reuse the phone's cards. Player card on any name.
+  Photos: Yahoo's own (sports.yahoo.com og image by Yahoo id), initials without one.
+- Trade offers (8 Dec): `yOffers` in sync.js, every sync (~9 min): your team page's links to pending trades (found by what they
+  are), then each offer page (players, other team, Accept/Reject = sent to you, Cancel/Withdraw = sent by you, expiry) -> `yoffers:<lid>`.
+  Not yet seen against a live offer; the status line fails "Yahoo trade offers" when links are found but none read. Offers tab: sides
+  from whose roster each player is on, Trade Monster's Analyze Trade once per deal (tmx, 3 days), Respond on Yahoo. A received offer
+  is a to-do on Matchup. Test: t_offers.
+- Not built yet: live scores every few minutes while your players are in a game.
+- Owner's asks, 8 Dec (released as 9.2.0):
+  - Matchup slate: arrows step through the days left in the week shown ("Tonight's", "Tomorrow's", then the weekday's slate).
+  - Dark mode: a hovered player row is the same faint orange as a picked one (`desk.css`), never a full block of colour; today's
+    lineup column too. Light mode keeps Stitch's colours.
+  - Player card: Projection / 7 days / 14 days / 21 days / Season. The periods are Basketball Monster's Player Rankings, per game,
+    all players (`bbmPast` in sync.js, `bbmpast`, twice a day at most for all leagues, page settings put back), with its Rank. A
+    period that doesn't confirm its filter, or has more games than the season for over 5% of players, is dropped. Found on the way:
+    the Weekly projections page's "Full season" view (`bx` `season`) is not season results (LeBron 2 games), so `historyPeriods`
+    rejects both history views on every read; the card doesn't use them. Not yet seen live: the rankings page's per-game columns.
+  - Pickups: Find Free Agents' scored list, then up to 60 rows with the other free agents in Basketball Monster's rest-of-season
+    value order, marked "Not scored" (Yahoo's add page asks Trade Monster about the exact swap).
+  - Every free agent scored (owner, 8 Dec, OK'd the extra Basketball Monster reads): `bbmFAsMore` in sync.js asks Analyze Add/Drop
+    about the next 40 free agents past Find Free Agents' lists (rest-of-season value order, games left), each with the drop Find Free
+    Agents most often pairs with its own picks (never an injured-list player or a keep), every 12 hours and after a league add/drop
+    (`bbmfaX:<lid>`, about 42 page loads a league). `faMore` in season.js files the answers under that drop in `M.fa` while the roster
+    signature (`tx`) matches, so every page reads them as Find Free Agents rows. Rest of season only: the 7/14/21-day horizons still
+    show the rest as "not scored yet". Not yet seen live.
+  - Your players: "Free agents better than him" (his Find Free Agents list, the Pickups pool, top 5, Add on Yahoo), first for
+    "A free agent does more" players, after the swaps otherwise.
+  - Build a trade: player search (combobox, arrows/Enter/Escape); picking a player opens his team with him ticked (yours go on your side).
+  - Offers = Yahoo's "Pending Transactions" box on your team page (`pendingTrades`: lines found by "proposed a trade", link "View
+    Proposed Trade"); a line still shows when its offer page can't be read. Offers sub-tab counts received offers.
+  - Your players and Finder from Stitch (`stitch/desktop/trades`): `yourPlayers`/`playerPanel` and `finder` in desk.js, reading
+    `strategyState`, `readsFor`, `tmDeals` (exported in `SIXTH`). Finder tiers = the phone's (BBM rank 1–30, 31–75, 76–130, rest);
+    Stitch's "Needs …" partner line is the team's standing instead (needs were retired). "Open in Build a trade" fills the builder.
+  - Contrast: every desktop page passes 4.5:1 in both themes; light link #A84208 and green ink #0D6B3C (a shade darker than Stitch),
+    the dark deal card #0F2A1F. Test: t_desk.
+- Still to come from Stitch: a League page (all matchup scores, standings, league-wide transactions).

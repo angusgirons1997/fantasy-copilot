@@ -17,6 +17,15 @@
       await L.set({ updAvail: top && vnum(top.version) > vnum(cur) ? { version: top.version, link: top.update_link, ts: Date.now() } : null });
     } catch (e) {} }
   setTimeout(checkUpdate, 20e3); setInterval(checkUpdate, 60 * 60e3);
+  // ---- the desktop dashboard (owner, 8 Dec): the toolbar button opens desk.html in its own window, the left half of the screen
+  // (Yahoo goes in the other half); pressed again, it brings that window to the front instead of opening a second one ----
+  let deskWin = null;
+  if (browser.browserAction) browser.browserAction.onClicked.addListener(async () => {
+    if (deskWin != null) { try { await browser.windows.update(deskWin, { focused: true }); return; } catch (e) { deskWin = null; } }
+    const W = (window.screen && screen.availWidth) || 1920, H = (window.screen && screen.availHeight) || 1080;
+    const w = await browser.windows.create({ url: browser.runtime.getURL('desk.html'), type: 'popup', left: 0, top: 0, width: Math.round(W / 2), height: H });
+    deskWin = w.id; });
+  if (browser.windows && browser.windows.onRemoved) browser.windows.onRemoved.addListener(id => { if (id === deskWin) deskWin = null; });
   let lastStep = 0;
   const step = m => { if (Date.now() - lastStep > 1500) { lastStep = Date.now(); L.set({ syncProgress: { msg: m, ts: Date.now() } }); } };
   const run = (force, opt) => window.SYNC.auto(!!force, step, Object.assign({ by: 'background', lightMin: 15 }, opt || {}))

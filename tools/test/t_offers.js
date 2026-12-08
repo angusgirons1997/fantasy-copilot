@@ -1,0 +1,59 @@
+// Trade offers (owner, 8 Dec): Yahoo's team page links each pending trade to its own page; the reader finds those links by what
+// they are and reads each offer's players, other team and direction. Then the desktop's Offers tab shows each offer with Trade
+// Monster's Analyze Trade for exactly that deal (one ask each), and a received offer is a to-do on Matchup.
+// The Yahoo pages here are made up (no live offer has been seen yet): when one is, save it trimmed in fixtures and test it here.
+// Run: node tools/test/t_offers.js
+'use strict';
+const assert = require('assert'); const { JSDOM } = require('jsdom');
+const w = new JSDOM('').window; global.DOMParser = w.DOMParser; global.window = global;
+global.browser = { storage: { local: { get: async () => ({}), set: async () => {} } } };
+require('../../firefox/names.js'); require('../../firefox/sync.js'); const SY = global.SYNC;
+const doc = h => new w.DOMParser().parseFromString(h, 'text/html');
+const YH = 'https://basketball.fantasysports.yahoo.com';
+
+// 1 the team page: offer links found, other trade-ish links left out
+const team = doc(`<div><a href="/nba/1/1/pendingtrade?trid=1.t.55">View trade</a><a href="${YH}/nba/1/1/viewtrade/56">Review</a>
+  <a href="/nba/1/1/proposetrade?stage=1">Propose trade</a><a href="/nba/1/transactions?transactionsfilter=trade">Trades</a><a href="/nba/1/1/tradeblock">Block</a><a href="/nba/2/1/pendingtrade?trid=9">other league</a></div>`);
+const links = SY.offerLinks(team, '1');
+assert.deepStrictEqual(links, [YH + '/nba/1/1/pendingtrade?trid=1.t.55', YH + '/nba/1/1/viewtrade/56'], 'offer links: ' + JSON.stringify(links));
+console.log('✓ team page: 2 offer links, not Propose / transactions / block / another league');
+
+// 1b Yahoo's Pending Transactions box (owner's screenshot, 8 Dec): each line says who and which way; its link is "View Proposed Trade"
+const pend = SY.pendingTrades(doc(`<section><h3>Pending Transactions</h3><ul>
+  <li><span>You have proposed a trade to SlavicSlayer A BallBro Story</span><a href="/nba/1/1/viewtrade?trid=1.pt.7">View Proposed Trade</a></li>
+  <li><span>Kumbucket! Yessir yessir has proposed a trade to you</span><a href="/nba/1/1/viewtrade?trid=1.pt.8">View Proposed Trade</a></li>
+  <li><span>You have proposed a trade to The Hot Mic PodzCast</span><a href="/nba/2/1/viewtrade?trid=2.pt.9">View Proposed Trade</a></li></ul></section><a href="/nba/1/1/proposetrade">Propose trade</a>`), '1');
+assert.strictEqual(pend.length, 2, JSON.stringify(pend));
+assert.ok(pend[0].dir === 'out' && pend[0].team === 'SlavicSlayer A BallBro Story' && pend[1].dir === 'in' && pend[1].team === 'Kumbucket! Yessir yessir', JSON.stringify(pend));
+console.log('✓ Pending Transactions: sent and received lines, the other team, Yahoo’s link; another league left out');
+
+// 2 an offer page: players, the other team (not yours), direction from the buttons
+const offerIn = doc(`<h1><a href="/nba/1/1">Team A</a> and <a href="/nba/1/2">Team B</a></h1>
+  <table><tr><td><a href="https://sports.yahoo.com/nba/players/1000">Avery Ashby</a></td><td><a href="/nba/players/1001">Blake Ashby</a></td></tr></table>
+  <p>This trade offer expires Dec 10, 11:00 pm.</p><button>Accept Trade</button><button>Reject Trade</button>`);
+const o = SY.parseOffer(offerIn, '1', '1');
+assert.ok(o && o.tid === '2' && o.dir === 'in' && o.players.length === 2 && /expires Dec 10/.test(o.expires), JSON.stringify(o));
+const offerOut = SY.parseOffer(doc(`<a href="/nba/1/3">Team C</a><a href="/nba/players/1">A</a><a href="/nba/players/2">B</a><input type="submit" value="Cancel Trade">`), '1', '1');
+assert.ok(offerOut && offerOut.dir === 'out' && offerOut.tid === '3', JSON.stringify(offerOut));
+assert.strictEqual(SY.parseOffer(doc('<a href="/nba/1/2">Team B</a><a href="/nba/players/1">A</a>'), '1', '1'), null, 'one player is not an offer');
+console.log('✓ offer page: players, other team, received (Accept/Reject) or sent (Cancel), expiry');
+
+// 3 the desktop: the Offers tab scores the received offer once, with the sides from the rosters; Matchup lists it as a to-do
+(async () => { const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
+  const { at, store } = fakeLeague(); const sc = store['lgscan:1']; const mine = store['yr:1'].rows[0].name, theirs = sc.teams.find(t => t.tid === '2').players[0];
+  store['yoffers:1'] = { ts: Date.parse(at), src: 'page', links: 1, rows: [{ url: YH + '/nba/1/1/pendingtrade?trid=1.t.55', tid: '2', dir: 'in', expires: 'expires Dec 10',
+    players: [{ yid: '1', name: theirs }, { yid: '2', name: mine }] }] };
+  const calls = []; const out = {};
+  const r = await render(store, { now: at, page: 'desk.html',
+    stub: w2 => { w2.SYNC = w2.SYNC || {}; w2.SYNC.bbmAnalyze = async (l, them, give, get, drop) => { calls.push({ them, give, get, drop }); return { ts: Date.now(), you: 4, them: 1, gains: {} }; }; },
+    after: async (w2, settle) => { const $ = s => w2.document.querySelector(s); const txt = () => $('#out').textContent.replace(/\s+/g, ' ');
+      $('#dnav [data-dtab="week"]').click(); await settle(400); out.todo = /Trade offer from/.test(txt());
+      const go = $('#out [data-gostab="trades:offers"]'); if (go) go.click(); await settle(800); out.page = txt();
+      w2.SIXTH.render(); await settle(600); out.again = txt(); } });
+  assert.ok(!r.errors.length, r.errors.join('\n'));
+  assert.ok(out.todo, 'a received offer is a to-do on Matchup'); console.log('✓ Matchup: "Trade offer from …" with Review');
+  assert.ok(/Pending transactions/.test(out.page) && /proposed a trade to you/.test(out.page) && /Respond on Yahoo/.test(out.page), 'Offers tab shows the offer: ' + out.page.slice(0, 300));
+  assert.ok(calls.length === 1 && calls[0].give.length === 1 && calls[0].get.length === 1, 'one ask, one player a side: ' + JSON.stringify(calls));
+  assert.ok(/You \+4/.test(out.again), 'Trade Monster\'s answer shows: ' + out.again.slice(0, 400));
+  console.log('✓ Offers: sides from the rosters, one Trade Monster ask, its answer shown, Respond on Yahoo');
+})().catch(e => { console.error(e); process.exit(1); });

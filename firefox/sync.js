@@ -286,9 +286,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         for (const k of want.filter(k => BTN[k])) { d = await postAt(WEEKLY, d, {}, BTN[k], 'Weekly projections ' + k); const t = root.BBMX.parseTable(d);
           if (t && (k === 'rest' || k === 'ros') && t.rows.length > 100) { const pu = detectPunt(t.rows); if (pu) { cur.punt = pu; trace('BBM punt settings', true, pu.cats.length ? 'punting ' + pu.cats.join(', ') : 'no punt'); } }
           trace('Weekly projections ' + k + ' read', !!(t && t.rows.length > 100), t ? t.rows.length + ' players, stats ' + t.stats.join(',') : 'no table'); if (t && t.rows.length > 100) { saveView(k, d, t); } }
-        for (const key of want.filter(k => k === 'form' || k === 'season')) {
+        for (const key of want.filter(k => root.BBMX.historyFilter[k])) {
           const filter = root.BBMX.historyFilter[key];
-          const label = key === 'form' ? 'Last two weeks' : 'Season so far';
+          const label = { l7: 'Last week', form: 'Last two weeks', l21: 'Last three weeks', season: 'Season so far' }[key];
           d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: filter }, null, label);
           const table = root.BBMX.parseTable(d, true);
           const meta = table && { ...viewMetadata(d, table), historicalTable: true };
@@ -300,7 +300,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         const history = root.BBMX.historyPeriods(cur);
         if (history.warning) trace('Historical projection views', false, history.warning);
         // put your BBM page settings back the way they were
-        if (want.includes('form') || want.includes('season') || df0 !== 'WeeklyProjections') { const back = df0 || 'WeeklyProjections'; d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: back }, null, 'Weekly projections restore view'); }
+        if (want.some(k => root.BBMX.historyFilter[k]) || df0 !== 'WeeklyProjections') { const back = df0 || 'WeeklyProjections'; d = await postAt(WEEKLY, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: back }, null, 'Weekly projections restore view'); }
         if (pf0 && pf0 !== 'AllPlayers') await postAt(WEEKLY, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: pf0 }, null, 'Weekly projections restore filter');
       }
       if ((!opt.only || opt.only.includes('proj')) && (stale('proj') || stale('com'))) {
@@ -408,6 +408,47 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { ts: Date.now(), rows, src: rows.length ? 'page' : 'none', sample };
     } catch (e) { return { ts: Date.now(), rows: [], err: e.message, src: 'none' }; }
   }
+  // trade offers (owner, 8 Dec): your team page links each pending trade (sent or received) to its own page. Links are found by
+  // what they are (a trade page of this league with a trade's id in it), never by class names; each offer page gives the players
+  // (player links), the other team (team links) and, from its buttons, whether it was sent to you (Accept / Reject) or by you
+  // (Cancel / Withdraw). Which side each player is on is decided in the panel from whose roster he's on. Unverified against a
+  // live offer until the first real one: an empty read keeps a small sample of the page for Diagnostics.
+  function offerLinks(d, lid) { const out = [];
+    d.querySelectorAll('a[href]').forEach(a => { const h = a.getAttribute('href') || ''; let u; try { u = new URL(h, YH + '/'); } catch (e) { return; }
+      if (!new RegExp('^/nba/' + lid + '/').test(u.pathname) || !/trade/i.test(u.pathname) || /proposetrade|playertrades|transactions|tradeblock/i.test(u.pathname)) return;
+      if (!/(trid|trade_?id|transaction|tid2|key)=/i.test(u.search) && !/\/\d+\/?$/.test(u.pathname.replace(/^\/nba\/\d+\/\d+/, ''))) return;
+      if (!out.includes(u.href)) out.push(u.href); });
+    return out; }
+  // Yahoo's "Pending Transactions" box on your team page (owner's screenshot, 8 Dec): one line per trade, "You have proposed a trade to
+  // <team>" (sent) or "<team> has proposed a trade to you" (received), each with a "View Proposed Trade" link. Found by its words.
+  function pendingTrades(d, lid) { const txt = e => (e ? e.textContent : '').replace(/\s+/g, ' ').trim(); const out = [];
+    d.querySelectorAll('a[href]').forEach(a => { if (!/\b(view|review|respond)\b.*\btrade\b|\btrade\b.*\b(view|respond)\b/i.test(txt(a))) return;
+      let u; try { u = new URL(a.getAttribute('href'), YH + '/'); } catch (e) { return; } if (!new RegExp('^/nba/' + lid + '/').test(u.pathname)) return;
+      let row = a.parentElement; while (row && row !== d.body && !/proposed a trade|trade (offer|proposal)/i.test(txt(row))) row = row.parentElement;
+      if (!row || row === d.body || txt(row).length > 400) return; const line = txt(row).replace(txt(a), '').trim();
+      const mo = line.match(/You have proposed a trade to (.+?)\s*$/i), mi = line.match(/^(.+?) (?:has|have) proposed a trade to you/i);
+      if (!out.some(x => x.url === u.href)) out.push({ url: u.href, line, dir: mo ? 'out' : mi ? 'in' : null, team: (mo || mi || [])[1] || null }); });
+    return out; }
+  function parseOffer(d, lid, myTid) { const txt = e => (e ? e.textContent : '').replace(/\s+/g, ' ').trim();
+    const players = []; d.querySelectorAll('a[href*="/nba/players/"]').forEach(a => { const n = txt(a), m = (a.getAttribute('href') || '').match(/players\/(\d+)/); if (n && m && !players.some(p => p.yid === m[1])) players.push({ yid: m[1], name: n }); });
+    const teams = []; d.querySelectorAll('a[href]').forEach(a => { const m = (a.getAttribute('href') || '').match(new RegExp('/nba/' + lid + '/(\\d+)/?$')); if (m && m[1] !== String(myTid) && !teams.includes(m[1])) teams.push(m[1]); });
+    const btn = [...d.querySelectorAll('button, input[type=submit], input[type=button], a')].map(b => txt(b) || b.getAttribute('value') || '').join(' | ');
+    const dir = /\b(Accept|Reject)\b/.test(btn) ? 'in' : /\b(Cancel|Withdraw)\b/.test(btn) ? 'out' : null;
+    const ex = (d.body ? txt(d.body) : '').match(/(?:expires?|expiration)[^.|]{0,40}/i);
+    return players.length >= 2 && teams.length ? { tid: teams[0], players, dir, expires: ex ? ex[0].trim() : null } : null; }
+  async function yOffers(y) { const seen = {};
+    try { const d = html(await req(`${YH}/nba/${y.lid}/${y.tid}`, null, 'Yahoo team page (trade offers)'));
+      // Pending Transactions first (its lines say who and which way), then any other offer link on the page
+      const pend = pendingTrades(d, y.lid); const links = pend.map(p => p.url).concat(offerLinks(d, y.lid).filter(u => !pend.some(p => p.url === u))).slice(0, 8); const rows = [];
+      for (const u of links) { const pl = pend.find(p => p.url === u) || {}; let o = null;
+        try { o = parseOffer(html(await req(u, null, 'Yahoo trade offer')), y.lid, y.tid); } catch (e) { if (e.auth) throw e; }
+        // the line alone still lists the offer (who, which way, Yahoo's link) when its page can't be read
+        if (!seen[u] && (o || pl.line)) { seen[u] = 1; rows.push(Object.assign({ url: u, players: [], tid: null }, o || {}, { dir: (o && o.dir) || pl.dir || null, team: pl.team || null, line: pl.line || null })); }
+        await sleep(250); }
+      trace('Yahoo trade offers', true, rows.length + ' pending' + (links.length > rows.length ? ', ' + (links.length - rows.length) + ' link(s) unread' : ''));
+      const sample = links.length && !rows.length ? links.slice(0, 3) : null;
+      return { ts: Date.now(), rows, links: links.length, src: 'page', sample };
+    } catch (e) { if (e.auth) throw e; return { ts: Date.now(), rows: [], err: e.message, src: 'none' }; } }
   // this week's category totals from Yahoo's matchup page (the same numbers the API scoreboard gives)
   const MKEY = { 'FG%': 'fg%', 'FT%': 'ft%', '3PTM': '3', 'PTS': 'p', 'REB': 'r', 'AST': 'a', 'ST': 's', 'STL': 's', 'BLK': 'b', 'TO': 'to', 'DD': '2d', 'FGM': 'fg', 'FTM': 'ft' };
   function parseLive(d, lid) { const tb = [...d.querySelectorAll('table')].find(t => /FG%|PTS|REB/.test((t.querySelector('thead') || {}).textContent || '') && t.querySelectorAll('tbody tr').length === 2 && !t.id); if (!tb) return null;
@@ -754,6 +795,32 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     } finally { // owner's rule: Basketball Monster's settings are put back after every read
       try { const d2 = await bbmGet(TM, tag + ' restore'); const back = rosBox(html(d2)); if (back && !back.hasAttribute('checked')) await bbmOpen(TM, y0.league, tag + ' restore'); }
       catch (e) { trace(tag + ' restore', false, e.message); } } }
+  // every free agent scored (owner, 8 Dec: "all FAs shown are scored, more reads of BBM are fine"). Find Free Agents keeps only its top
+  // 20 for each drop, and those overlap, so the next free agents in Basketball Monster's rest-of-season value order (up to 40, with games
+  // left) are asked one by one in Analyze Add/Drop, each with the drop Find Free Agents most often pairs with its own picks (never an
+  // injured-list player or one you keep). The answers are rows like Find Free Agents' own, filed under that drop (bbmfaX:<lid>).
+  const FA_MORE = 40;
+  async function bbmFAsMore(y0, fa, all) {
+    const ros = ((all['bx:' + y0.lid] || {}).views || {}).ros || {}; const s = all['sset:' + y0.league] || {};
+    const keep = new Set((s.protect || []).map(nk)); const il = new Set(((all['yr:' + y0.lid] || {}).rows || []).filter(r => /^IL/.test(r.slot || '')).map(r => nk(r.name)));
+    const ok = id => ros[id] && !keep.has(nk(ros[id].n)) && !il.has(nk(ros[id].n));
+    const best = {}; Object.entries(fa.by || {}).forEach(([drop, rows]) => { if (!ok(drop)) return; (rows || []).forEach(r => { if (!best[r.id] || r.d > best[r.id].d) best[r.id] = { drop, d: r.d }; }); });
+    const cnt = {}; Object.values(best).forEach(b => { cnt[b.drop] = (cnt[b.drop] || 0) + 1; }); const drop = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    if (!drop) throw new Error('Find Free Agents has no drop to pair with');
+    const listed = new Set(Object.values(fa.by || {}).flatMap(rows => (rows || []).map(r => r.id)));
+    let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop more'); const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
+    if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
+    d = await postAt(TM, d, { __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, null, 'Analyze Add/Drop list');
+    if (!d.querySelector('select[name="DD1' + drop + '"]')) throw new Error('Trade Monster has no Drop for ' + ((ros[drop] || {}).n || drop));
+    const want = [...new Set([...d.querySelectorAll('select[name^="DD0"]')].map(x => x.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))]
+      .filter(id => !listed.has(id) && ros[id] && ros[id].g > 0 && ros[id].lv != null).sort((a, b) => ros[b].lv - ros[a].lv).slice(0, FA_MORE);
+    const rows = [], miss = [];
+    for (const id of want) {
+      try { const r = parseAnalyze(await postAt(TM, d, { ['DD0' + id]: 'To Team 1', ['DD1' + drop]: 'Drop' }, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop ' + id));
+        if (r && Number.isFinite(r.before[me]) && Number.isFinite(r.after[me])) rows.push({ id, d: r.after[me] - r.before[me], after: r.after[me] }); else miss.push(id); }
+      catch (e) { if (e.auth) throw e; miss.push(id); } }
+    trace('Free agents beyond Find Free Agents', !miss.length, rows.length + ' of ' + want.length + ' scored with drop ' + ((ros[drop] || {}).n || drop));
+    return { ts: Date.now(), base: fa.ts, tx: fa.tx, drop, rows, miss }; }
   async function bbmAnalyzeAdd(y0, add, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop');
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent); if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
     if (!d.querySelector('select[name="DD0' + add + '"]')) d = await postAt(TM, d, { __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, null, 'Analyze Add/Drop list');
@@ -848,6 +915,37 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     });
     return [...dates].sort().pop() || null;
   }
+  // the player card's periods (owner, 8 Dec): Basketball Monster's Player Rankings, per game, all players, this season, for the last
+  // week, two weeks, three weeks and the full season: its own stats, category values and Rank for each. Twice a day at most, for every
+  // league at once (the rankings page isn't tied to a league). A period whose page doesn't confirm the filter, or whose games exceed the
+  // season's for many players, is not kept. Your page settings are put back afterwards.
+  const PAST = { l7: 'LastWeek', l14: 'LastTwoWeeks', l21: 'LastThreeWeeks', season: 'FullSeason' };
+  async function bbmPast(all, log) {
+    if (all.bbmpast && Date.now() - all.bbmpast.ts < 12 * 3600e3) return; if (Date.now() - (all.bbmpastTry || 0) < 3 * 3600e3) return;
+    await put({ bbmpastTry: Date.now() }); log('recent form'); let d = html(await bbmGet(RANK, 'Player rankings open'));
+    const orig = { DateFilterControl: val(d, 'DateFilterControl'), PlayerFilterControl: val(d, 'PlayerFilterControl'), StatDisplayType: val(d, 'StatDisplayType'), DataSetControl: val(d, 'DataSetControl'), s: val(d, 'DateFilterControlSTART'), e: val(d, 'DateFilterControlEND') };
+    const cur = (d.querySelector('[name=DataSetControl] option') || {}).getAttribute ? d.querySelector('[name=DataSetControl] option').getAttribute('value') : null; const out = {};
+    try {
+      if (cur && orig.DataSetControl !== cur) d = await postAt(RANK, d, { __EVENTTARGET: 'DataSetControl', DataSetControl: cur }, null, 'Player rankings this season');
+      if (orig.PlayerFilterControl !== 'AllPlayers') d = await postAt(RANK, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: 'AllPlayers' }, null, 'Player rankings all players');
+      if (orig.StatDisplayType !== 'PerGame') d = await postAt(RANK, d, { __EVENTTARGET: 'StatDisplayType', StatDisplayType: 'PerGame' }, null, 'Player rankings per game');
+      for (const [k, fl] of Object.entries(PAST)) {
+        d = await postAt(RANK, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: fl }, null, 'Player rankings ' + fl);
+        const t = val(d, 'DateFilterControl') === fl && val(d, 'StatDisplayType') === 'PerGame' ? root.BBMX.parseTable(d) : null; const ok = !!(t && t.rows.length > 100);
+        trace('Player rankings ' + fl + ' read', ok, t ? t.rows.length + ' players, stats ' + t.stats.join(',') : 'filter not confirmed or no table');
+        if (ok) { const o = {}; t.rows.forEach(x => { if (!(x.g > 0)) return; const st = {}; Object.entries(x.st || {}).forEach(([q, v]) => { if (Number.isFinite(v)) st[q] = r3(v); });
+          const cv = {}; Object.entries(x.cv || {}).forEach(([q, v]) => { if (Number.isFinite(v)) cv[q] = v; }); o[x.id] = { g: x.g, m: x.m != null ? x.m : st.m, rank: x.rank, st, cv }; }); out[k] = o; } }
+      // a shorter period can't have more games than the season: if it does for many players, that period's page wasn't what it said
+      if (out.season) ['l7', 'l14', 'l21'].forEach(k => { const o = out[k]; if (!o) return; const ids = Object.keys(o); const bad = ids.filter(id => out.season[id] && o[id].g > out.season[id].g).length;
+        if (bad > ids.length * 0.05) { trace('Player rankings ' + PAST[k] + ' check', false, bad + ' players with more games than the season'); delete out[k]; } });
+    } finally {
+      try { if (orig.DateFilterControl === 'DateRange' && orig.s) d = await postAt(RANK, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'DateRange' }, null, 'Player rankings restore range'), d = await postAt(RANK, d, { DateFilterControlSTART: orig.s, DateFilterControlEND: orig.e }, ['pageTitleRowRefresh', ''], 'Player rankings restore dates');
+        else if (orig.DateFilterControl && orig.DateFilterControl !== val(d, 'DateFilterControl')) d = await postAt(RANK, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: orig.DateFilterControl }, null, 'Player rankings restore view');
+        if (orig.StatDisplayType && orig.StatDisplayType !== 'PerGame') d = await postAt(RANK, d, { __EVENTTARGET: 'StatDisplayType', StatDisplayType: orig.StatDisplayType }, null, 'Player rankings restore stats');
+        if (orig.PlayerFilterControl && orig.PlayerFilterControl !== 'AllPlayers') d = await postAt(RANK, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: orig.PlayerFilterControl }, null, 'Player rankings restore players');
+        if (orig.DataSetControl && cur && orig.DataSetControl !== cur) await postAt(RANK, d, { __EVENTTARGET: 'DataSetControl', DataSetControl: orig.DataSetControl }, null, 'Player rankings restore season');
+      } catch (e) { trace('Player rankings restore', false, e.message); } }
+    if (Object.keys(out).length) await put({ bbmpast: Object.assign({ ts: Date.now() }, out) }); }
   async function dailyPlayerResults(all, log) {
     if (Date.now() - (all.pjdayTry || 0) < 6 * 3600e3) return;
     const date = dailyResultDate(usToday(), all);
@@ -935,6 +1033,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // transactions (adds this week, opponent moves), live totals, settings, the league table and trends come from Yahoo's pages
       {
         if (old('tx:' + y.lid, 0.15)) { log('transactions'); const tx = await yTransactions(y.lid); if (tx.rows.length || !all['tx:' + y.lid] || (all['tx:' + y.lid].src !== 'page')) await put({ ['tx:' + y.lid]: tx }); }
+        if (y.tid && old('yoffers:' + y.lid, 0.15)) { log('trade offers'); const of = await yOffers(y); if (!of.err || !all['yoffers:' + y.lid]) await put({ ['yoffers:' + y.lid]: of }); }
         { try { const lv = await yLive(y); if (lv && (lv.week || y.week)) await put({ ['ylive:' + y.lid]: { ts: Date.now(), week: lv.week || y.week, start, end, status: 'live', me: lv.me, opp: lv.op, src: 'page' } }); else if (!lv) trace('Yahoo live totals', false, 'no totals on the matchup page'); } catch (e) { trace('Yahoo live totals', false, e.message); } }
         // last week's final result, straight from Yahoo's matchup page (once per week): feeds the track record and teaches the
         // co-pilot how sure its forecasts should be
@@ -964,7 +1063,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const full = !fa0 || Date.now() - (fa0.fullAttempt || fa0.ts || 0) >= FA_AGE || (txSig && fa0.tx !== txSig);
           const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3;
           if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry, await resultInputs()) }); }
-            catch (e) { trace('Find Free Agents', false, e.message); } } }
+            catch (e) { trace('Find Free Agents', false, e.message); } }
+          // the free agents after its lists: every 12 hours, and again once Find Free Agents re-reads after a league add or drop
+          const fa1 = (await ST().get('bbmfa:' + y.lid))['bbmfa:' + y.lid], X0 = all['bbmfaX:' + y.lid];
+          if (fa1 && fa1.by && (!X0 || X0.tx !== fa1.tx || Date.now() - (X0.attempt || X0.ts || 0) >= 12 * 3600e3)) {
+            try { log('more free agents'); await put({ ['bbmfaX:' + y.lid]: Object.assign(await bbmFAsMore(y, fa1, all), { attempt: Date.now() }) }); }
+            catch (e) { if (e.auth) throw e; trace('Free agents beyond Find Free Agents', false, e.message); await put({ ['bbmfaX:' + y.lid]: Object.assign({}, X0 || {}, { attempt: Date.now(), err: e.message }) }); } } }
         // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days, each re-read after 12 hours, one horizon per sync pass
         { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const due = [7, 14, 21].filter(n => !H[n] || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
             .sort((a, b) => ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
@@ -991,6 +1095,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // the projection scorecard (Basketball Monster against Yahoo, against what players did); never stops the rest of the sync
       try { await projLog(y, Object.assign({}, all, await ST().get(null)), log); } catch (e) { trace('Projection scorecard', false, e.message); }
       try { await dailyPlayerResults(await ST().get(null), log); } catch (e) { trace('Daily player results', false, e.message); }
+      try { await bbmPast(await ST().get(null), log); } catch (e) { if (e.auth) throw e; trace('Recent form (Player rankings)', false, e.message); }
       // the NBA schedule (every team's game dates for the season): fetched whenever it's missing or 3 days old
       // the NBA schedule ships with the add-on (it doesn't change); once a week the sync also tries NBA's own file, which adds
       // the NBA Cup knockout games once they're set. If NBA's site refuses, nothing changes and nothing is reported.
@@ -1058,6 +1163,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const dLeft = m && m.end ? Math.round((new Date(m.end) - new Date(t0)) / 864e5) : 7;
       ck(l.league + ': Matchup Monster', ros >= 16 && fas >= (dLeft >= 2 ? 10 : 0) && m.cats && m.cats.length >= 8, m && m.players ? ros + ' rostered, ' + fas + ' free agents' : 'missing');
       const lg = all['lgscan:' + l.lid]; ck(l.league + ': league rosters', lg && lg.teams && !lg.bad && lg.teams.filter(t => t.players.length >= 10).length >= Math.max(4, lg.teams.length - 1), lg && lg.teams ? (lg.bad ? 'players per team: ' + lg.bad : lg.teams.length + ' teams') : 'missing'); });
+    ls.forEach(l => { const of = all['yoffers:' + l.lid]; if (of) ck(l.league + ': Yahoo trade offers', !of.err && !(of.links && !of.rows.length), of.err || (of.links && !of.rows.length ? of.links + ' offer link(s) found, none readable' : of.rows.length + ' pending')); });
     ls.forEach(l => { const tx = all['tx:' + l.lid]; ck(l.league + ': Yahoo transactions', tx && tx.src === 'page', tx ? (tx.rows || []).length + ' moves' : 'missing'); });
     ck('NBA schedule', (all.nbasched && Object.keys(all.nbasched.by || {}).length >= 30) || (root.NBA_SCHED && Object.keys(root.NBA_SCHED.by).length >= 30), all.nbasched ? Object.keys(all.nbasched.by || {}).length + ' teams' : (all.nbaErr ? all.nbaErr.err : 'missing'));
     const n = all.bbmnews; ck('BBM news', n && n.items && n.items.length > 0, n && n.items ? n.items.length + ' items' : 'missing');
@@ -1121,5 +1227,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

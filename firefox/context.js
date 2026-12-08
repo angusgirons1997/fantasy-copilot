@@ -330,10 +330,12 @@
   // ---- live matchup ----
   // live (7.53.0): Yahoo's score and totals so far are the facts; the chances at the finish are Basketball Monster's Matchup Monster
   // (V from bbmView in season.js: its Win Probability per category and projected totals, games already played included)
-  function liveCard(M, ST, lid, y, V) {
-    const lv = ST['ylive:' + lid]; if (!lv || !y || !V || lv.week !== y.week || !lv.me || !lv.opp) return '';
-    const played = Object.values(lv.me.st || {}).some(v => v > 0) || Object.values(lv.opp.st || {}).some(v => v > 0); if (!played) return '';
-    const me = M.L.teams.find(t => t.tid === M.L.me), op = M.L.teams.find(t => t.tid === String(y.oppTid)); if (!me || !op) return '';
+  // the live week as numbers, for the phone's live card and the desktop scoreboard: Yahoo's totals so far and score, Matchup Monster's
+  // chances and totals at the finish (null before the first game)
+  function liveData(M, ST, lid, y, V) {
+    const lv = ST['ylive:' + lid]; if (!lv || !y || !V || lv.week !== y.week || !lv.me || !lv.opp) return null;
+    const played = Object.values(lv.me.st || {}).some(v => v > 0) || Object.values(lv.opp.st || {}).some(v => v > 0); if (!played) return null;
+    const me = M.L.teams.find(t => t.tid === M.L.me), op = M.L.teams.find(t => t.tid === String(y.oppTid)); if (!me || !op) return null;
     const r0 = H.live(M.ctx, me.ids, op.ids, { me: lv.me.st, opp: lv.opp.st }); const NOW = Object.fromEntries(r0.cats.map(c => [c.c, c]));
     const r = { E: V.Ecats, need: V.need, lean: V.lean, cats: V.cats.filter(c => NOW[c.c]).map(c => { const n = NOW[c.c], u = n.unit; const gap = n.nowMe == null || n.nowOpp == null ? 0 : c.c === 'to' ? n.nowOpp - n.nowMe : n.nowMe - n.nowOpp;
       return { c: c.c, label: n.label, p: c.p, me: c.me, opp: c.opp, unit: u, nowMe: n.nowMe, nowOpp: n.nowOpp, gap }; }) };
@@ -341,9 +343,12 @@
     // Yahoo's own score when the matchup page gave one (the rest are ties), so the panel always matches Yahoo
     if (lv.me && lv.opp && typeof lv.me.score === 'number' && typeof lv.opp.score === 'number' && lv.me.score + lv.opp.score > 0) { now[0] = lv.me.score; now[1] = lv.opp.score; now[2] = Math.max(0, r.cats.length - now[0] - now[1]); }
     const fmt = (c, v) => v == null ? '–' : c.unit === 'pct' ? (v > 1 ? v / 100 : v).toFixed(3).replace(/^0/, '') : Math.round(v);
-    const vk = r.lean.k, vt = r.lean.t;
     const yg = lv.me.games && lv.opp.games ? [lv.me.games.remaining, lv.opp.games.remaining] : null; // Yahoo's own count when available, else Matchup Monster's ticked games
     const mml = side => V.bbm.players.filter(x => x.side === side && x.type === 'cur').reduce((a, x) => a + x.games.filter(g => g && g.on && !g.fin && !g.zero).length, 0);
+    return { r, now, fmt, left: yg || [mml(0), mml(1)], oppName: lv.opp.name || y.oppName || 'opponent' }; }
+  function liveCard(M, ST, lid, y, V) { const D = liveData(M, ST, lid, y, V); if (!D) return '';
+    const { r, now, fmt } = D, lv = { opp: { name: D.oppName } }, yg = D.left, mml = () => 0;
+    const vk = r.lean.k, vt = r.lean.t;
     let h = `<div class="hero hv-${vk} live"><div class="hero-top"><div class="hero-pct">${r.E.toFixed(1)}<small>/${V.ncat}</small></div><div class="hero-vs">categories expected at the finish against<br><b>${esc(lv.opp.name || y.oppName || 'opponent')}</b></div><div class="score"><b>${now[0]}–${now[1]}${now[2] ? '–' + now[2] : ''}</b><span>right now</span></div></div>
       <div class="hvk" style="margin:4px 0 0"><span class="fk ${vk}">${vt}</span></div>
       <div class="h" style="margin-top:12px"><span>Chance to win each category</span><span class="sub">at the finish</span></div>
@@ -407,5 +412,5 @@
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
     return h + '</div>';
   }
-  root.CTX = { tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, nextCard };
+  root.CTX = { tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, liveData, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -52,4 +52,8 @@ function fakeLeague() {
   };
   return { at, store };
 }
-module.exports = { fakeLeague };
+// what sync.js records with an exact Analyze Trade answer (rosterCtx): both rosters as name keys, the other team's id
+function tmxCtx(store, theirId) { const NM = require('../../../firefox/names.js'); const sc = store['lgscan:1']; const n = store['bx:1'].views.ros[theirId].n;
+  const sig = t => t.players.map(NM.key).sort().join('|'); const th = sc.teams.find(t => t.players.includes(n));
+  return { mine: sig(sc.teams.find(t => t.tid === sc.myTid)), theirs: sig(th), tid: th.tid, settings: 'unknown' }; }
+module.exports = { fakeLeague, tmxCtx };

@@ -60,13 +60,13 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   const block = P['trades:players'], roster = P['trades:players'], finder = P['trades:finder'];
   if (!roster || /Waiting for Basketball Monster's Analysis Monster/.test(roster.text)) { console.log('  - Strategy checks skipped: no Analysis Monster in this store (use Download test data)'); continue; }
   ok(!P['trades:moves'] && !P['trades:block'] && !P['trades:roster'], 'one Your players page (Roster and Trade block merged 7 Dec; Best trades removed in 8.2.0)');
-  // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 of 99
+  // the Trade block's Trade Monster swaps: every one clears the +3 bar; the realistic ones (outside the folds) cost them at most 1 Win%
   if (block) { const d = frag(block.html); const rows = [...d.querySelectorAll('.tmd')]; const n99 = (r, w) => { const m = tx(r).match(new RegExp(w + ' ([+−]?)(\\d+)')); return m ? (m[1] === '−' ? -1 : 1) * +m[2] : NaN; };
     // trade bar as tiers (owner, 7 Dec): small gains sit in their own fold; every other swap clears +3, and no swap shown costs you
     const inSmall = r => { const f = r.closest('details[data-k^="tmsm"]'); return !!f; };
-    ok(rows.filter(r => !inSmall(r)).map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block outside Small gains clears +3 of 99 (' + rows.length + ')');
+    ok(rows.filter(r => !inSmall(r)).map(r => n99(r, 'You')).every(v => v >= 3), 'every Trade Monster swap on the block outside Small gains clears +3 Win% (' + rows.length + ')');
     ok(rows.map(r => n99(r, 'You')).every(v => v > 0), 'no swap on the block costs you');
-    const real = rows.filter(r => !r.closest('details.more') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 of 99 (' + real.length + ')'); }
+    const real = rows.filter(r => !r.closest('details.more') && !/Trade flags?:/.test(tx(r))); ok(real.map(r => n99(r, 'them')).every(v => v >= -1), 'realistic swaps cost them at most 1 Win% (' + real.length + ')'); }
   // labels on your players: the drop reads "A free agent does more"
   const lab = {}; [P['trades:players'], P.team, P.players].filter(Boolean).forEach(p => { const d = frag(p.html); d.querySelectorAll('*').forEach(el => { const t = tx(el); if (!LABELS.includes(t)) return;
     let row = el.parentElement; while (row && row !== d && !row.querySelector('b')) row = row.parentElement; const who = row && row.querySelector('b') ? tx(row.querySelector('b')) : null; if (who && !lab[who]) lab[who] = t; }); });
@@ -75,7 +75,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   else console.log(`  - drop label not checked: ${drop ? 'no free agent clears your bar' : 'an empty roster spot, no drop'}`);
   // contradictions on your players (owner's review 25 Nov)
   if (roster) { const d = frag(roster.html); const rows = [...d.querySelectorAll('details.pr')].filter(r => /A free agent does more/.test(tx(r.querySelector('.l1'))));
-    ok(rows.every(r => { const m = tx(r).match(/in his place: ([+−]?)(\d+) of 99 \(your pickup bar \+(\d+)\)/); return m && (m[1] === '−' ? -m[2] : +m[2]) >= +m[3]; }), "every drop candidate's free agent clears the pickup bar", rows.map(tx).join(' | ')); }
+    ok(rows.every(r => { const m = tx(r).match(/in his place: ([+−]?)(\d+) Win% \(your pickup bar \+(\d+)\)/); return m && (m[1] === '−' ? -m[2] : +m[2]) >= +m[3]; }), "every drop candidate's free agent clears the pickup bar", rows.map(tx).join(' | ')); }
   { const fix = pl.querySelector('.card.ilb'); const dc = pl.querySelector('.card.dropc'); const step = fix && [...fix.querySelectorAll('.ilsteps li')].map(tx).find(x => /^Now: drop /.test(x));
     if (step && dc) { const free = [...dc.querySelectorAll('details.drw')].find(r => !/Your keep|Injured list/.test(tx(r.querySelector('.ftags')))); const nm = free && tx(free.querySelector('.l1 b'));
       ok(nm && has(step, nm), 'over the limit: the card drops the least-missed free choice (' + nm + ')', step);
@@ -100,7 +100,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
       st.ypage = { kind: 'trade', lid, ts: rep.at ? Date.parse(rep.at) : Date.now(), url: 'x', give: ['y1'], get: ['y2'], players: { y1: { n: V[g].n, t: V[g].t }, y2: { n: V[t].n, t: V[t].t } } };
       const r = await render(st, { now: rep.at, stub: w => { w.SYNC.bbmAnalyze = async () => ({ ts: Date.now(), you: 4, them: 1, outlook: { you: { before: 0.5, after: 0.54 }, them: { before: 0.48, after: 0.49 } }, gains: { a: 0.42, r: -0.18 } }); } });
       const h = (r.pages.trades || {}).html || ''; const c = tx(frag(h).querySelector('.card.ctx'));
-      ok(!r.errors.length, 'no page errors', r.errors.join('\n    ')); ok(/You \+4 · them \+1 of 99/.test(c), "the card shows Trade Monster's Analyze Trade answer", c.slice(0, 300));
+      ok(!r.errors.length, 'no page errors', r.errors.join('\n    ')); ok(/You \+4\.0 · them \+1\.0 Win%/.test(c), "the card shows Trade Monster's Analyze Trade answer", c.slice(0, 300));
       ok(/Trade impact.*You 50.0% to 54.0%.*Them 48.0% to 49.0%.*Helps assists \+0.42.*Costs rebounds -0.18/.test(c), 'trade impact shows both outlooks and category changes', c.slice(0, 650));
       ok(!/rest of season|over the rest of the season/.test(c), "the card has none of the co-pilot's own season numbers", c.slice(0, 300)); } }
   // the Yahoo pickup card (7.52.0): the best Find Free Agents pair, with Analyze Add/Drop's answer stubbed
@@ -111,7 +111,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
       st.ypage = { kind: 'add', lid, ts: rep.at ? Date.parse(rep.at) : Date.now(), url: 'x', apid: 'y1', dpid: 'y2', dropChoices: ['y2'], players: { y1: { n: V[best.add].n, t: V[best.add].t }, y2: { n: V[best.drop].n, t: V[best.drop].t } } };
       const r = await render(st, { now: rep.at, stub: w => { w.SYNC.bbmAnalyzeAdd = async () => ({ ts: Date.now(), you: 4 }); } });
       const c = tx(frag((r.pages.players || {}).html).querySelector('.card.ctx'));
-      ok(!r.errors.length, 'no page errors', r.errors.join('\n    ')); ok(/\+4 of 99 a week over the rest of the season/.test(c), "the card shows Trade Monster's Analyze Add/Drop answer", c.slice(0, 300));
+      ok(!r.errors.length, 'no page errors', r.errors.join('\n    ')); ok(/\+4\.0 Win% over the rest of the season/.test(c), "the card shows Trade Monster's Analyze Add/Drop answer", c.slice(0, 300));
       ok(!/categor(y|ies) (over|this season)/.test(c), "the card has none of the co-pilot's own season numbers", c.slice(0, 300)); } }
   // the Trade block with every player of yours on it (owner's review 25 Nov): one verdict per card; "Looking for" = the header's
   // swing categories; every player who fits is in his Find Trades list and costs neither side; a player Trade Monster hasn't read

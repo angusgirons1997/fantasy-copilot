@@ -2,13 +2,13 @@
 // list's number on every page; an older one doesn't. Made-up league. Run: node tools/test/t_one_reading.js
 'use strict';
 const assert = require('assert');
-const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
+const { render } = require('./render.js'); const { fakeLeague, tmxCtx } = require('./fixtures/fake_league.js');
 const run = async (ahead) => {
   const { at, store } = fakeLeague(); const tm = store['bbmtm:1']; const lg = store.activeLeague;
   const g = Object.keys(tm.by)[0], t = tm.by[g].find(r => Number.isFinite(r.t1));
   store['sset:' + lg] = Object.assign({}, store['sset:' + lg], { block: [g] });
   store['bbmstand:1'].teams.forEach((x, i) => { x.tot = { b: 100 - i }; if (!x.me) x.vcat = { b: 1 }; }); // so the Trades page opens
-  store['tmx:1'] = { [g + '>' + t.id]: { ts: (tm.ts || 0) + ahead, you: 17, them: 4, outlook: { you: { before: 0.5, after: 0.67 }, them: { before: 0.5, after: 0.54 } } } };
+  store['tmx:1'] = { [g + '>' + t.id]: { ts: (tm.ts || 0) + ahead, you: 17, them: 4, u: 'pp', echo: true, ctx: tmxCtx(store, t.id), outlook: { you: { before: 0.5, after: 0.67 }, them: { before: 0.5, after: 0.54 } } } };
   const r = await render(store, { now: at }); assert.ok(!r.errors.length, r.errors.join('\n'));
   return Object.values(r.pages).map(p => p.text || '').join(' ');
 };

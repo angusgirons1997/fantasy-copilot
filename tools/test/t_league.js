@@ -27,5 +27,5 @@ const assert = require('assert');
   assert.ok(out.prev && new RegExp('Week ' + (wk - 1) + ' matchups').test(out.prev) && /Final/.test(out.prev), 'previous week: ' + (out.prev || '').slice(0, 200)); console.log('✓ League: the week arrows show a finished week as Final');
   assert.ok(/Compare punts/.test(out.build) && /Try a different build/.test(out.build) && /See your roster for this build/.test(out.build), out.build.slice(0, 300));
   assert.ok(out.cat && out.punt.includes(out.cat), 'a punt chip punts at once: ' + out.cat + ' → ' + JSON.stringify(out.punt)); console.log('✓ Build: chips punt at once, Compare punts and Try a different build');
-  assert.ok(/One measure, every page/.test(out.how) && /of 99 bar/.test(out.how) && /Open Settings/.test(out.how)); console.log('✓ How it works: your bars and Open Settings');
+  assert.ok(/One measure, every page/.test(out.how) && /Win% bar/.test(out.how) && /Open Settings/.test(out.how)); console.log('✓ How it works: your bars and Open Settings');
 })().catch(e => { console.error(e); process.exit(1); });

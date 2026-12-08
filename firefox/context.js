@@ -153,18 +153,37 @@
 
   // ---- trades on Yahoo's pages start from Basketball Monster (7.51.0): the deal as ticked goes to Trade Monster's "Analyze Trade"
   // (M.ana, asked live), and every player number comes from its daily "Find Trades" lists (M.tm). Both teams' Win% change is shown
-  // as category matchups won out of 99 a week. The co-pilot adds only checks and detail: your bar, whether they'd say yes, what
+  // as category matchups won out Win% a week. The co-pilot adds only checks and detail: your bar, whether they'd say yes, what
   // they need, Yahoo's ranks, injuries, Josh's notes. ----
-  const o99 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+  const o99 = v => { const r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1); }; // Win% points, display only
   // Find Trades' one-for-one: your player g for their player t
   // one reading per swap: an exact Analyze Trade answer newer than the Find Trades list wins (as tmDeals in season.js)
   const o1 = (M, g, t) => { const tm = M.tm || {}; const r = ((tm.by && tm.by[g]) || []).find(x => x.id === t); const x = (M.tmx || {})[g + '>' + t];
-    const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0; if (x && x.ts > listTs && Number.isFinite(x.you) && Number.isFinite(x.them)) return { you: x.you, them: x.them, g, t };
-    return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: Math.round(r.t1 * 0.99), them: Math.round(r.t2 * 0.99), g, t } : null; };
+    const listTs = (tm.read || {})[g] || (tm.batchRead || {})[g] || tm.ts || 0; if (x && tmxState(x, { listTs, tid: ownerOf(M, t), sigs: M.sigs }).use) return { you: x.you, them: x.them, g, t };
+    return r && Number.isFinite(r.t1) && Number.isFinite(r.t2) ? { you: r.t1, them: r.t2, g, t } : null; };
+  const ownerOf = (M, id) => { const t = ((M.L || {}).teams || []).find(z => z.ids.includes(id)); return t ? String(t.tid) : null; };
+  // ---- one rule for a saved exact Analyze Trade answer, on every surface (review N03, N04, N12). Used in place of Find Trades' number
+  // only when it is in Basketball Monster's Win% points, under 3 days old, newer than that player's Find Trades read, confirmed for the
+  // exact deal (echo), and asked on the rosters as they stand (both teams' roster signatures, his team unchanged). Rosters or his team
+  // changed since: historical (shown as such, no current verdict). Asked-on rosters not recorded: unknown, not used.
+  // Basketball Monster's own settings can't be read from the page, so they are recorded as unknown and never assumed. ----
+  function rosterSigs(ST, lid) { const sc = ST && ST['lgscan:' + lid]; if (!sc || !sc.teams) return null; const key = (window.NAMES || {}).key || (s => String(s).toLowerCase());
+    const by = {}; sc.teams.forEach(t => { if (t.players && t.players.length) by[String(t.tid)] = t.players.map(key).sort().join('|'); }); return { mine: by[String(sc.myTid)] || null, by }; }
+  function tmxState(x, o) { o = o || {};
+    if (!x || x.u !== 'pp' || !Number.isFinite(x.you) || !Number.isFinite(x.them)) return { use: false, why: 'saved before the Win% points change' };
+    if (!(Date.now() - x.ts < 3 * 864e5)) return { use: false, why: 'over 3 days old' };
+    if (o.listTs && !(x.ts > o.listTs)) return { use: false, why: 'older than the Find Trades read' };
+    if (x.echo !== true) return { use: false, unconfirmed: true, why: 'not confirmed as the answer for this exact deal' };
+    const c = x.ctx; if (!c || !c.mine || !c.theirs || !c.tid) return { use: false, unknown: true, why: 'the rosters it was asked on are unknown' };
+    if (c.moved) return { use: false, historical: true, why: 'a roster changed while it was being asked' };
+    if (o.tid && o.tid !== c.tid) return { use: false, historical: true, why: 'he has changed team since' };
+    const S = o.sigs; if (!S || !S.mine || !S.by[c.tid]) return { use: false, unknown: true, why: 'the current rosters are unknown' };
+    if (S.mine !== c.mine || S.by[c.tid] !== c.theirs) return { use: false, historical: true, why: 'a roster has changed since it was asked' };
+    return { use: true }; }
   const bestOf = a => a.filter(Boolean).sort((x, y) => y.you - x.you || y.them - x.them)[0] || null;
   // your Yahoo rank filter (owner, 29 Nov: no draft-round exception): your player's Current rank × your share no worse than theirs
   function tradeRankScreen(give, get, share) {
-    if (!(give > 0 && get > 0)) return { pass: true, note: null };
+    if (!(give > 0 && get > 0)) return { pass: true, note: null, none: true };
     if (give * share <= get) return { pass: true, note: null };
     return { pass: false, note: 'Current ranks fall outside your trade filter (' + give + ' for ' + get + ')' };
   }
@@ -190,17 +209,20 @@
     const A = M.ana ? M.ana(them, give, get, drop) : { err: 'Trade Monster can only be asked from the add-on on the PC' };
     if (!A || A.pending) return sides + `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Trade)…</div><span class="skel" style="width:70%"></span>`;
     if (A.err) return sides + `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>`;
+    if (A.changed) return sides + `<div class="sub">No current answer: Trade Monster answered this deal before a change to its inputs, so that answer is not shown.</div>${A.freshness || ''}`;
     if (A.miss) return sides + `<div class="sub minus">Trade Monster doesn't list ${esc(and(A.miss.map(id => (M.P[id] || {}).n || id)))} on these rosters (an injured-list spot, or a move it hasn't seen yet).</div>`;
     const bar = M.bar99 != null ? M.bar99 : 3, tmin = M.themMin != null ? M.themMin : -1, fm = M.fairMin != null ? M.fairMin : 0.8;
-    const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them) + ' of 99');
+    const why = []; if (A.them < tmin) why.push('they lose ' + Math.abs(A.them).toFixed(1) + ' Win%');
     const rank = give.length === 1 && get.length === 1 ? tradeRankScreen(M.yrank && M.yrank(give[0]), M.yrank && M.yrank(get[0]), fm) : null;
-    if (rank && !rank.pass) why.push(rank.note);
+    if (rank && !rank.pass) why.push(rank.note); const noRank = rank && rank.none;
     // the answer tile (Stitch deal builder): Trade Monster's two numbers, your bar and filters in words, then the folds
-    const tone = A.you >= bar ? (why.length && !offer ? 'warn' : 'good') : A.you < 0 ? 'bad' : '';
-    const chip = offer ? '' : why.length ? '<span class="fk a">Trade flags</span>' : A.you >= bar ? '<span class="fk g">Passes filters</span>' : '';
-    const said = A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar` : A.you === 0 ? 'No change for you' : 'Costs you';
-    const forThem = A.them > 0 ? (A.you > 0 ? 'both teams gain' : 'they gain') : A.them === 0 ? 'even for them' : 'they lose ' + Math.abs(A.them);
-    let h = `<div class="tmans ${tone}"><div class="tmah"><b>You ${o99(A.you)} · them ${o99(A.them)} of 99</b>${chip}</div><div class="tmas">${said} · ${forThem}${why.length && !offer ? ' · ' + esc(why.join('; ')) : ''}</div>`;
+    // review N02: an answer the page didn't confirm for this exact deal is shown, but gets no verdict
+    const unc = A.echo !== true;
+    const tone = unc ? '' : A.you >= bar ? (why.length && !offer ? 'warn' : 'good') : A.you < 0 ? 'bad' : '';
+    const chip = unc ? '<span class="fk n">Not confirmed for this deal</span>' : offer ? '' : why.length ? '<span class="fk a">Trade flags</span>' : A.you >= bar ? '<span class="fk g">Passes filters</span>' : '';
+    const said = A.you >= bar ? `Clears your ${o99(bar)} bar` : A.you > 0 ? `Under your ${o99(bar)} bar` : Math.round(A.you * 10) === 0 ? 'No change for you' : 'Costs you';
+    const forThem = Math.round(A.them * 10) > 0 ? (A.you > 0 ? 'both teams gain' : 'they gain') : Math.round(A.them * 10) === 0 ? 'even for them' : 'they lose ' + Math.abs(A.them).toFixed(1);
+    let h = `<div class="tmans ${tone}"><div class="tmah"><b>You ${o99(A.you)} · them ${o99(A.them)} Win%</b>${chip}</div><div class="tmas">${said} · ${forThem}${why.length && !offer ? ' · ' + esc(why.join('; ')) : ''}${noRank && !offer ? ' · no Yahoo rank, so your rank filter wasn\'t applied' : ''}</div>`;
     h += tradeDetails(A, M.ctx.cats);
     // the season so far next to Basketball Monster's projection, for players who have played enough to say anything
     const SL = { m: 'minutes', p: 'points', 3: '3-pointers', r: 'rebounds', a: 'assists', s: 'steals', b: 'blocks' }; const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
@@ -255,18 +277,18 @@
     const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {};
       const best = M.ctx.cats.filter(c => cv[c] != null && !(M.ctx.punt || []).includes(c)).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(c => LB(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1));
       const gl = p.ros && p.ros.g != null ? p.ros.g + ' games left' : ''; const yr = M.yrank && M.yrank(id);
-      return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' of 99' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
-        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} of 99</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${best.length ? `<div><span>Best in</span>${best.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr || M.brank(id) ? `<div><span>Ranks</span>Yahoo ${yr || '–'} · BBM ${M.brank(id) || '–'}</div>` : ''}</div></details>`; };
+      return `<details class="tcr${inDeal ? ' in' : ''}" data-k="tcr${esc(id)}"><summary><i class="tck" aria-label="${inDeal ? 'In the deal' : 'Not in the deal'}"></i><span class="tcr-w"><b>${esc(p.n || id)}</b><small>${[p.pos, p.t].filter(Boolean).map(esc).join(' · ')}${p.inj ? ` · <span class="minus">${esc(p.inj)}</span>` : ''}</small></span><span class="tcr-v${o ? (o.you > 0 ? ' plus' : o.you < 0 ? ' minus' : ' muted') : ''}" title="${o ? 'Trade Monster: you ' + o99(o.you) + ' Win%' : 'No one-for-one from Trade Monster'}">${o ? o99(o.you) : ''}</span></summary>
+        <div class="tcr-d">${o ? `<div><span>Trade Monster</span>${mine ? `for ${nm(o.t)}` : `for your ${nm(o.g)}`}: you ${o99(o.you)} · them ${o99(o.them)} Win%</div>` : `<div><span>Trade Monster</span>no one-for-one at his trade value${mine ? ' with this team' : ''}</div>`}${best.length ? `<div><span>Best in</span>${best.join(', ')}</div>` : ''}${gl ? `<div><span>Plays</span>${gl}</div>` : ''}${yr || M.brank(id) ? `<div><span>Ranks</span>Yahoo ${yr || '–'} · BBM ${M.brank(id) || '–'}</div>` : ''}</div></details>`; };
     const sortIn = a => a.sort((x, y) => (y.inDeal - x.inDeal) || ((y.o ? y.o.you : -99) - (x.o ? x.o.you : -99)));
     const theirs = sortIn(team.ids.map(id => ({ id, inDeal: get.includes(id), o: give.length === 1 ? o1(M, give[0], id) : bestOf(me.ids.map(g => o1(M, g, id))) })));
     const mine = sortIn(me.ids.map(id => ({ id, inDeal: give.includes(id), o: bestOf(team.ids.map(t => o1(M, id, t))) })));
     h += `<div class="tch"><span>${esc(name)}</span><span class="sub">${give.length === 1 ? 'one-for-one for ' + nm(give[0]) : 'best one-for-one for you'}</span></div><div class="tcl">${theirs.map(x => row(x.id, false, x.o, x.inDeal)).join('')}</div>`;
     h += `<div class="tch"><span>Your roster</span><span class="sub">best one-for-one with ${esc(name)}</span></div><div class="tcl">${mine.map(x => row(x.id, true, x.o, x.inDeal)).join('')}</div>`;
-    h += `<div class="sub tcf">Category matchups won out of 99 a week. Tick players on Yahoo to score the whole deal.</div>`;
+    h += `<div class="sub tcf">Basketball Monster's Win% change, in points. Tick players on Yahoo to score the whole deal.</div>`;
     return h; }
   // ---- add/drop card (7.52.0): Basketball Monster's Trade Monster, like the Pickups page. Each possible drop's number is its daily
   // "Find Free Agents" (M.board.you); the drop on Yahoo's screen (or the best one) is asked live of "Analyze Add/Drop" (M.anaAdd).
-  // Your Win% change x 99: category matchups won out of 99 a week over the rest of the season. Timing: games left this week. ----
+  // Your Win% change x 99: category matchups won out Win% over the rest of the season. Timing: games left this week. ----
   function addCard(M, yp) {
     const add = M.ofYid(yp.apid, yp.players[yp.apid]); const an = (yp.players[yp.apid] || {}).n || 'this player';
     let h = `<div class="h"><span>Pickup</span><span class="sub" id="ctxAge"></span></div>`;
@@ -283,15 +305,16 @@
     const A = M.anaAdd ? M.anaAdd(add, ask) : { err: 'Trade Monster can only be asked from Firefox on the PC' };
     if (!A || A.pending) h += `<div class="sub">Asking Basketball Monster's Trade Monster (Analyze Add/Drop)${ask ? ', dropping ' + nm(ask) : ''}…</div><span class="skel" style="width:70%"></span>`;
     else if (A.err) h += `<div class="sub minus">Couldn't ask Trade Monster: ${esc(A.err)}</div>`;
+    else if (A.changed) h += `<div class="sub">No current answer: Trade Monster answered this add before a change to its inputs, so that answer is not shown.</div>${A.freshness || ''}`;
     else if (A.miss) h += `<div class="sub minus">Trade Monster doesn't list ${esc(M.P[A.miss[0]] ? M.P[A.miss[0]].n : A.miss[0])} (not a free agent there, or a move it hasn't seen yet).</div>`;
     else { const ga = gl(add), gd = ask ? gl(ask) : null;
       h += `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">${A.you >= bar ? 'Clears your pickup bar' : 'Below your pickup bar'}</div>`
-        + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> of 99 a week over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${ga != null && gd != null ? ` · Games left this week: ${esc(sur(p.n))} ${ga}, ${nm(ask)} ${gd}` : ''}</div>`
+        + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> Win% over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${ga != null && gd != null ? ` · Games left this week: ${esc(sur(p.n))} ${ga}, ${nm(ask)} ${gd}` : ''}</div>`
         + '<div class="sub">See Pickups for timing and lineup fit.</div>' + tradeDetails(A, M.ctx.cats, 'Pickup impact'); }
     if (A && A.freshness) h += A.freshness;
     h += rkL;
-    if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} of 99</span></div></div>`).join('');
-    if (chosen && ds[0] && ds[0].drop !== chosen) { const c = ds.find(d => d.drop === chosen); if (!c || ds[0].you > c.you) h += `<div class="warn" style="margin-top:8px">You've picked <b>${nm(chosen)}</b>: dropping <b>${nm(ds[0].drop)}</b> instead is ${o99(ds[0].you)} of 99${c ? ` against ${o99(c.you)}` : ''} in Find Free Agents.</div>`; }
+    if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} Win%</span></div></div>`).join('');
+    if (chosen && ds[0] && ds[0].drop !== chosen) { const c = ds.find(d => d.drop === chosen); if (!c || ds[0].you > c.you) h += `<div class="warn" style="margin-top:8px">You've picked <b>${nm(chosen)}</b>: dropping <b>${nm(ds[0].drop)}</b> instead is ${o99(ds[0].you)} Win%${c ? ` against ${o99(c.you)}` : ''} in Find Free Agents.</div>`; }
     return h + joshLine(M, add) + periodEvidence(M, add);
   }
   // ---- player lists: labels next to each available player + your top 3 ----
@@ -304,7 +327,7 @@
     if (!ids.length) return { html: html + '<div class="sub">No available players on this page. Filter Yahoo\'s list to available players.</div>', labels: {} };
     const hits = B.list.map((x, i) => ({ x, i })).filter(z => ids.includes(z.x.id));
     html += `<div class="hl">${hits.length ? `${hits.length} of the ${ids.length} available players here ${hits.length > 1 ? 'are' : 'is'} in your top ${B.list.length}` : `None of the ${ids.length} available players here make your top ${B.list.length}`}</div>`;
-    if (hits.length) html += `<table class="pl">${hits.map(({ x, i }) => `<tr class="plr"><td><b>${i + 1}. ${esc(M.P[x.id].n)}</b><div class="sub">${esc(tn(M.P[x.id].t))} · ${x.drop ? 'drop ' + esc(sur(M.P[x.drop].n)) : 'no drop: empty spot'}</div></td><td class="v"><div class="gnum">${x.atLeast ? '≥ ' : ''}${o99(x.you)} of 99</div></td></tr>`).join('')}</table>`;
+    if (hits.length) html += `<table class="pl">${hits.map(({ x, i }) => `<tr class="plr"><td><b>${i + 1}. ${esc(M.P[x.id].n)}</b><div class="sub">${esc(tn(M.P[x.id].t))} · ${x.drop ? 'drop ' + esc(sur(M.P[x.drop].n)) : 'no drop: empty spot'}</div></td><td class="v"><div class="gnum">${x.atLeast ? '≥ ' : ''}${o99(x.you)} Win%</div></td></tr>`).join('')}</table>`;
     html += `<div class="sub" style="margin-top:4px">The full list, every Basketball Monster free agent ranked the same way, is below.</div>`;
     return { html, labels: {} };
   }
@@ -412,5 +435,5 @@
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
     return h + '</div>';
   }
-  root.CTX = { tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, liveData, nextCard };
+  root.CTX = { tmxState, rosterSigs, tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, liveData, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

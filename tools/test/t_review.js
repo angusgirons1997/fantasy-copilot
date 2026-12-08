@@ -1,0 +1,138 @@
+// The external logic review of 9.3.0 (owner's decisions, 8 Dec 2026), on the made-up league:
+//  - no top-half rule: a top player of yours can be the suggested drop; only players you protect never are (and that stays)
+//  - your recent drops are free agents like any other, tagged with the day you dropped them
+//  - Win% points from Basketball Monster, unrounded; Find Trades swaps sorted by your gain, not by the smaller side
+//  - a saved Analyze Trade answer in the old unit, over 3 days old or for a player who changed team is not used
+//  - extra free agents (Analyze Add/Drop) are filed under the drop each was asked with and never make the list look newer
+//  - a pickup range that hasn't been read shows nothing, never rest-of-season numbers in its place
+//  - Who to drop: each player's best tested free agent, players not read yet after, by Basketball Monster rank
+//  - the live card's totals come straight from Yahoo; no odds model is left in h2h.js
+// Run: node tools/test/t_review.js
+'use strict';
+const assert = require('assert');
+const { render } = require('./render.js'); const { fakeLeague, tmxCtx } = require('./fixtures/fake_league.js');
+const H2H = require('../../firefox/h2h.js');
+const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, at); let out;
+  const r = await render(store, { now: at, after: async w => { out = fn(w.SIXTH, store, w); } }); assert.ok(!r.errors.length, r.errors.join('\n')); return out; };
+(async () => {
+  const base = fakeLeague().store; const lg = base.activeLeague; const F = base['bbmfa:1']; const mine = Object.keys(F.by); const star = mine[0];
+  const fa0 = F.by[star][0].id, fa1 = F.by[star][1].id; const nm = id => base['bx:1'].views.ros[id].n;
+  // 1 the best player on the roster gets the best free agent pair: he is the suggested drop (no top-half rule)
+  const top = s => { s['bbmfa:1'].by[star] = [{ id: fa0, d: 0.10 }].concat(s['bbmfa:1'].by[star].slice(1)); };
+  let o = await get(top, S => { const B = S.boardFor(lg); return { drop: B.list[0].drop, add: B.list[0].id, you: B.list[0].you }; });
+  assert.strictEqual(o.drop, star, 'no top-half rule: ' + JSON.stringify(o)); assert.strictEqual(o.you, 10, 'Win% points, unrounded');
+  console.log('✓ no top-half rule: the best pair names your top player as the drop (+10.0 Win%)');
+  // 2 protect him: never a suggested drop, and the protection outlives the week change
+  o = await get((s) => { top(s); s['sset:' + lg].protect = [nm(star)]; s['sset:' + lg].choiceWeek = '2026-11-16'; }, (S, s) => { const B = S.boardFor(lg); const D = S.dropOrder(lg, S.modelFor(lg));
+    return { drop: B.list[0] && B.list[0].drop, held: D.find(d => d.id === star).held, kept: (S.S(lg).protect || []).length }; });
+  assert.ok(o.drop !== star && o.held && o.kept === 1, 'protected: ' + JSON.stringify(o)); console.log('✓ a protected player is never the suggested drop, and stays protected');
+  // 3 a free agent you dropped last week is listed, tagged with the day
+  o = await get(s => { s['tx:1'] = { ts: Date.parse('2026-11-23T20:00:00Z'), src: 'page', rows: [{ tid: '1', drop: true, players: [nm(fa1)], date: '2026-11-20' }] }; },
+    S => { const B = S.boardFor(lg); return { inPool: B.pool.has(fa1), at: B.dropped[fa1] }; });
+  assert.ok(o.inPool && o.at === '2026-11-20', 'recent drop shown: ' + JSON.stringify(o)); console.log('✓ your recent drop is a free agent like any other, tagged with the day you dropped him');
+  // 4 Find Trades: sorted by your gain (a +10/+1 swap before a +4/+4 one)
+  const tmGive = Object.keys(base['bbmtm:1'].by)[0];
+  o = await get(s => { const rows = s['bbmtm:1'].by[tmGive]; rows[0].t1 = 4; rows[0].t2 = 4; rows[1].t1 = 10; rows[1].t2 = 1; },
+    S => { const T = S.tmDeals(lg, S.modelFor(lg)).by[tmGive]; return T.ok.map(d => d.you); });
+  assert.deepStrictEqual(o.slice(0, 2), [10, 4], 'sorted by your gain: ' + JSON.stringify(o)); console.log('✓ swaps sorted by your gain (+10 before +4), not the smaller side');
+  // 5 saved Analyze Trade answers: the old unit, over 3 days old, or another team: Find Trades' number stays
+  const tget = base['bbmtm:1'].by[tmGive][0].id; const tts = base['bbmtm:1'].ts;
+  for (const [why, x] of [['old unit', { ts: tts + 3600e3, you: 17, them: 4 }], ['over 3 days', { ts: tts - 4 * 864e5, you: 17, them: 4, u: 'pp' }], ['another team', { ts: tts + 3600e3, you: 17, them: 4, u: 'pp', team: 'Team H' }]]) {
+    o = await get(s => { if (why === 'over 3 days') s['bbmtm:1'].ts = tts - 5 * 864e5; s['tmx:1'] = { [tmGive + '>' + tget]: x }; }, S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+    assert.strictEqual(o, 4, why + ': ' + o); }
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', team: 'Team C', echo: true, ctx: tmxCtx(base, tget) } }; }, S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  assert.strictEqual(o, 17.4, 'a fresh answer for the same team is used'); console.log('✓ saved answers: old unit, over 3 days or another team ignored; a fresh one for the same team used');
+  // 6 extra free agents: filed under their own drop, the list's own time unchanged
+  const extraFa = Object.keys(base['bx:1'].views.ros).find(id => !Object.values(F.by).flat().some(r => r.id === id) && +id >= 1104);
+  o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, drops: [mine[1], mine[2]], rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: true }] }; },
+    S => { const M = S.modelFor(lg); return { ts: M.fa.ts, under: Object.keys(M.fa.by).filter(k => M.fa.by[k].some(r => r.id === extraFa)), src: (M.fa.by[mine[2]].find(r => r.id === extraFa) || {}).src }; });
+  assert.ok(o.ts === F.ts && o.under.join() === mine[2] && o.src === 'add', 'extra free agents: ' + JSON.stringify(o)); console.log('✓ extra free agents sit under the drop they were asked with, and the list keeps its own time');
+  // 7 a range not read yet: nothing in its place
+  o = await get(s => { s['sset:' + lg].hz = '7'; }, S => { const B = S.boardFor(lg); return { n: B.list.length, f: S.faFor(lg, S.modelFor(lg)) }; });
+  assert.ok(o.n === 0 && o.f.F === null && /not read/.test(o.f.missing), 'unread range: ' + JSON.stringify({ n: o.n, missing: o.f.missing })); console.log('✓ a range not read yet shows nothing, never rest of season instead');
+  // 8 Who to drop: best tested free agent first, players without a list last by Basketball Monster rank
+  o = await get(s => { delete s['bbmfa:1'].by[mine[0]]; }, S => S.dropOrder(lg, S.modelFor(lg)).map(d => ({ id: d.id, t: d.typ })));
+  const withN = o.filter(d => d.t != null); assert.ok(withN.every((d, i) => !i || withN[i - 1].t >= d.t) && o[o.length - 1].t == null && o.slice(withN.length).every(d => d.t == null), 'drop order: ' + JSON.stringify(o));
+  console.log('✓ Who to drop: best free agent in his place, highest first; players not read yet after');
+  // 9 the live card's totals are Yahoo's, and h2h.js has no odds left
+  const L = H2H.live({ cats: ['p', 'fg%'] }, [], [], { me: { p: 50, fg: 10, fga: 20 }, opp: { p: 40, fg: 9, fga: 30 } });
+  assert.deepStrictEqual(L.cats.map(c => [c.c, c.nowMe, c.nowOpp]), [['p', 50, 40], ['fg%', 0.5, 0.3]]); assert.ok(!('weekWin' in H2H) && !('Phi' in H2H) && !L.cats.some(c => 'p' in c));
+  console.log('✓ live totals straight from Yahoo; no odds model in h2h.js');
+  // ---- second review (N01–N12) ----
+  // N02 echoOk: every selection shown and kept = confirmed; some kept, some changed = refused; partial or reset = unconfirmed
+  { const { JSDOM } = require('jsdom'); const w = new JSDOM('').window; global.DOMParser = w.DOMParser; global.window = global.window || global;
+    global.browser = global.browser || { storage: { local: { get: async () => ({}), set: async () => {} } } }; require('../../firefox/names.js'); require('../../firefox/sync.js');
+    const SY = global.SYNC; const doc = h => new w.DOMParser().parseFromString(h, 'text/html'); const sel = (n, v) => `<select name="${n}"><option value="Keep">Keep</option><option value="${v}" selected>${v}</option></select>`;
+    const over = { DD11: 'Trade', DD22: 'Trade' };
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Trade')), over), true, 'all kept');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade')), over), null, 'one missing is unconfirmed, never confirmed');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Drop')), over), false, 'mixed is refused');
+    assert.strictEqual(SY.echoOk(doc('<select name="DD11"><option value="Keep" selected>Keep</option></select><select name="DD22"><option value="Keep" selected>Keep</option></select>'), over), null, 'reset is unconfirmed'); }
+  console.log('✓ N02: partial verification is never "confirmed"; mixed pages refused; reset pages unconfirmed');
+  // N03/N04/N12: one validator; unconfirmed, unknown rosters and changed rosters never replace Find Trades' number
+  for (const [why, x, hist] of [['unconfirmed', { echo: null, ctx: tmxCtx(base, tget) }], ['unknown rosters', { echo: true }], ['roster changed', { echo: true, ctx: Object.assign(tmxCtx(base, tget), { mine: 'someone|else' }) }, true]]) {
+    o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: Object.assign({ ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp' }, x) }; }, S => { const d = S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(z => z.id === tget); return { you: d.you, ex: d.exact }; });
+    assert.ok(o.you === 4 && o.ex && !o.ex.use && (!hist || o.ex.historical), why + ': ' + JSON.stringify(o)); }
+  console.log('✓ N03/N04/N12: unconfirmed, unknown-roster and changed-roster answers stay out; a changed roster is marked historical');
+  // N06: an unconfirmed extra free agent answer never enters the lists
+  o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: null }] }; },
+    S => { const M = S.modelFor(lg); return { inList: M.fa.by[mine[2]].some(r => r.id === extraFa), unc: M.fa.unconfirmed }; });
+  assert.ok(!o.inList && o.unc === 1, 'unconfirmed extra row: ' + JSON.stringify(o)); console.log('✓ N06: unconfirmed Analyze Add/Drop answers are kept apart, never ranked');
+  // N01: an unread range gives Who to drop no numbers (no rest-of-season fallback)
+  o = await get(s => { s['sset:' + lg].hz = '14'; }, S => S.dropOrder(lg, S.modelFor(lg)).filter(d => d.typ != null).length);
+  assert.strictEqual(o, 0, 'Who to drop on an unread range'); console.log('✓ N01: Who to drop has no rest-of-season fallback');
+  // N09: a missing category value is never counted as 0 in Compare punts
+  o = await get(s => { const t = s['bbmstand:1'].teams.find(x => x.me) || s['bbmstand:1'].teams[0]; t.val = Object.assign({}, t.val); delete t.val.b; },
+    (S) => { const M = S.modelFor(lg); const V = S.strategyState(lg, M); const BB = V && S.bestBuilds(lg, M, V); if (!BB) return null; const keepB = BB.list.find(b => !b.P.length), puntB = BB.list.find(b => b.P.length === 1 && b.P[0] === 'b'); return { keep: keepB.rank, punt: puntB.rank, gaps: BB.gaps }; });
+  if (o) { assert.ok(o.keep == null && o.punt != null && o.gaps.includes('b'), 'punts with a missing value: ' + JSON.stringify(o)); console.log('✓ N09: a build keeping a category with no value is not ranked; punting it is'); }
+  else console.log('  - N09 skipped: the made-up league has no Analysis Monster team values');
+  // N10: at half only when exactly half, unrounded
+  o = await get(() => {}, (S, s, w) => { const q = S.bbmView && S.bbmView; void q; return w.document.body.innerHTML; });
+  assert.ok(!/Exactly half|Likely win|Toss-up|Likely loss|cheaper to lose/.test(o), 'retired words still on a page'); console.log('✓ N07/N10/N05: no Exactly half, Likely win, Toss-up, Likely loss or "cheaper to lose" on screen');
+  // ---- third review ----
+  // R3-1 echoOk: a player we didn't pick showing an action (Trade / Drop / To Team) = refused, even if every pick was kept
+  { const { JSDOM } = require('jsdom'); const w = new JSDOM('').window; const SY = global.SYNC; const doc = h => new w.DOMParser().parseFromString(h, 'text/html');
+    const sel = (n, v) => `<select name="${n}"><option value="Keep">Keep</option><option value="Trade">Trade</option><option value="Drop">Drop</option><option value="To Team 1">To Team 1</option>`.replace(`value="${v}"`, `value="${v}" selected`) + '</select>';
+    const over = { DD11: 'Trade', DD22: 'Trade' };
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Trade') + sel('DD13', 'Keep')), over), true, 'others left alone: confirmed');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Trade') + sel('DD13', 'Trade')), over), false, 'an extra player of yours');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Trade') + sel('DD14', 'Drop')), over), false, 'an extra drop');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD22', 'Trade') + sel('DD07', 'To Team 1')), over), false, 'an extra free agent');
+    assert.strictEqual(SY.echoOk(doc(sel('DD11', 'Trade') + sel('DD13', 'Trade')), over), false, 'partial plus an extra is refused, not unconfirmed'); }
+  console.log('✓ R3-1: an extra player, drop or free agent on the answer page is refused');
+  // R3-2 exactResult: once the inputs change, no answer numbers are returned (only "changed", the times and the ask-again button)
+  { const { fakeLeague: FL } = require('./fixtures/fake_league.js'); const { at, store } = FL(); let out;
+    const r = await render(store, { now: at, after: async w => { const S = w.SIXTH; let inp = { roster: 'a', teams: 'b', rules: 'c', transactions: 'd' };
+      w.SYNC.nativeInputs = () => Object.assign({}, inp);
+      const k = JSON.stringify(['1', 'Team R3', ['1'], ['2']]); S.exactResult(k, '1', async () => ({ you: 5, them: -1, u: 'pp', echo: true, ts: Date.now() }));
+      await new Promise(ok => setTimeout(ok, 20)); const before = S.exactResult(k, '1', null);
+      inp = Object.assign({}, inp, { teams: 'b2' }); const after = S.exactResult(k, '1', null);
+      const M = { P: {}, teamName: x => x, ana: () => after }; const html = w.CTX.tmVerdict(M, 'T', [], [], null, null, null, { noSides: true });
+      out = { before: before.you, after, html }; } });
+    assert.ok(!r.errors.length, r.errors.join('\n'));
+    assert.strictEqual(out.before, 5, 'unchanged inputs: the answer is used');
+    assert.ok(out.after.changed && out.after.you === undefined && out.after.them === undefined && /data-native-refresh/.test(out.after.freshness), 'changed inputs: ' + JSON.stringify(out.after));
+    assert.ok(/No current answer/.test(out.html) && !/Clears your|Below your|\+5/.test(out.html), 'no verdict after a change: ' + out.html); }
+  console.log('✓ R3-2: after an input change the exact answer gives no current verdict, only the change and Check again');
+  // R3-3 rosters captured before the ask and checked after: a change in between is never used (historical)
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', echo: true, ctx: Object.assign(tmxCtx(base, tget), { moved: true }) } }; },
+    S => { const d = S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(z => z.id === tget); return { you: d.you, ex: d.exact }; });
+  assert.ok(o.you === 4 && o.ex && !o.ex.use && o.ex.historical, 'moved: ' + JSON.stringify(o));
+  { const src = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/sync.js'), 'utf8'); const f = src.slice(src.indexOf('async function bbmAnalyze('), src.indexOf('async function rosterCtx'));
+    assert.ok(f.indexOf('rosterCtx') < f.indexOf('bbmOpen') && /ctx1 = await rosterCtx/.test(f) && /moved: true/.test(f), 'bbmAnalyze reads the rosters before opening the page and again after the answer'); }
+  console.log('✓ R3-3: rosters read before the ask and after it; a change in between marks the answer historical');
+  // N05: on an open spot, a rest-of-season plain add never scores a 7/14/21-day list; on rest of season it does
+  o = await get(() => {}, S => { const M = S.modelFor(lg), B = S.boardFor(lg); const fas = [...new Set(Object.values(M.fa.by).flat().map(r => r.id))]; const id = fas[0];
+    const run = rosOnly => S.bbmBoard({ open: 1, rosOnly, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: true } }, M.fa).candidates.find(x => x.id === id);
+    const unc = S.bbmBoard({ open: 1, rosOnly: false, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: null } }, M.fa).candidates.find(x => x.id === id);
+    return { short: run(true), ros: run(false), unc }; });
+  assert.ok(o.short.you == null && o.short.gain == null && Math.abs(o.short.ros - 5) < 1e-9, 'short range not ranked by a plain add: ' + JSON.stringify(o.short));
+  assert.ok(Math.abs(o.ros.you - 5) < 1e-9, 'rest of season ranked: ' + JSON.stringify(o.ros));
+  assert.ok(o.unc.you == null && o.unc.ros == null, 'an unconfirmed plain add is never scored: ' + JSON.stringify(o.unc));
+  console.log('✓ N05: a rest-of-season plain add never ranks a 7/14/21-day list; an unconfirmed one ranks nothing');
+  // N11: pickup and trade completeness are tracked separately for each player
+  o = await get(s => { delete s['bbmfa:1'].by[mine[0]]; delete s['bbmtm:1'].by[mine[1]]; },
+    S => { const R = S.readsFor(lg).by; return [mine[0], mine[1], mine[2]].map(id => R[id] && { fa: R[id].faRead, tm: R[id].tmRead }); });
+  assert.deepStrictEqual(o, [{ fa: false, tm: true }, { fa: true, tm: false }, { fa: true, tm: true }], 'completeness per source: ' + JSON.stringify(o));
+  console.log('✓ N11: Find Free Agents and Find Trades reads are reported separately per player');
+})().catch(e => { console.error(e); process.exit(1); });

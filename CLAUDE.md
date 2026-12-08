@@ -648,3 +648,62 @@ Supersedes the 7.54.0 brand colours and type. The owner's rule: the appearance s
   - Build (`buildPage`): punt chips (data-setp), your rank per category on Analysis Monster team values, Try a different build,
     Compare punts (top 4 plus your active build, Show all). How it works (`howPage`): the phone's words with your bars.
   - Contrast: dark category tiles #0F2A1F / #3A1518, light "Active" in link orange. Test: t_league.
+
+## External logic review (GPT, owner's decisions 8 Dec 2026, released as 9.4.0)
+Reply matrix: `handoff/gpt-review-matrix.md`. Supersedes older notes above where they differ.
+- **Unit:** Basketball Monster's Win% change in points (owner: "switch to BBM's"), never "of 99". Find Free Agents `d` x 100, Find Trades
+  `t1`/`t2` as given, Analyze Trade/Add answers (after - before) x 100 with `u: 'pp'`. Stored unrounded; compared unrounded with the bars;
+  rounded to one decimal only on screen (`of99`/`o99`). Bars keep their numbers (+2 pickup, +3 trade, −1 them), now in points, half-point steps.
+- **Protect, no top half (F01):** the top-half rule is gone everywhere. You protect players (Who to drop: Protect / Stop protecting,
+  `data-protect`, `sset.protect`); a protected player is never a suggested drop, and protection no longer resets each week.
+- **Recent drops shown (F21):** your drops in the last 14 days are free agents like any other, tagged "You dropped him <day>" (`B.dropped`).
+- **Who to drop (F10):** each player's best tested free agent in his place (Find Free Agents, the range picked), highest first; players
+  not read yet after, by Basketball Monster rank. No averages, no `1000 − rank` mixing.
+- **Extra free agents (F04):** `bbmFAsMore` asks each of up to 40 free agents against the 3 drops Find Free Agents pairs most often
+  (~120 Analyze Add/Drop asks a sweep, 12-hourly and after a league add/drop; owner OK'd). Rows are filed under their own drop, tagged
+  `src: 'add'`, used while the rosters match and for a day; they never change the list's read time.
+- **Ranges (F02/F03):** a 7/14/21-day range not read yet shows nothing (never rest of season in its place). A short-range pickup and a
+  rest-of-season trade aren't compared for a player's label. Open-spot plain adds stay rest of season and say so.
+- **Trades (F06/F07):** sorted by your gain, then theirs (no min(you, them)). Positive gains below your bar include flagged ones, with
+  the flag ("within normal noise" removed). A missing Yahoo rank says the rank filter wasn't applied. A saved Analyze Trade answer is
+  used only in the new unit, under 3 days old and while his team is unchanged (`tmx` `team`).
+- **Answer check (F05, live pending):** `echoOk` in sync.js: after Analyze Trade / Add/Drop, the selects we set must still show our
+  choice; a page keeping some and not others is refused. A page that resets them all is "unconfirmed" (`echo: null`), not refused, until
+  seen live.
+- **Labels (F09/F13/F17/F18/F19):** "Not read yet" instead of Keep when nothing is read; Ahead/Even/Behind replaced by "Above / Below half
+  (4.5)" with no cut-off; desktop category tiles say they are player values; Finder shows projected games and the team's games, never
+  clamped; standings footers say Analysis Monster's league-average pace, not a forecast.
+- **Compare punts (F15):** a list in build order (no punt, singles, pairs) unless you press "Sort by your rank"; no recommendation;
+  missing values named.
+- **Gone:** "Wait until Monday"/timing to-dos (owner: noise); `h2h.js` odds model (live card = Yahoo's totals only).
+- **Not changed (owner):** full-lineup fill (F11), the Yahoo rank filter (F07), draft panel (F14: an afterthought, GPT made no
+  specific recommendation). Test: `t_review` (made-up league).
+
+## GPT second review (N01–N12, 8 Dec 2026, released as 9.4.0)
+Register: `handoff/completion-register.md` (every F and N item: status, functions, test, live status).
+- **One validator for saved trade answers:** `CTX.tmxState(x, {listTs, tid, sigs})` (context.js), used by `o1` and `tmDeals`. Used only
+  when in Win% points, under 3 days, newer than Find Trades, `echo === true`, with roster context (`ctx`: both rosters as `NAMES.key`
+  lists from `lgscan`, their team id; `rosterCtx` in sync.js) and both rosters unchanged (`CTX.rosterSigs`). No context = unknown;
+  changed team or rosters = historical. None of these is ever used in place of Find Trades.
+- **echoOk:** all selections kept = confirmed; some kept, some changed = refused (throws); partial or reset = unconfirmed (`echo: null`).
+  Unconfirmed trade answers show "Not confirmed for this deal" with no tone; unconfirmed extra free agent rows (`v !== true`) are
+  counted (`M.fa.unconfirmed`) and never listed or ranked. Live behaviour of the answer page is still unseen.
+- **Who to drop:** only the range picked (no rest-of-season fallback); heading "Best tested replacement gain"; each row shows BBM
+  and Yahoo rank, injury, injured list and protection (phone and desktop).
+- **IL card:** no "cheaper to lose"; it points to Who to drop. Rest-of-season plain adds (open spot) never rank a 7/14/21-day list (`b.rosOnly`).
+- **Compare punts:** a build keeping a category with a missing value is "Not ranked", never counted as 0 (`bestBuilds` rank null, `of`).
+- **Labels:** no Likely win / Toss-up / Likely loss (Matchup Monster's percent only); `evenLean` compares unrounded ("At half" only
+  when exact); `readsFor` reports Find Free Agents and Find Trades reads separately (`faRead`, `tmRead`).
+- Test: t_review (N tests appended).
+
+## GPT third review (8 Dec 2026, released as 9.4.0)
+- `echoOk`: any other player select (DD0/DD1/DD2 + id) showing Trade, Drop or To Team 1/2 = refused (an extra player in the deal).
+- `exactResult`: a changed input returns `{ changed }` with times and Check again only; `tmVerdict`/`addCard` say "No current answer";
+  Diagnostics labels old numbers "Historical, not current".
+- `bbmAnalyze` reads the rosters (`rosterCtx`) before opening the page and again after the answer; a change in between = `ctx.moved`,
+  which `tmxState` treats as historical.
+- Correction: round 1 removed the Do this today "Best pickup X: <add limit>" line with Wait until Monday; `bd.wait` is the add limit
+  (no adds available), not timing, so the line is back. Wait until Monday stays removed.
+- Register: `handoff/completion-register.md`. Logic review closed 8 Dec.
+- Live check (8 Dec, Mad dogs, read-only, in the browser pane): Analyze Trade and Analyze Add/Drop both keep every selection we set
+  (`echo: true`); untouched player selects default to an empty option. Confirmed answers enter the rankings. No defects found.

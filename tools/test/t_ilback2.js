@@ -24,7 +24,7 @@ const p = { nowDays: [] };
 Y = { ts: Date.now(), lid: '99377', tid: '9', rows: base().map(r => r.name === 'Norman Powell' ? Object.assign(r, { slot: 'BN' }) : r), il: { used: 3, max: 3 }, illegal: 'You are over the max roster size. (Error #160)' };
 let h = card(p, 'BvB'), s = strip(h);
 ok(/18 players and room for 17 \(14 spots outside the injured list and 3 on it\), so one player has to go/.test(s), 'screenshot: counts players against spots', h);
-ok(/drop Stephon Castle: the player your team would miss least/.test(s) && !/Mara.*into/.test(s) && !/Duren/.test(s), 'screenshot: names the cheapest drop, no Mara swap, no guess about Duren', h);
+ok(/drop Stephon Castle: first on Who to drop/.test(s) && !/Mara.*into/.test(s) && !/Duren/.test(s), 'screenshot: names the cheapest drop, no Mara swap, no guess about Duren', h);
 ok(blocked(Y), 'screenshot: blocked');
 // 2. same roster with 4 spots and one free: Mara (O, Yahoo lets him on the IL) moves in, nobody is dropped
 Y.il = { used: 3, max: 4 }; Y.illegal = null; s = strip(card(p, 'BvB'));

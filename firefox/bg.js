@@ -48,7 +48,7 @@
       for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
-  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
+  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
   browser.runtime.onStartup.addListener(() => setTimeout(() => run(false, { now: true }), 20e3));
   // if the add-on's storage was emptied, put back your leagues and settings from the safety copy and sync straight away
   if (window.KEEP) window.KEEP.restore().then(r => { if (r) setTimeout(() => run(false, { now: true }), 3000); else window.KEEP.backup(); });

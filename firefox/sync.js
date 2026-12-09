@@ -1201,6 +1201,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     ls.forEach(l => { const tx = all['tx:' + l.lid]; ck(l.league + ': Yahoo transactions', tx && tx.src === 'page', tx ? (tx.rows || []).length + ' moves' : 'missing'); });
     ck('NBA schedule', (all.nbasched && Object.keys(all.nbasched.by || {}).length >= 30) || (root.NBA_SCHED && Object.keys(root.NBA_SCHED.by).length >= 30), all.nbasched ? Object.keys(all.nbasched.by || {}).length + ' teams' : (all.nbaErr ? all.nbaErr.err : 'missing'));
     const n = all.bbmnews; ck('BBM news', n && n.items && n.items.length > 0, n && n.items ? n.items.length + ' items' : 'missing');
+    // Performance phase: the evidence archive's last write (only once an archive exists in this build)
+    if (all.evhealth) ck('Evidence archive', all.evhealth.ok, all.evhealth.ok ? (all.evhealth.added || 0) + ' new records' : all.evhealth.err);
     return { ts: Date.now(), checks, ok: checks.every(c => c.ok) };
   }
   // which leagues to sync: from Yahoo team pages already read, Yahoo's top bar, or Yahoo's fantasy home page
@@ -1223,14 +1225,24 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     await put({ yFindTs: Date.now(), yFindTrace: TR }); TR = t0; return out;
   }
   // ---------- housekeeping, once a day: drop what's no longer used or too old to matter (a smaller store loads faster) ----------
-  async function tidy(all) { const t0 = usToday(), cut14 = addDay(t0, -14), lineupCutoff = addDay(t0, -42); const rm = []; const set = {};
+  // Performance phase (Stage 1): old Matchup Monster weeks, daily player results and day lineups are evidence. They are copied to
+  // the evidence archive first and only removed here when the archive verifiably holds identical content; if the archive can't be
+  // written, they stay (and the status line says so). No archive at all = nothing evidential is removed.
+  async function tidy(all, AR) { const t0 = usToday(), cut14 = addDay(t0, -14), lineupCutoff = addDay(t0, -42); const rm = []; const set = {}; const ev = [], evDays = [];
     Object.keys(all).forEach(k => { const v = all[k];
       if (/^(yauth|ydisc|ydiscErr|yconnDraft|yReadOnly|yThrottle|ylabels|mmCmd|dockMode|dockOpen|dockKey|dockZoom|dockBlocked|lgwkTry:.*)$/.test(k) || /^(yadds|ywaiv|yset):/.test(k)) rm.push(k);
-      else if (/^mmw:/.test(k) && v && v.end && v.end < cut14) rm.push(k);
+      else if (/^mmw:/.test(k) && v && v.end && v.end < cut14) ev.push(k);
       else if (/^bbmFail:/.test(k) && v && Date.now() - v.ts > 7 * 864e5) rm.push(k);
-      else if (k.startsWith('pjday:') && k.slice(6) < lineupCutoff) rm.push(k);
-      else if (/^ylu:/.test(k) && v) { const keep = Object.fromEntries(Object.entries(v).filter(([d]) => d >= lineupCutoff)); if (Object.keys(keep).length !== Object.keys(v).length) set[k] = keep; }
+      else if (k.startsWith('pjday:') && k.slice(6) < lineupCutoff) ev.push(k);
+      else if (/^ylu:/.test(k) && v) { const old = Object.keys(v).filter(d => d < lineupCutoff); if (old.length) evDays.push([k, old]); }
       else if (k === 'yCmd' && v && (v.done || Date.now() - v.ts > 864e5)) rm.push(k); });
+    AR = AR || (root.EVID && root.EVID.local && root.EVID.local()); let gate = null, held = 0;
+    if (AR && (ev.length || evDays.length)) { try { await AR.ingest(all); gate = AR; } catch (e) { await put({ evhealth: { ts: Date.now(), ok: false, err: 'Archive before cleanup failed: ' + ((e && e.message) || e) } }); } }
+    for (const k of ev) { let ok = false; try { ok = !!gate && await gate.covers(k, all[k], all); } catch (e) { ok = false; } if (ok) rm.push(k); else held++; }
+    for (const [k, days] of evDays) { const v = all[k]; const keep = Object.assign({}, v); let changed = false;
+      for (const d of days) { let ok = false; try { ok = !!gate && await gate.coversLineupDate(k.slice(4), d, v[d]); } catch (e) { ok = false; } if (ok) { delete keep[d]; changed = true; } else held++; }
+      if (changed) set[k] = keep; }
+    if (held) set.evTidyHeld = { ts: Date.now(), n: held };
     if (rm.length) await ST().remove(rm); set.tidyTs = Date.now(); await put(set); return rm.length; }
   // one entry point for the panel and the background: decides full vs light, skips if fresh, one sync at a time
   async function auto(force, onStep, opt) {
@@ -1252,6 +1264,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!force && !opt.now && ((mode === 'light' && Date.now() < nextDue) || (mode === 'full' && backingOff))) { if (all.nextDue !== nextDue) await put({ nextDue }); return { skipped: mode === 'full' ? 'waiting to retry' : 'fresh' }; }
     lockBy = opt.by || 'panel'; await put({ syncLock: { ts: Date.now(), by: lockBy } });
     try { const res = await syncAll(ls, mode, onStep);
+      // Performance phase: copy what this sync read into the evidence archive (no extra reads; a failure never stops the sync)
+      if (root.EVID && root.EVID.local && root.EVID.local()) { try { await root.EVID.afterSync(await ST().get(null), put); } catch (e) { /* recorded in evhealth */ } }
       if (mode === 'full' || !all.bbmnews || Date.now() - all.bbmnews.ts > 30 * 60e3) { TR = []; try { await put({ bbmnews: await bbmNews(all.bbmnews) }); } catch (e) { trace('BBM player news', false, e.message); } await put({ bbmnewsTrace: TR }); TR = null; }
       if (mode === 'full') { const o = {}; res.forEach(r => { if (r.ok) o['fullsync:' + r.lid] = Date.now(); }); await put(o); try { const a0 = await ST().get(null); const t = selfTest(a0, ls); await put({ selftest: t });
           // a read that has just started failing (usually Yahoo or Basketball Monster changed a page): say so once, straight away
@@ -1261,5 +1275,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

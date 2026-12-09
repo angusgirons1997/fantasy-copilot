@@ -35,6 +35,15 @@ const srv = http.createServer(handle).listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await req('/answer', { method: 'POST', headers: { origin: base }, body: JSON.stringify({ id, answer: { you: 9 } }) })).code, 403, 'only the add-on answers');
     assert.strictEqual((await req('/answer', { method: 'POST', headers: { origin: 'moz-extension://abc' }, body: JSON.stringify({ id, answer: { you: 4, them: -1 } }) })).code, 200);
     assert.strictEqual(JSON.parse((await req('/ask?id=' + id)).body).answer.you, 4, 'the phone reads the answer');
+    // Performance phase: the evidence copy is the add-on's alone (write and read), appended once per revision
+    const rev = n => ({ type: 'lineup', lid: '1', key: 'd' + n, e: { recordId: 'r' + n, seq: n, payload: {} } });
+    const evb = JSON.stringify({ revs: [rev(1), rev(2), { type: 'yauth', e: { recordId: 'z' } }] });
+    assert.strictEqual((await req('/evidence', { method: 'POST', headers: { origin: base }, body: evb })).code, 403, 'the phone page cannot write evidence');
+    assert.strictEqual((await req('/evidence.jsonl', { headers: { origin: base } })).code, 403, 'nor read it');
+    assert.strictEqual((await req('/evidence.jsonl')).code, 403, 'no origin, no evidence');
+    assert.strictEqual(JSON.parse((await req('/evidence', { method: 'POST', headers: { origin: 'moz-extension://abc' }, body: evb })).body).added, 2, 'sign-in types refused');
+    assert.strictEqual(JSON.parse((await req('/evidence', { method: 'POST', headers: { origin: 'moz-extension://abc' }, body: evb })).body).added, 0, 'a revision is written once');
+    assert.strictEqual((await req('/evidence.jsonl', { headers: { origin: 'moz-extension://abc' } })).body.trim().split('\n').length, 2, 'the add-on reads its copy back');
     console.log('phone page ok');
   } finally { srv.close(); fs.rmSync(process.env.LOCALAPPDATA, { recursive: true, force: true }); }
   void STORE;

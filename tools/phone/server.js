@@ -8,6 +8,9 @@ const PORT = 8770, FF = path.join(__dirname, '..', '..', 'firefox'), SHIM = path
 const DIR = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'fantasy-copilot'), STORE = path.join(DIR, 'phone-store.json');
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' };
 const SECRET = /auth|pass|token|secret|cookie|cred/i; // same rule as the panel's test-data download
+// the evidence archive's PC copy (Performance phase): private, outside the repo, read only by the add-on and the offline report
+const EVF = path.join(DIR, 'evidence', 'evidence.jsonl'); let EVSEEN = null;
+const evIds = () => { if (EVSEEN) return EVSEEN; EVSEEN = new Set(); try { fs.readFileSync(EVF, 'utf8').split('\n').forEach(l => { if (!l) return; try { EVSEEN.add(JSON.parse(l).e.recordId); } catch (e) {} }); } catch (e) {} return EVSEEN; };
 
 // Trade Monster asks from the phone (owner, 30 Nov): the phone queues one exact deal here, the add-on in Firefox on this PC picks it up
 // (it alone can open Basketball Monster), asks Analyze Trade and posts the answer back. Kept in memory, an hour at most.
@@ -32,6 +35,18 @@ function handle(q, r) {
         fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STORE + '.tmp', JSON.stringify(j)); fs.renameSync(STORE + '.tmp', STORE); send(200, 'ok');
       } catch (e) { send(400, 'bad copy'); } });
     return;
+  }
+  // Performance phase: the evidence archive's private copy on this PC (add-on only, both ways), one revision per line, appended and
+  // never rewritten; a revision already in the file is skipped. Never served to the phone or any web page.
+  if (url === '/evidence' || url === '/evidence.jsonl') {
+    if (!fromAddon(q)) return send(403, 'no');
+    if (q.method === 'GET' && url === '/evidence.jsonl') return fs.readFile(EVF, (e, d) => e ? send(404, 'No evidence copy yet') : send(200, d, 'application/x-ndjson'));
+    if (q.method !== 'POST' || url !== '/evidence') return send(405, 'no');
+    return readJson(q, j => { if (!j || !Array.isArray(j.revs)) return send(400, 'bad evidence');
+      try { const have = evIds(); const lines = [];
+        j.revs.forEach(x => { if (!x || typeof x.type !== 'string' || SECRET.test(x.type) || !x.e || typeof x.e.recordId !== 'string' || have.has(x.e.recordId)) return; have.add(x.e.recordId); lines.push(JSON.stringify(x)); });
+        fs.mkdirSync(path.dirname(EVF), { recursive: true }); if (lines.length) fs.appendFileSync(EVF, lines.join('\n') + '\n'); send(200, JSON.stringify({ ok: true, added: lines.length }), TYPE.json);
+      } catch (e) { send(500, 'could not write the evidence copy'); } });
   }
   const now = Date.now(); for (const [k, v] of ASKS) if (now - v.ts > 3600e3) ASKS.delete(k);
   if (q.method === 'POST' && url === '/ask') {

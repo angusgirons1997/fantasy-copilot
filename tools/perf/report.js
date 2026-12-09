@@ -44,5 +44,5 @@ function redact(r) { const s = JSON.stringify(r); const names = new Set(); r.lea
   const base = path.join(dir, stem + '-v' + next.version);
   fs.writeFileSync(base + '.json', JSON.stringify(next, null, 2)); fs.writeFileSync(base + '.md', P.markdown(next));
   console.log('Wrote ' + base + '.json and .md' + (next.revisedFrom ? ' (revised from v' + next.revisedFrom + ': ' + next.revisionReason + ')' : ''));
-  console.log(next.leagues.map((L, i) => 'League ' + String.fromCharCode(65 + i) + ': latest completed matchup ' + (L.latest == null ? 'none' : 'week ' + L.latest) + ', ' + L.decisions.length + ' executed pickups, ' + L.interpretation).join('\n'));
+  console.log(next.leagues.map((L, i) => 'League ' + String.fromCharCode(65 + i) + ': latest completed matchup ' + (L.latest == null ? 'none' : 'week ' + L.latest) + ', ' + L.decisions.length + ' executed pickup' + (L.decisions.length === 1 ? '' : 's') + ', ' + L.interpretation).join('\n'));
 })().catch(e => { console.error(e.stack || e.message); process.exit(1); });

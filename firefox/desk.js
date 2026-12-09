@@ -191,6 +191,7 @@
     if (tab === 'drop') return head + X.health + dropTable(X);
     const fp = ['G', 'F', 'C'].includes(s.faPos) ? s.faPos : 'all'; const posOK = id => { if (fp === 'all') return true; const ps = String((M.P[id] || {}).pos || '').toUpperCase().split(/[\s,\/]+/); return fp === 'C' ? ps.includes('C') : ps.some(x => x.endsWith(fp)); };
     const rows = (B.candidates || B.list).filter(x => posOK(x.id));
+    if (window.EVHOOK) window.EVHOOK('shown', { lg, lid: (S.yrFor(lg) || {}).lid, surface: 'pickups-desk', M, B, bar: S.pick99(lg), sset: s, y: S.yrFor(lg), displayed: rows.map(x => ({ id: x.id, drop: x.drop })) }); // Performance phase, measurement only
     const chips = `<div class="flex flex-wrap gap-sm">${[['all', 'All positions'], ['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centres']].map(([k, l]) => `<button type="button" data-fapos="${k}" class="px-md py-xs rounded-xs font-label text-label-sm ${fp === k ? 'bg-primary text-on-primary' : 'bg-light-surface-soft dark:bg-dark-surface-soft border border-light-line dark:border-dark-line text-light-on-surface dark:text-dark-on-surface hover:bg-light-track dark:hover:bg-dark-track'} ${RING}">${l}</button>`).join('')}</div>`;
     // games in the range picked (owner, 8 Dec): his team's games on the NBA schedule, full health, from today to the range's end
     // (the dates Find Free Agents was read for), or to the end of the regular season for Rest of season. Days inside the weeks Matchup

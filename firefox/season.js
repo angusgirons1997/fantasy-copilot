@@ -785,6 +785,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       ((of && of.rows) || []).filter(o => o.dir === 'in').forEach(o => { const tn = o.team || (M && o.tid ? M.teamName(o.tid) : 'another team');
         items.push({ k: 'offer', tid: o.tid, team: tn, url: o.url, later: true, line: `Trade offer from <b>${esc(tn)}</b>: <a href="${esc(o.url)}" target="_blank" rel="noopener">respond on Yahoo</a>` }); }); }
     if (ss.tradesShut) items.push({ k: 'shut', later: true, line: `Yahoo's trades closed on ${esc(ss.tradeEnd)}` });
+    // Performance phase: record what was shown (measurement only, never read back by advice)
+    if (window.EVHOOK && p.bd && p.bd.id && items.some(x => x.k === 'add' || x.k === 'wait')) window.EVHOOK('shown', { lg, lid: y && y.lid, surface: 'today', M, B: boardFor(lg), bar: pick99(lg), sset: S(lg), y, displayed: [{ id: p.bd.id, drop: p.bd.drop }] });
     return items; }
   function briefHtml(p, lg, M) { const items = briefItems(p, lg, M); const t = usToday();
     const A = p.adds; const lead = items.find(x => !x.later);
@@ -1370,6 +1372,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     let h = `<div class="card prim fal pbest">`;
     if (!B.bbm) return h + `<div class="strnone">Basketball Monster's Find Free Agents is being read for this league. The background sync reads it every 2 to 3 hours and after every add or drop in the league.</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
     const coverage = B.coverage;
+    if (window.EVHOOK && !nx) window.EVHOOK('shown', { lg, lid: y && y.lid, surface: 'pickups-phone', M, B, bar: pick99(lg), sset: S(lg), y, displayed: B.list.map(x => ({ id: x.id, drop: x.drop })) }); // Performance phase, measurement only
     if (coverage && coverage.pending.length) h += `<div class="sub">${coverage.fresh} of ${coverage.expected} drop lists checked.${coverage.retained ? ' ' + coverage.retained + ' older lists still available.' : ''} The list may be incomplete.</div>`;
     if (!B.list.length && coverage && coverage.pending.length) return h + '<div class="strnone">Some options are still being checked.</div></div>';
     if (!B.list.length) return h + `<div class="strnone">${B.open ? 'No available players appeared in the lists checked for this open spot.' : 'No available player was listed for any eligible drop.'}</div>${nx ? "" : holesHtml(lg, M, B)}</div>`;
@@ -1941,6 +1944,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const days = weekDays(pl).filter(d => !onlyDate || (Array.isArray(onlyDate) ? onlyDate.includes(d.date) : d.date === onlyDate));
     if (!days.length) { wbNote = 'Nothing left to set this week: every remaining day is already played or has no games.'; render(); return; } wbNote = ''; const id = Date.now();
     const W = { id, lid: y.lid, lg: pl.league, done: false, days: days.map(d => d.date), results: [], retry: !!retry };
+    if (window.EVHOOK) window.EVHOOK('lineupSet', { lid: y.lid, id, days: days.map(d => Object.assign({}, d, { before: (actualFor(y.lid, d.date) || {}).rows || [] })) }); // Performance phase, measurement only
     await browser.storage.local.set({ yWeek: W, yCmd: { cmd: 'week', lid: y.lid, tid: y.tid, days, ts: id } });
     bgRun(y.lid, y.tid, id);
   }

@@ -77,6 +77,11 @@ function extract(all) {
         rows: v.rows.map(luRow), empty: v.empty || [], adds: v.adds || null, il: v.il || null, illegal: v.illegal || null } });
     else if ((m = k.match(/^ysetp:(\d+)$/))) { const p = Object.assign({}, v); delete p.ts; push({ type: 'rules', lid: m[1], key: 'settings', source: 'yahoo-league-settings', observedAt: v.ts || null, payload: p }); }
     else if ((m = k.match(/^sset:(.+)$/))) { const lid = byName[m[1]] || null; push({ type: 'ownersettings', lid, key: lid ? 'sset' : 'sset:' + m[1], source: 'owner', observedAt: null, completeness: lid ? 'complete' : 'partial', reason: lid ? null : 'league-unmatched', payload: v }); }
+    // the NBA schedule (bundled or refreshed): which teams play which days, known before any lineup locks
+    else if (k === 'nbasched' && v.by) push({ type: 'nbaschedule', lid: null, key: v.season || 'season', source: v.src === 'nba' ? 'nba-schedule' : 'bundled-schedule', observedAt: v.ts || null, payload: { season: v.season || null, by: v.by } });
+    // Basketball Monster's free-agent lists as read (which free agents it listed, per drop): when a player was first seen available
+    else if ((m = k.match(/^bbmfa:(\d+)$/)) && v.by) push({ type: 'fapool', lid: m[1], key: 'ros', source: 'bbm-find-free-agents', observedAt: v.ts || null,
+      payload: { adds: [...new Set(Object.values(v.by).flat().filter(Boolean).map(r => String(r.id)))].sort(), drops: Object.keys(v.by).sort() } });
     else if ((m = k.match(/^ysched:(\d+)$/)) && v.weeks) push({ type: 'schedule', lid: m[1], key: 'pairs', source: 'yahoo-schedule', observedAt: v.ts || null, payload: { weeks: v.weeks } });
     // transactions: each row is its own record. Yahoo's 'when' text has no year or time zone: kept raw, the parsed date marked as such
     else if ((m = k.match(/^tx:(\d+)$/))) { (v.rows || []).forEach(r => { const id = [r.tid, r.pid || r.players[0], r.add ? 'add' : r.drop ? 'drop' : 'other', r.date, r.mins].join('/');

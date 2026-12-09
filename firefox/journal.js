@@ -8,7 +8,6 @@
 // Measurement only: the live recommendation code never reads anything written here (tools/test/t_perf_isolation.js).
 (function (root) {
 const EV = root.EVID || require('./evidence.js');
-const NM = root.NAMES || require('./names.js');
 const INFLUENCE = ['discovered', 'changed', 'confirmed', 'independent', 'unknown'];
 const OWNER_KINDS = ['considered', 'rejected', 'modified', 'nomove', 'influence', 'intent', 'link'];
 
@@ -35,7 +34,8 @@ function candidateSnapshot(d) {
   const bench = (id, rule, metric) => id ? { add: String(id), rule, metric, bestDrop: best[id] ? best[id].drop : null, bestD: best[id] ? best[id].d : null, sameDrop: head && head.drop ? String(head.drop) : null,
     sameDropD: head && head.drop ? (evaluated.find(e => e[1] === String(id) && e[0] === String(head.drop)) || [])[2] ?? null : null } : null;
   ids.add(bbmTop); if (hot) ids.add(hot.id); ids.delete(null);
-  const players = {}; [...ids].sort().forEach(id => { const p = P[id] || {}; players[id] = [p.n || null, p.t || null, (M.yid && M.yid(id)) || null]; });
+  // name, NBA team, Yahoo id, Basketball Monster positions (Yahoo's eligibility for a free agent is not on any page we read)
+  const players = {}; [...ids].sort().forEach(id => { const p = P[id] || {}; players[id] = [p.n || null, p.t || null, (M.yid && M.yid(id)) || null, p.pos || null]; });
   const drops = Object.keys((F && F.by) || {}); const cov = B.coverage || (F && F.coverage) || null;
   const incomplete = []; if (!F) incomplete.push('no-native-list'); if (cov && cov.pending && cov.pending.length) incomplete.push('drop-lists-pending');
   mine.filter(id => !keep.includes(id) && !drops.includes(id)).length && incomplete.push('some-drops-not-tested');

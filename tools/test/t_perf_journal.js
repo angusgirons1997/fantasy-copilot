@@ -22,7 +22,7 @@ const shown = (B, surface) => J.onShown({ lid: '100', surface: surface || 'picku
     assert.strictEqual(J.exposures(await docs()), 1);
     shown(board(0.031)); await J.flush(); assert.strictEqual((await docs('candidates')).length, 2, 'native number changed = new snapshot');
     assert.strictEqual(J.exposures(await docs()), 2, 'and a new exposure');
-    const s = (await docs('candidates'))[0].revs[0].payload;
+    const s = (await docs('candidates')).map(c => c.revs[0].payload).find(p => p.evaluated[0][2] === 0.03); // archive order is by content hash
     assert.deepStrictEqual(s.evaluated.map(e => e.slice(0, 3)), [['2', '10', 0.03], ['2', '11', 0.012]], 'every evaluated pair, unrounded');
     assert.deepStrictEqual(s.displayed, [['10', '2'], ['11', '2']]); assert.deepStrictEqual(s.protect, ['1']);
     assert.ok(s.coverage.incomplete.includes('some-drops-not-tested') === false, 'the protected player is not an untested drop');

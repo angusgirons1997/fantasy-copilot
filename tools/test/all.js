@@ -29,6 +29,8 @@ const steps = [
   ['t_perf_forecast', 'node', ['tools/test/t_perf_forecast.js']],
   ['t_perf_lineup_trade', 'node', ['tools/test/t_perf_lineup_trade.js']],
   ['t_perf_bench', 'node', ['tools/test/t_perf_bench.js']],
+  ['t_perf_report', 'node', ['tools/test/t_perf_report.js']],
+  ['t_perf_isolation', 'node', ['tools/test/t_perf_isolation.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

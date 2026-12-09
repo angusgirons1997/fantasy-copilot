@@ -11,7 +11,7 @@ const assert = require('assert');
   // every free agent scored: Analyze Add/Drop's answers for two free agents past Find Free Agents' lists, filed under one drop
   const F = store['bbmfa:1']; const listed = new Set(Object.values(F.by).flat().map(r => r.id)); const drop = Object.keys(F.by).slice(-1)[0];
   const rostered = new Set(store['lgscan:1'].teams.flatMap(t => t.players)); const extra = ids.filter(id => !listed.has(id) && !rostered.has(ros[id].n) && ros[id].g > 0).slice(0, 2);
-  store['bbmfaX:1'] = { ts: Date.parse(at), tx: F.tx, drop, rows: extra.map((id, i) => ({ id, d: 0.04 - i * 0.05, after: 0.6, v: true })) };
+  store['bbmfaX:1'] = { ts: Date.parse(at), tx: F.tx, drop, rows: extra.map((id, i) => ({ id, d: 0.04 - i * 0.05, after: 0.6, v: true, period: { mode: 'ros' } })) };
   const T = s => String(s || '').replace(/\s+/g, ' '); const out = {};
   const r = await render(store, { now: at, page: 'desk.html', after: async (w, settle) => { const $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
     $('#dnav [data-dtab="week"]').click(); await settle(400);

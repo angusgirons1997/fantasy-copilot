@@ -75,7 +75,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
   else console.log(`  - drop label not checked: ${drop ? 'no free agent clears your bar' : 'an empty roster spot, no drop'}`);
   // contradictions on your players (owner's review 25 Nov)
   if (roster) { const d = frag(roster.html); const rows = [...d.querySelectorAll('details.pr')].filter(r => /A free agent does more/.test(tx(r.querySelector('.l1'))));
-    ok(rows.every(r => { const m = tx(r).match(/in his place: ([+−]?)(\d+) Win% \(your pickup bar \+(\d+)\)/); return m && (m[1] === '−' ? -m[2] : +m[2]) >= +m[3]; }), "every drop candidate's free agent clears the pickup bar", rows.map(tx).join(' | ')); }
+    ok(rows.every(r => { const m = tx(r).match(/in his place: ([+−]?)(\d+(?:\.\d+)?) Win% \(your pickup bar \+(\d+(?:\.\d+)?)\)/); return m && (m[1] === '−' ? -m[2] : +m[2]) >= +m[3]; }), "every drop candidate's free agent clears the pickup bar", rows.map(tx).join(' | ')); }
   { const fix = pl.querySelector('.card.ilb'); const dc = pl.querySelector('.card.dropc'); const step = fix && [...fix.querySelectorAll('.ilsteps li')].map(tx).find(x => /^Now: drop /.test(x));
     if (step && dc) { const free = [...dc.querySelectorAll('details.drw')].find(r => !/Your keep|Injured list/.test(tx(r.querySelector('.ftags')))); const nm = free && tx(free.querySelector('.l1 b'));
       ok(nm && has(step, nm), 'over the limit: the card drops the least-missed free choice (' + nm + ')', step);

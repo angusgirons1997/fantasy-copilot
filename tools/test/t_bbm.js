@@ -69,7 +69,7 @@ assert.equal(global.SYNC.parseFF(malformed), null);
 const asked = [];
 let retry = false;
 const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
-  TM: 'fixture', trace: () => {}, parseFF: global.SYNC.parseFF,
+  TM: 'fixture', trace: () => {}, parseFF: global.SYNC.parseFF, rosKept: () => true, ROS: () => ({ mode: 'ros' }), // fixture pages are rest-of-season answers
   Date: class extends Date { static now() { return now; } },
   bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),
   postAt: async (_url, _page, form) => {
@@ -102,7 +102,7 @@ const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
   const tradeStart = sync.indexOf('  async function bbmTrades(');
   const tradeEnd = sync.indexOf('  // Trade Monster\'s "Analyze Trade" for one deal', tradeStart);
   const tradeLists = vm.runInNewContext(sync.slice(tradeStart, tradeEnd) + '\n' + 'bbmTrades', {
-    TM: 'fixture', trace: () => {}, parseTM: page => page,
+    TM: 'fixture', trace: () => {}, parseTM: page => page, rosKept: () => true, ROS: () => ({ mode: 'ros' }),
     Date: class extends Date { static now() { return now; } },
     bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),
     postAt: async (_url, _page, form) => {

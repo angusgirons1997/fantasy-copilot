@@ -37,4 +37,20 @@ function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/202
   // dates written the page's way
   assert.equal(S.dateWriter(dm(today), today)('2026-12-20'), '20/12/2026'); assert.equal(S.dateWriter(today, today)('2026-12-20'), '2026-12-20');
   console.log('✓ dates written the way the page writes them (day/month, or ISO)');
+  // to the end of your fantasy playoffs (owner, 9 Dec): the end date from Yahoo's settings, its own period, never Rest of Season
+  assert.equal(S.poEndOf({ poEndText: 'Sunday, Mar 21', poWeeks: [18, 19, 20] }, '2026-12-09'), '2027-03-21'); assert.equal(S.poEndOf({ poEndText: '', poWeeks: [] }, '2026-12-09'), null);
+  const poEnd = S.poEndOf({ poEndText: 'Sunday, Mar 21', poWeeks: [18, 19, 20] }, today);
+  global.browser.storage.local.get = async k => (k === 'ysetp:64669' ? { 'ysetp:64669': { poEndText: 'Sunday, Mar 21', poWeeks: [18, 19, 20] } } : {});
+  st = server({}); const r3 = await S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 'po');
+  assert.equal(Object.keys(r3.by).length, 2); assert.equal(st.end, dm(poEnd), 'end of playoffs sent: ' + st.end); assert.ok(st.ros, 'ticked again');
+  assert.deepStrictEqual([r3.period.mode, r3.period.key, r3.period.start, r3.period.end], ['range', 'po', today, poEnd]);
+  st = server({ ignoreDates: true }); const r4 = await S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 'po'); assert.equal(Object.keys(r4.by).length, 0); assert.ok(st.ros);
+  st = server({ ignoreDates: true }); const t4 = await S.bbmTrades({ league: 'Mad dogs and friends', lid: '64669' }, undefined, undefined, {}, 'po');
+  assert.equal(Object.keys(t4.by).length, 0, 'Find Trades: a page that keeps its own dates files nothing'); assert.equal(t4.period.key, 'po'); assert.ok(st.ros, 'ticked again after Find Trades');
+  global.browser.storage.local.get = async () => ({}); await assert.rejects(() => S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 'po'), /end date isn't known/);
+  console.log('✓ to the end of your playoffs: Yahoo\'s end date sent, kept as its own period, refused when the page keeps other dates, box ticked again');
+  // revisions: one copy a day, top 300 by value, 8 days kept, shooting volume left out
+  const cur = {}; for (let i = 0; i < 10; i++) S.revSnap(cur, { 1: { g: 50 - i, m: 30, lv: 1, st: { p: 20, fga: 15 } } }, '2026-12-' + String(i + 1).padStart(2, '0'));
+  assert.equal(Object.keys(cur.rev).length, 8); assert.ok(!cur.rev['2026-12-01'] && cur.rev['2026-12-10'][1].g === 41 && !('fga' in cur.rev['2026-12-10'][1].st));
+  console.log('✓ projection copies: one a day, the last 8 days, no shooting volume');
 })().catch(e => { console.error('✗', e.message); process.exit(1); });

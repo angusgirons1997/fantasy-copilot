@@ -131,7 +131,7 @@ fillBoard(rawBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first', 'seco
 assert.equal(rawBoard.list.length, 2);
 assert.ok(rawBoard.list.every(row => row.drop === null && row.you === null));
 const checkedBoard = { open: true, keep: protect, mine: roster, swap: () => ({}) };
-fillBoard(checkedBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first', 'second'], { second: { delta: 0.025, echo: true } });
+fillBoard(checkedBoard, { fa, ctx: { cats: Array(9) }, P: players }, ['first', 'second'], { second: { delta: 0.025, echo: true, period: { mode: 'ros' } } });
 assert.equal(checkedBoard.list[0].id, 'second');
 assert.equal(checkedBoard.list[0].you, 2.5); // Win% points, unrounded (owner, 8 Dec)
 assert.equal(checkedBoard.list[1].you, null);

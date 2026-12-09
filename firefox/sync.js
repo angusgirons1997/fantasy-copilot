@@ -228,6 +228,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function rosBox(d) { return [...d.querySelectorAll('input[type=checkbox]')].find(el => { const id = el.getAttribute('id'); const lab = id && d.querySelector('label[for="' + id + '"]');
     const near = (lab ? lab.textContent : '') + ' ' + ((el.parentElement || {}).textContent || '') + ' ' + ((el.nextSibling || {}).textContent || '');
     return /Rest of Season/i.test(near) && !/Replacement|Good Health|Monster Bar|Punt/i.test((lab ? lab.textContent : '') || ((el.nextSibling || {}).textContent || '')); }) || null; }
+  // horizon integrity (9.5 core review): the analysis period an answer page shows. 'ros' = Rest of Season ticked (Basketball Monster's
+  // own end date: the page shows no dates for it); 'range' = unticked, with the two dates the page kept; 'unknown' = no such box.
+  function tmPeriod(d) { const rs = rosBox(d); if (!rs) return { mode: 'unknown', start: null, end: null }; if (rs.hasAttribute('checked')) return { mode: 'ros', start: null, end: null };
+    const b = rangeBoxes(d); return { mode: 'range', start: b ? b[0].getAttribute('value') : null, end: b ? b[1].getAttribute('value') : null }; }
+  // a rest-of-season read must come back on Rest of Season; anything else is never filed as rest of season (no silent substitution)
+  function rosKept(d, tag) { const p = tmPeriod(d); if (p.mode === 'ros') return true;
+    trace(tag, false, 'the answer is not for Rest of Season (' + (p.mode === 'range' ? 'dates ' + p.start + ' to ' + p.end : 'no Rest of Season box on the page') + ')'); return false; }
+  const ROS = () => ({ mode: 'ros', start: null, end: null, asked: usToday() });
   // the two date fields of the range (start, end), and how this page writes a date (ISO for date inputs; else d/m or m/d, told apart by today's start)
   function rangeBoxes(d) { const f = [...d.querySelectorAll('input')].filter(el => { const t = (el.getAttribute('type') || '').toLowerCase(), v = el.getAttribute('value') || '', n = el.getAttribute('name') || '';
       return n && (t === 'date' || (t === 'text' && /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(v))); }); return f.length >= 2 ? f.slice(0, 2) : null; }
@@ -264,6 +272,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return best.e < 0.02 ? { cats: best.S, err: +best.e.toFixed(4), ts: Date.now() } : { cats: [], err: +best.e.toFixed(4), unsure: true, ts: Date.now() };
   }
   // fetch whatever is stale for one league; returns the merged store entry
+  // projection revisions (owner, 9 Dec, decision E): one copy a day of Basketball Monster's rest-of-season games, minutes and per-game
+  // stats for its top 300 players by value, kept 8 days (bx:<lid>.rev). Display only (what changed since a day); never used in advice.
+  const REV_SKIP = new Set(['fga', 'fta', 'fg', 'ft', 'fgm', 'ftm']);
+  function revSnap(cur, rows, day) { const top = Object.entries(rows || {}).filter(([, r]) => r && Number.isFinite(r.lv)).sort((a, b) => b[1].lv - a[1].lv).slice(0, 300);
+    const snap = {}; top.forEach(([id, r]) => { const st = {}; Object.entries(r.st || {}).forEach(([k, v]) => { if (!REV_SKIP.has(k) && Number.isFinite(v)) st[k] = v; }); snap[id] = { g: r.g, m: r.m, st }; });
+    if (!top.length) return; const R = cur.rev || (cur.rev = {}); R[day] = snap; Object.keys(R).sort().slice(0, -8).forEach(d => delete R[d]); }
   async function bx(y0, opt) {
     opt = opt || {}; const key = 'bx:' + y0.lid; const all = await ST().get(key); const cur = all[key] || { ts: {}, views: {}, dd: {}, com: {} };
     const maxAge = Object.assign({}, FRESH, opt.maxAge || {}); const stale = k => opt.force || !cur.ts[k] || Date.now() - cur.ts[k] > maxAge[k] * 60e3;
@@ -273,6 +287,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const viewMetadata = (d, table) => ({ dateFilter: val(d, 'DateFilterControl'), playerFilter: val(d, 'PlayerFilterControl'), columns: table.cols });
     const saveView = (key, d, table, meta = viewMetadata(d, table)) => {
       cur.views[key] = projectionRows(table.rows, key === 'rest' || key === 'ros');
+      if (key === 'ros') revSnap(cur, cur.views.ros, usToday());
       cur.ts[key] = Date.now();
       (cur.viewInfo ||= {})[key] = meta;
       log.push(key);
@@ -658,16 +673,21 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       JSON.stringify(tx.rows.slice(0, 1).map(r => [r.pid, r.when])) : null;
     return { roster, teams, rules, transactions };
   }
-  async function bbmTrades(y0, max, previous, inputs) { const d0 = await bbmOpen(TM, y0.league, 'Trade Monster'); const out = {}, read = {}, batchRead = {}, inputsBy = {}, pending = [];
+  // pkey 'po': Find Trades over today to the end of your fantasy playoffs (owner, 9 Dec: its own period, bbmtmH:<lid>.po)
+  async function bbmTrades(y0, max, previous, inputs, pkey) {
+    if (pkey !== 'po') return tradesOn(await bbmOpen(TM, y0.league, 'Trade Monster'), {}, (pg, id) => rosKept(pg, 'Trade Monster ' + id), ROS(), max, previous, inputs, 'Trade Monster');
+    const P = await poRange(y0.lid);
+    return onRange(y0, P.start, P.end, 'Find Trades to end of playoffs', (d, dates, kept) => tradesOn(d, dates, pg => kept(pg), P.period, max, previous, inputs, 'Find Trades to end of playoffs')); }
+  async function tradesOn(d0, dates, kept, period, max, previous, inputs, tag) { const out = {}, read = {}, batchRead = {}, inputsBy = {}, pending = [];
     // your players as Trade Monster lists them (best first); the first few are the ones worth asking about
     const mine = [...d0.querySelectorAll('select[name^="DD1"]')].map(s => s.getAttribute('name').slice(3)).filter(x => /^\d+$/.test(x)).slice(0, max || undefined); // every player (owner's review, 25 Nov: the old cap of 16 left the ones you'd shop unread)
     if (!mine.length) throw new Error('No roster players were available to check');
     const old = previous || {};
     for (const id of mine) {
       try {
-        const r = parseTM(await postAt(TM, d0, { ['DD1' + id]: 'Trade', DD2: '0' }, ['FINDTRADES', 'Find Trades'], 'Trade Monster ' + id));
+        const pg = await postAt(TM, d0, Object.assign({ ['DD1' + id]: 'Trade', DD2: '0' }, dates), ['FINDTRADES', 'Find Trades'], tag + ' ' + id); const r = kept(pg, id) ? parseTM(pg) : null;
         if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; continue; }
-      } catch (e) { if (e.auth) throw e; trace('Trade Monster ' + id, false, e.message); }
+      } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); }
       pending.push(id);
       if (!old.by || !Array.isArray(old.by[id])) continue;
       out[id] = old.by[id];
@@ -676,9 +696,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (old.inputsBy && old.inputsBy[id]) inputsBy[id] = old.inputsBy[id];
     }
     const fresh = mine.length - pending.length, retained = pending.filter(id => Object.hasOwn(out, id)).length;
-    trace('Trade Monster', fresh > 0, fresh + ' of ' + mine.length + ' players');
+    trace(tag, fresh > 0, fresh + ' of ' + mine.length + ' players' + (period.mode === 'range' ? ', ' + period.start + ' to ' + period.end : ''));
     const attempted = Date.now();
-    return { ts: fresh ? attempted : old.ts, attempted, by: out, read, batchRead, inputsBy,
+    return { ts: fresh ? attempted : old.ts, attempted, period, by: out, read, batchRead, inputsBy,
       coverage: { expected: mine.length, fresh, retained, pending } };
   }
   // Trade Monster's "Analyze Trade" for one deal (the Yahoo trade card): both teams' Win% before and after, as category matchups
@@ -711,27 +731,34 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return { you: (you.after - you.before) * 100, them: (them.after - them.before) * 100, u: 'pp',
       outlook: { you, them }, gains: response.gains };
   }
-  // drop: one of your players you name to make room (Trade Monster's own Drop setting)
-  async function bbmAnalyze(y0, them, give, get, drop) { const ctx0 = await rosterCtx(y0.lid, them); let d = await bbmOpen(TM, y0.league, 'Analyze Trade');
+  // drop: one of your players you name to make room (Trade Monster's own Drop setting). pkey 'po' = asked over today to the end of your
+  // fantasy playoffs (owner, 9 Dec: its own period, never in place of Rest of Season); anything else = Rest of Season.
+  async function bbmAnalyze(y0, them, give, get, drop, pkey) { const ctx0 = await rosterCtx(y0.lid, them);
+    if (pkey !== 'po') return analyzeTrade(y0, them, give, get, drop, ctx0, await bbmOpen(TM, y0.league, 'Analyze Trade'), {}, rd => rosKept(rd, 'Analyze Trade'), ROS());
+    const P = await poRange(y0.lid);
+    return onRange(y0, P.start, P.end, 'Analyze Trade to end of playoffs', (d, dates, kept) => analyzeTrade(y0, them, give, get, drop, ctx0, d, dates, kept, P.period)); }
+  async function analyzeTrade(y0, them, give, get, drop, ctx0, d, dates, kept, period) {
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
-    d = await postAt(TM, d, { __EVENTTARGET: 'DD2', DD2: o.getAttribute('value') }, null, 'Analyze Trade team');
+    d = await postAt(TM, d, Object.assign({ __EVENTTARGET: 'DD2', DD2: o.getAttribute('value') }, dates), null, 'Analyze Trade team');
     const over = {}, miss = []; give.forEach(id => d.querySelector('select[name="DD1' + id + '"]') ? over['DD1' + id] = 'Trade' : miss.push(id)); get.forEach(id => d.querySelector('select[name="DD2' + id + '"]') ? over['DD2' + id] = 'Trade' : miss.push(id));
     if (drop) { if (d.querySelector('select[name="DD1' + drop + '"] option[value="Drop"]')) over['DD1' + drop] = 'Drop'; else miss.push(drop); }
     if (miss.length) return { miss };
-    const rd = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'); const echo = echoOk(rd, Object.assign({ DD2: o.getAttribute('value') }, over));
+    const rd = await postAt(TM, d, Object.assign({}, over, dates), ['AnalyzeChangesButton', 'Analyze Trade'], 'Analyze Trade'); const echo = echoOk(rd, Object.assign({ DD2: o.getAttribute('value') }, over));
     if (echo === false) throw new Error("Trade Monster's answer is for a different deal (the page didn't keep the players asked about)");
+    if (!kept(rd)) throw new Error(period.mode === 'ros' ? "Trade Monster's answer is not for the rest of the season (the page didn't keep Rest of Season)" : "Trade Monster's answer is not for " + period.start + ' to ' + period.end + " (the page didn't keep the dates)");
     const r = parseAnalyze(rd); const answer = tradeOutlook(r, me, them);
     if (!answer) throw new Error('Trade analysis did not return before-and-after results for both teams');
     // what the answer was asked on (review N04): both rosters as Sixth Man last read them; Basketball Monster's own settings are not
     // readable from this page, so they stay "unknown" rather than assumed
     // review 3: captured before the ask, checked again after it; any change in between marks it moved (never used, tmxState)
     const ctx1 = await rosterCtx(y0.lid, them); const ctx = ['mine', 'theirs', 'tid', 'scan'].every(k => ctx0[k] === ctx1[k]) ? ctx0 : Object.assign({}, ctx0, { moved: true });
-    const out = Object.assign({ ts: Date.now(), echo, ctx }, answer);
-    // one reading everywhere (owner, 1 Dec): the newest exact answer for a deal is kept, so every page and device shows it
+    const out = Object.assign({ ts: Date.now(), echo, ctx, period }, answer);
+    // one reading everywhere (owner, 1 Dec): the newest exact answer for a deal is kept, so every page and device shows it; a playoff
+    // answer has its own key (…@po), so it is never read as a rest-of-season one
     try { const k = 'tmx:' + y0.lid, all = (await ST().get(k))[k] || {}; const cut = Date.now() - 3 * 864e5;
       Object.keys(all).forEach(x => { if (!(all[x].ts > cut)) delete all[x]; });
-      all[tmxKey(give, get, drop)] = { ts: out.ts, you: out.you, them: out.them, u: 'pp', team: them, outlook: out.outlook, gains: out.gains, echo: out.echo, ctx }; await put({ [k]: all }); } catch (e) {}
+      all[tmxKey(give, get, drop, period.key)] = { ts: out.ts, you: out.you, them: out.them, u: 'pp', team: them, outlook: out.outlook, gains: out.gains, echo: out.echo, ctx, period }; await put({ [k]: all }); } catch (e) {}
     return out; }
   // the rosters an exact answer was asked on: yours and theirs from the last league read (lgscan:), as sorted name keys
   async function rosterCtx(lid, them) { try { const sc = (await ST().get('lgscan:' + lid))['lgscan:' + lid]; if (!sc || !sc.teams) return { mine: null, theirs: null, tid: null, settings: 'unknown' };
@@ -752,7 +779,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if ((o.getAttribute('value') || sq(o.textContent)) === over[k] || sq(o.textContent) === over[k]) seen++; else bad++; });
     return seen && bad ? false : seen === ks.length ? true : null; }
   // the key for one exact deal: your players > theirs, and your drop if you named one
-  function tmxKey(give, get, drop) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : ''); }
+  function tmxKey(give, get, drop, pkey) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : '') + (pkey === 'po' ? '@po' : ''); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
   // projected Win% after the swap (the change in Win% points, rest of season)
   function parseFF(d) { const h = [...d.querySelectorAll('.q-heading')].find(e => /^Drop:/.test(sq(e.textContent))); const tb = h && tableAfter(d, sq(h.textContent)); if (!tb) return null;
@@ -785,41 +812,32 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const pending = [];
     for (const id of asked) {
       let rows = null;
-      try { rows = parseFF(await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id)); }
+      try { const pg = await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id); rows = rosKept(pg, 'Find Free Agents ' + id) ? parseFF(pg) : null; }
       catch (e) { if (e.auth) throw e; trace('Find Free Agents ' + id, false, e.message); }
       if (!rows) { pending.push(id); continue; }
       by[id] = rows; read[id] = Date.now(); delete batchRead[id]; inputsBy[id] = inputs;
     }
     const fresh = mine.filter(id => (read[id] || batchRead[id]) && !pending.includes(id)).length;
     trace('Find Free Agents', !pending.length, fresh + ' of ' + mine.length + ' drops checked');
-    return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, by, read, batchRead, inputsBy,
+    return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, period: ROS(), by, read, batchRead, inputsBy,
       coverage: { expected: mine.length, fresh, retained: pending.filter(id => read[id] || batchRead[id]).length, pending } };
   }
   // Trade Monster's "Analyze Add/Drop" for one pickup (the Yahoo add card): your Win% before and after, x 99. No drop: a plain add.
   // Find Free Agents over the next N days (owner, 7 Dec: pickups on 7, 14 and 21 days as well as the rest of the season). Trade Monster's
   // own Win% change for that range: untick Rest of Season, set the dates, ask for each of your players, then tick it again. A page that
   // doesn't show the range we set is a failure, never a rest-of-season number filed under a horizon.
-  async function bbmFAsRange(y0, days) { const start = usToday(), end = addDay(start, days - 1); const tag = 'Find Free Agents ' + days + ' days';
-    let d = await bbmOpen(TM, y0.league, tag); const rs = rosBox(d); if (!rs) throw new Error("Trade Monster's Rest of Season box wasn't found");
-    const rn = rs.getAttribute('name'); const out = {}, read = {}, pending = [];
-    try {
-      d = await postAt(TM, d, { __EVENTTARGET: rn, [rn]: null }, null, tag + ' date range');
-      const bx0 = rangeBoxes(d); if (!bx0) throw new Error("Trade Monster's date range fields weren't found");
-      const w = dateWriter(bx0[0].getAttribute('value'), start); if (!w) throw new Error("Trade Monster's date format wasn't recognised: " + bx0[0].getAttribute('value'));
-      const dates = { [bx0[0].getAttribute('name')]: w(start), [bx0[1].getAttribute('name')]: w(end), [rn]: null };
+  async function bbmFAsRange(y0, days) { const po = days === 'po' ? await poRange(y0.lid) : null; const start = po ? po.start : usToday(), end = po ? po.end : addDay(start, days - 1);
+    const tag = po ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + days + ' days';
+    return onRange(y0, start, end, tag, async (d, dates, kept) => { const out = {}, read = {}, pending = [];
       const mine = [...new Set([...d.querySelectorAll('select[name^="DD1"]')].map(x => x.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))];
       if (!mine.length) throw new Error('No roster players were available to check');
       for (const id of mine) {
         try { const r = await postAt(TM, d, Object.assign({ ['DD1' + id]: 'Drop', DD2: '0' }, dates), ['FINDFREEAGENTS', 'Find Free Agents'], tag + ' ' + id);
-          const b = rangeBoxes(r), on = rosBox(r); const okRange = b && b[0].getAttribute('value') === w(start) && b[1].getAttribute('value') === w(end) && !(on && on.hasAttribute('checked'));
-          const rows = okRange ? parseFF(r) : null; if (!okRange) trace(tag + ' ' + id, false, 'the page did not keep the date range ' + start + ' to ' + end);
+          const rows = kept(r) ? parseFF(r) : null;
           if (rows) { out[id] = rows; read[id] = Date.now(); } else pending.push(id);
         } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); pending.push(id); } }
       trace(tag, !pending.length, (mine.length - pending.length) + ' of ' + mine.length + ' drops checked, ' + start + ' to ' + end);
-      return { ts: Date.now(), days, start, end, by: out, read, coverage: { expected: mine.length, fresh: mine.length - pending.length, retained: 0, pending } };
-    } finally { // owner's rule: Basketball Monster's settings are put back after every read
-      try { const d2 = await bbmGet(TM, tag + ' restore'); const back = rosBox(html(d2)); if (back && !back.hasAttribute('checked')) await bbmOpen(TM, y0.league, tag + ' restore'); }
-      catch (e) { trace(tag + ' restore', false, e.message); } } }
+      return { ts: Date.now(), days, start, end, period: po ? po.period : { mode: 'range', key: String(days), start, end, asked: start }, by: out, read, coverage: { expected: mine.length, fresh: mine.length - pending.length, retained: 0, pending } }; }); }
   // every free agent scored (owner, 8 Dec: "all FAs shown are scored, more reads of BBM are fine"). Find Free Agents keeps only its top
   // 20 for each drop, and those overlap, so the next free agents in Basketball Monster's rest-of-season value order (up to 40, with games
   // left) are asked one by one in Analyze Add/Drop, each with the drop Find Free Agents most often pairs with its own picks (never an
@@ -841,22 +859,50 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       .filter(id => !listed.has(id) && ros[id] && ros[id].g > 0 && ros[id].lv != null).sort((a, b) => ros[b].lv - ros[a].lv).slice(0, FA_MORE);
     const rows = [], miss = [];
     for (const id of want) for (const dr of use) { const over = { ['DD0' + id]: 'To Team 1', ['DD1' + dr]: 'Drop' };
-      try { const rd = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop ' + id); const v = echoOk(rd, over); const r = v === false ? null : parseAnalyze(rd);
+      try { const rd = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop ' + id); const v = echoOk(rd, over); const r = v === false || !rosKept(rd, 'Analyze Add/Drop ' + id) ? null : parseAnalyze(rd);
         // each answer keeps its own time, confirmation and source (review N06); only confirmed ones enter rankings (season.js faMore)
-        if (r && Number.isFinite(r.before[me]) && Number.isFinite(r.after[me])) rows.push({ id, drop: dr, d: r.after[me] - r.before[me], after: r.after[me], ts: Date.now(), v, src: 'Analyze Add/Drop' }); else miss.push(id + '|' + dr); }
+        if (r && Number.isFinite(r.before[me]) && Number.isFinite(r.after[me])) rows.push({ id, drop: dr, d: r.after[me] - r.before[me], after: r.after[me], ts: Date.now(), v, period: ROS(), src: 'Analyze Add/Drop' }); else miss.push(id + '|' + dr); }
       catch (e) { if (e.auth) throw e; miss.push(id + '|' + dr); } }
     trace('Free agents beyond Find Free Agents', !miss.length, rows.length + ' of ' + want.length * use.length + ' answered (' + rows.filter(r => r.v === true).length + ' confirmed for the exact add) against ' + use.map(x => (ros[x] || {}).n || x).join(', '));
     return { ts: Date.now(), base: fa.ts, tx: fa.tx, drop, drops: use, rows, miss }; }
-  async function bbmAnalyzeAdd(y0, add, drop) { let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop');
+  // today to the last day of your fantasy playoffs, from Yahoo's settings ("ends <date>"); unknown or already over = no playoff period
+  function poEndOf(sp, today) { const MO = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+    const m = String((sp && sp.poEndText) || '').match(/([A-Z][a-z]{2})\w*\.?\s+(\d{1,2})/); if (!m || !MO[m[1]] || !(sp.poWeeks || []).length) return null;
+    const y0 = +today.slice(0, 4), mo = MO[m[1]]; const yr = mo < 8 && +today.slice(5, 7) >= 8 ? y0 + 1 : y0;
+    return yr + '-' + String(mo).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0'); }
+  async function poRange(lid) { const sp = (await ST().get('ysetp:' + lid))['ysetp:' + lid]; const start = usToday(), end = poEndOf(sp, start);
+    if (!end) throw new Error("Your fantasy playoffs' end date isn't known yet (Yahoo settings not read)"); if (end < start) throw new Error('Your fantasy playoffs are over');
+    return { start, end, period: { mode: 'range', key: 'po', start, end, asked: start } }; }
+  // Trade Monster on a date range (7/14/21 days, or to the end of your fantasy playoffs): untick Rest of Season, send the dates with every
+  // ask, check each answer kept them (kept), and tick the box again afterwards (owner's rule: Basketball Monster's settings are put back)
+  async function onRange(y0, start, end, tag, fn) { let d = await bbmOpen(TM, y0.league, tag); const rs = rosBox(d); if (!rs) throw new Error("Trade Monster's Rest of Season box wasn't found");
+    const rn = rs.getAttribute('name');
+    try {
+      d = await postAt(TM, d, { __EVENTTARGET: rn, [rn]: null }, null, tag + ' date range');
+      const bx0 = rangeBoxes(d); if (!bx0) throw new Error("Trade Monster's date range fields weren't found");
+      const w = dateWriter(bx0[0].getAttribute('value'), start); if (!w) throw new Error("Trade Monster's date format wasn't recognised: " + bx0[0].getAttribute('value'));
+      const dates = { [bx0[0].getAttribute('name')]: w(start), [bx0[1].getAttribute('name')]: w(end), [rn]: null };
+      const kept = r => { const b = rangeBoxes(r), on = rosBox(r); const ok = !!b && b[0].getAttribute('value') === w(start) && b[1].getAttribute('value') === w(end) && !(on && on.hasAttribute('checked'));
+        if (!ok) trace(tag, false, 'the page did not keep the date range ' + start + ' to ' + end); return ok; };
+      return await fn(d, dates, kept);
+    } finally { // owner's rule: Basketball Monster's settings are put back after every read
+      try { const d2 = await bbmGet(TM, tag + ' restore'); const back = rosBox(html(d2)); if (back && !back.hasAttribute('checked')) await bbmOpen(TM, y0.league, tag + ' restore'); }
+      catch (e) { trace(tag + ' restore', false, e.message); } } }
+  async function bbmAnalyzeAdd(y0, add, drop, pkey) {
+    if (pkey !== 'po') return analyzeAdd(add, drop, await bbmOpen(TM, y0.league, 'Analyze Add/Drop'), {}, rd => rosKept(rd, 'Analyze Add/Drop'), ROS());
+    const P = await poRange(y0.lid);
+    return onRange(y0, P.start, P.end, 'Analyze Add/Drop to end of playoffs', (d, dates, kept) => analyzeAdd(add, drop, d, dates, kept, P.period)); }
+  async function analyzeAdd(add, drop, d, dates, kept, period) {
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent); if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
-    if (!d.querySelector('select[name="DD0' + add + '"]')) d = await postAt(TM, d, { __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, null, 'Analyze Add/Drop list');
+    if (!d.querySelector('select[name="DD0' + add + '"]')) d = await postAt(TM, d, Object.assign({ __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, dates), null, 'Analyze Add/Drop list');
     if (!d.querySelector('select[name="DD0' + add + '"]')) return { miss: [add] }; if (drop && !d.querySelector('select[name="DD1' + drop + '"]')) return { miss: [drop] };
     const over = { ['DD0' + add]: 'To Team 1' }; if (drop) over['DD1' + drop] = 'Drop';
-    const rd = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop'); const echo = echoOk(rd, over); if (echo === false) throw new Error("Trade Monster's answer is for a different add (the page didn't keep the players asked about)");
+    const rd = await postAt(TM, d, Object.assign({}, over, dates), ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop'); const echo = echoOk(rd, over); if (echo === false) throw new Error("Trade Monster's answer is for a different add (the page didn't keep the players asked about)");
+    if (!kept(rd)) throw new Error(period.mode === 'ros' ? "Trade Monster's answer is not for the rest of the season (the page didn't keep Rest of Season)" : "Trade Monster's answer is not for " + period.start + ' to ' + period.end + " (the page didn't keep the dates)");
     const r = parseAnalyze(rd);
     if (!r || !Number.isFinite(r.before[me]) || !Number.isFinite(r.after[me])) throw new Error("Trade Monster's answer looks different (Basketball Monster may be updating)");
     const delta = r.after[me] - r.before[me];
-    return { ts: Date.now(), delta, you: delta * 100, u: 'pp', echo, hz: 'ros',
+    return { ts: Date.now(), delta, you: delta * 100, u: 'pp', echo, hz: period.key || 'ros', period,
       outlook: { you: { before: r.before[me], after: r.after[me] } }, gains: r.gains }; }
   // ---- is a player really available? Yahoo's player search shows his roster status in your league ----
   function parseStatus(d) { const tb = [...d.querySelectorAll('table')].find(t => /Roster Status/.test((t.querySelector('thead') || {}).textContent || '')); if (!tb) return null;
@@ -1104,11 +1150,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
             try { log('more free agents'); await put({ ['bbmfaX:' + y.lid]: Object.assign(await bbmFAsMore(y, fa1, all), { attempt: Date.now() }) }); }
             catch (e) { if (e.auth) throw e; trace('Free agents beyond Find Free Agents', false, e.message); await put({ ['bbmfaX:' + y.lid]: Object.assign({}, X0 || {}, { attempt: Date.now(), err: e.message }) }); } } }
         // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days, each re-read after 12 hours, one horizon per sync pass
-        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const due = [7, 14, 21].filter(n => !H[n] || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
+        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const due = [7, 14, 21, 'po'].filter(n => !H[n] || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
             .sort((a, b) => ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
-          if (due.length) { const n = due[0]; try { log('Find Free Agents ' + n + ' days'); const r = await bbmFAsRange(y, n); const cur = ((await ST().get(hk))[hk]) || {};
+          if (due.length) { const n = due[0]; try { log(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days'); const r = await bbmFAsRange(y, n); const cur = ((await ST().get(hk))[hk]) || {};
               await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign(r, { attempt: Date.now() }) }) }); }
-            catch (e) { trace('Find Free Agents ' + n + ' days', false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message }) }) }); } } }
+            catch (e) { if (e.auth) throw e; trace(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days', false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message }) }) }); } } }
+        // Find Trades to the end of your fantasy playoffs (owner, 9 Dec: its own period beside Rest of Season), daily like Rest of Season
+        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}; if (!PH.po || Date.now() - (PH.po.attempted || PH.po.ts || 0) >= 24 * 3600e3) {
+            try { log('Find Trades to end of playoffs'); const r = await bbmTrades(y, undefined, PH.po, await resultInputs(), 'po'); await put({ [pk]: Object.assign({}, PH, { po: r }) }); }
+            catch (e) { if (e.auth) throw e; trace('Find Trades to end of playoffs', false, e.message); await put({ [pk]: Object.assign({}, PH, { po: Object.assign({}, PH.po || {}, { attempted: Date.now(), err: e.message }) }) }); } } }
         if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
       }
       // the league week by week: the regular-season schedule (once) and every team's category results for each finished week
@@ -1275,5 +1325,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

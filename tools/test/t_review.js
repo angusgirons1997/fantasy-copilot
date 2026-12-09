@@ -40,11 +40,11 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   for (const [why, x] of [['old unit', { ts: tts + 3600e3, you: 17, them: 4 }], ['over 3 days', { ts: tts - 4 * 864e5, you: 17, them: 4, u: 'pp' }], ['another team', { ts: tts + 3600e3, you: 17, them: 4, u: 'pp', team: 'Team H' }]]) {
     o = await get(s => { if (why === 'over 3 days') s['bbmtm:1'].ts = tts - 5 * 864e5; s['tmx:1'] = { [tmGive + '>' + tget]: x }; }, S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
     assert.strictEqual(o, 4, why + ': ' + o); }
-  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', team: 'Team C', echo: true, ctx: tmxCtx(base, tget) } }; }, S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', team: 'Team C', echo: true, period: { mode: 'ros' }, ctx: tmxCtx(base, tget) } }; }, S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
   assert.strictEqual(o, 17.4, 'a fresh answer for the same team is used'); console.log('✓ saved answers: old unit, over 3 days or another team ignored; a fresh one for the same team used');
   // 6 extra free agents: filed under their own drop, the list's own time unchanged
   const extraFa = Object.keys(base['bx:1'].views.ros).find(id => !Object.values(F.by).flat().some(r => r.id === id) && +id >= 1104);
-  o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, drops: [mine[1], mine[2]], rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: true }] }; },
+  o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, drops: [mine[1], mine[2]], rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: true, period: { mode: 'ros' } }] }; },
     S => { const M = S.modelFor(lg); return { ts: M.fa.ts, under: Object.keys(M.fa.by).filter(k => M.fa.by[k].some(r => r.id === extraFa)), src: (M.fa.by[mine[2]].find(r => r.id === extraFa) || {}).src }; });
   assert.ok(o.ts === F.ts && o.under.join() === mine[2] && o.src === 'add', 'extra free agents: ' + JSON.stringify(o)); console.log('✓ extra free agents sit under the drop they were asked with, and the list keeps its own time');
   // 7 a range not read yet: nothing in its place
@@ -70,7 +70,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
     assert.strictEqual(SY.echoOk(doc('<select name="DD11"><option value="Keep" selected>Keep</option></select><select name="DD22"><option value="Keep" selected>Keep</option></select>'), over), null, 'reset is unconfirmed'); }
   console.log('✓ N02: partial verification is never "confirmed"; mixed pages refused; reset pages unconfirmed');
   // N03/N04/N12: one validator; unconfirmed, unknown rosters and changed rosters never replace Find Trades' number
-  for (const [why, x, hist] of [['unconfirmed', { echo: null, ctx: tmxCtx(base, tget) }], ['unknown rosters', { echo: true }], ['roster changed', { echo: true, ctx: Object.assign(tmxCtx(base, tget), { mine: 'someone|else' }) }, true]]) {
+  for (const [why, x, hist] of [['unconfirmed', { echo: null, ctx: tmxCtx(base, tget) }], ['unknown rosters', { echo: true, period: { mode: 'ros' } }], ['roster changed', { echo: true, period: { mode: 'ros' }, ctx: Object.assign(tmxCtx(base, tget), { mine: 'someone|else' }) }, true]]) {
     o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: Object.assign({ ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp' }, x) }; }, S => { const d = S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(z => z.id === tget); return { you: d.you, ex: d.exact }; });
     assert.ok(o.you === 4 && o.ex && !o.ex.use && (!hist || o.ex.historical), why + ': ' + JSON.stringify(o)); }
   console.log('✓ N03/N04/N12: unconfirmed, unknown-roster and changed-roster answers stay out; a changed roster is marked historical');
@@ -115,7 +115,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
     assert.ok(/No current answer/.test(out.html) && !/Clears your|Below your|\+5/.test(out.html), 'no verdict after a change: ' + out.html); }
   console.log('✓ R3-2: after an input change the exact answer gives no current verdict, only the change and Check again');
   // R3-3 rosters captured before the ask and checked after: a change in between is never used (historical)
-  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', echo: true, ctx: Object.assign(tmxCtx(base, tget), { moved: true }) } }; },
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', echo: true, period: { mode: 'ros' }, ctx: Object.assign(tmxCtx(base, tget), { moved: true }) } }; },
     S => { const d = S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(z => z.id === tget); return { you: d.you, ex: d.exact }; });
   assert.ok(o.you === 4 && o.ex && !o.ex.use && o.ex.historical, 'moved: ' + JSON.stringify(o));
   { const src = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/sync.js'), 'utf8'); const f = src.slice(src.indexOf('async function bbmAnalyze('), src.indexOf('async function rosterCtx'));
@@ -123,7 +123,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   console.log('✓ R3-3: rosters read before the ask and after it; a change in between marks the answer historical');
   // N05: on an open spot, a rest-of-season plain add never scores a 7/14/21-day list; on rest of season it does
   o = await get(() => {}, S => { const M = S.modelFor(lg), B = S.boardFor(lg); const fas = [...new Set(Object.values(M.fa.by).flat().map(r => r.id))]; const id = fas[0];
-    const run = rosOnly => S.bbmBoard({ open: 1, rosOnly, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: true } }, M.fa).candidates.find(x => x.id === id);
+    const run = rosOnly => S.bbmBoard({ open: 1, rosOnly, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: true, period: { mode: 'ros' } } }, M.fa).candidates.find(x => x.id === id);
     const unc = S.bbmBoard({ open: 1, rosOnly: false, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: null } }, M.fa).candidates.find(x => x.id === id);
     return { short: run(true), ros: run(false), unc }; });
   assert.ok(o.short.you == null && o.short.gain == null && Math.abs(o.short.ros - 5) < 1e-9, 'short range not ranked by a plain add: ' + JSON.stringify(o.short));
@@ -135,4 +135,53 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
     S => { const R = S.readsFor(lg).by; return [mine[0], mine[1], mine[2]].map(id => R[id] && { fa: R[id].faRead, tm: R[id].tmRead }); });
   assert.deepStrictEqual(o, [{ fa: false, tm: true }, { fa: true, tm: false }, { fa: true, tm: true }], 'completeness per source: ' + JSON.stringify(o));
   console.log('✓ N11: Find Free Agents and Find Trades reads are reported separately per player');
+  // horizon integrity (9.5 core review): confirmed answers without a confirmed rest-of-season period never rank
+  o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: true }] }; },
+    S => { const M = S.modelFor(lg); return { inList: M.fa.by[mine[2]].some(r => r.id === extraFa), unc: M.fa.unconfirmed }; });
+  assert.ok(!o.inList && o.unc === 1, 'extra row with no period: ' + JSON.stringify(o));
+  o = await get(() => {}, S => { const M = S.modelFor(lg), B = S.boardFor(lg); const fas = [...new Set(Object.values(M.fa.by).flat().map(r => r.id))]; const id = fas[0];
+    return S.bbmBoard({ open: 1, rosOnly: false, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: true } }, M.fa).candidates.find(x => x.id === id); });
+  assert.ok(o.you == null && o.ros == null, 'plain add with no period: ' + JSON.stringify(o));
+  console.log('✓ horizon integrity: an extra free agent row or a plain add with no confirmed rest-of-season period ranks nothing');
+  // 9.6.0 (owner, 9 Dec): trades over the end of your fantasy playoffs, its own list and its own saved answers
+  const poP = { mode: 'range', key: 'po', start: '2026-11-23', end: '2027-03-21', asked: '2026-11-23' };
+  const poList = s => { s['sset:' + lg].tpz = 'po'; s['bbmtmH:1'] = { po: Object.assign(JSON.parse(JSON.stringify(s['bbmtm:1'])), { period: poP }) }; s['bbmtmH:1'].po.by[tmGive][0].t1 = 6; };
+  o = await get(s => { s['sset:' + lg].tpz = 'po'; }, S => { const M = S.modelFor(lg); return { td: S.tmDeals(lg, M), f: S.tmFor(lg, M) }; });
+  assert.ok(o.td === null && /not read/.test(o.f.missing), 'playoff list not read: ' + JSON.stringify(o.f));
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', team: 'Team C', echo: true, period: { mode: 'ros' }, ctx: tmxCtx(base, tget) } }; },
+    S => { const T = S.tmDeals(lg, S.modelFor(lg)); return { pz: T.pz, you: T.by[tmGive].all.find(d => d.id === tget).you }; });
+  assert.deepStrictEqual(o, { pz: 'po', you: 6 }, 'a rest-of-season answer never stands in for the playoff list: ' + JSON.stringify(o));
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: poP, ctx: tmxCtx(base, tget) } }; },
+    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  assert.strictEqual(o, 2.5, 'a playoff answer for the same dates is used on the playoff list');
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: Object.assign({}, poP, { start: '2026-11-20' }), ctx: tmxCtx(base, tget) } }; },
+    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  assert.strictEqual(o, 6, 'a playoff answer over other dates is not used');
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: poP, ctx: tmxCtx(base, tget) } }; },
+    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  assert.strictEqual(o, 4, 'a playoff answer never stands in for rest of season');
+  console.log('✓ trades to the end of your playoffs: own list, own answers (same dates only), never mixed with rest of season');
+  // legal starts (decision C): only active spots Basketball Monster's own lineup leaves free; minutes are its rest-of-season number
+  const ros = base['bx:1'].views.ros; const byPos = p => Object.keys(ros).filter(id => ros[id].pos === p && id !== fa0);
+  const ten = [byPos('PG')[0], byPos('SG')[0], byPos('PG')[1], byPos('SF')[0], byPos('PF')[0], byPos('SF')[1], ...byPos('C').slice(0, 4)];
+  assert.ok(ten.every(Boolean), 'fixture has players for every spot');
+  const week = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
+  const lu = start => ({ ts: Date.parse('2026-11-23T20:00:00Z'), days: Object.fromEntries(week.map(d => [d, { start: start.map(id => ({ id, name: ros[id].n })), bench: [], out: [] }])) });
+  o = await get(s => { s['bbmlu:1'] = lu(ten); }, S => S.pickFacts(lg, S.modelFor(lg), fa0, null));
+  assert.ok(o.legal === 0 && o.through === '2026-11-29' && o.past === true && o.min === ros[fa0].m, 'every spot taken: ' + JSON.stringify(o));
+  o = await get(s => { s['bbmlu:1'] = lu([]); }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: S.teamGames(ros[fa0].t, '2026-11-23', '2026-11-29', lg) }));
+  assert.ok(o.f.legal === o.g && o.g > 0, 'every spot free: legal starts = his team games read: ' + JSON.stringify(o));
+  o = await get(s => { s['bbmlu:1'] = lu([]); s['bbmlu:1'].days['2026-11-24'].bad = 'count mismatch'; }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: S.teamGames(ros[fa0].t, '2026-11-23', '2026-11-29', lg) - S.teamGames(ros[fa0].t, '2026-11-24', '2026-11-24', lg) }));
+  assert.strictEqual(o.f.legal, o.g, 'an unreadable lineup day never counts');
+  console.log('✓ legal starts: none when Basketball Monster fills every spot, every game day when none are filled, unreadable days skipped; minutes as Basketball Monster gives them');
+  // projection revisions (decision E): Basketball Monster's own two numbers, games only when they moved by more than his team's games
+  const rev = (g1, m1) => s => { const a = ros[fa0]; s['bx:1'].rev = { '2026-11-16': { [fa0]: { g: 60, m: 30, st: { p: 20, fgp: 0.45 } } }, '2026-11-23': { [fa0]: { g: g1, m: m1, st: { p: 22, fgp: 0.45 } } } }; void a; };
+  o = await get(s => {}, S => S.teamGames(ros[fa0].t, '2026-11-16', '2026-11-22', lg)); const played = o;
+  o = await get(rev(60 - played - 1, 32.5), S => S.revOf(lg, S.modelFor(lg), fa0));
+  assert.ok(o && o.since === '2026-11-16' && o.rows.some(r => r[0] === 'Minutes' && r[1] === '30.0' && r[2] === '32.5') && o.rows.some(r => r[0] === 'Games left' && r[3] === played) && o.rows.some(r => r[1] === '20.0' && r[2] === '22.0') && !o.rows.some(r => r[1] === '0.450'), 'revision: ' + JSON.stringify(o));
+  o = await get(rev(60 - played, 30), S => S.revOf(lg, S.modelFor(lg), fa0));
+  assert.ok(o && !o.rows.some(r => r[0] === 'Games left' || r[0] === 'Minutes'), 'games falling by his team schedule is not a revision: ' + JSON.stringify(o));
+  o = await get(s => { s['bx:1'].rev = { '2026-11-23': { [fa0]: { g: 60, m: 30, st: {} } } }; }, S => S.revOf(lg, S.modelFor(lg), fa0));
+  assert.strictEqual(o, null, 'one copy: no revision');
+  console.log('✓ projection revisions: Basketball Monster then and now, games only past his team schedule, nothing with one copy');
 })().catch(e => { console.error(e); process.exit(1); });

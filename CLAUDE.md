@@ -720,3 +720,35 @@ request calls exactly as 9.4.0, no advice file reads REPLAY/FORECAST/BENCH/PERFR
 - Offline: `node tools/perf/report.js <store> [--redact]`, `tools/perf/audit.js`, `tools/perf/review-export.js` → the private Claude artifact
   "Sixth Man Performance Review" (refreshed weekly by a scheduled task). Impact register: `firefox/perfregister.js`.
 - Owner (9 Dec): data collection is the objective; no effect target; baseline 9.4.0.
+
+## Horizon integrity (9 Dec 2026, released as 9.6.0)
+Plan and audit: `handoff/core-capability-plan.md`. Basketball Monster's Rest of Season runs to the end of the NBA regular season (58 games
+left in early December; the unticked box shows 11 Apr), not the end of the fantasy playoffs: the owner's live test had one add/drop at
+−3.0 on Rest of Season and +1.0 to the fantasy playoff end. Never relabel or swap periods.
+- `tmPeriod(page)` / `rosKept(page)` (sync.js): every rest-of-season Trade Monster read (Find Free Agents, Find Trades, extra free agents,
+  Analyze Trade, Analyze Add/Drop) checks the answer page is still on Rest of Season; otherwise it's refused and traced, never filed.
+- Every answer and list carries `period` (`{ mode: 'ros', asked }`). `tmxState`, `faMore` and the open-spot plain add use nothing without
+  a confirmed rest-of-season period (9.5.0's saved answers have none: they age out). Diagnostics shows each answer's period.
+- Checked live 9 Dec (Mad dogs, read-only): Analyze Add/Drop, Find Free Agents, Find Trades and Analyze Trade answer pages all carry the
+  Rest of Season box (`FutureDateRangeROS`) ticked, with no date fields while ticked.
+- Tests: t_period; t_review (period gating).
+
+## Owner's decisions A–E (9 Dec 2026, released as 9.6.0)
+Plan: `handoff/core-capability-plan.md`. Owner on page reads (9 Dec): "I do not care about page reads" as long as speed and usability don't
+suffer. This supersedes every earlier "more automated requests need an owner decision" line: add reads in the background sync, never on page open.
+- **A, playoff period (its own place):** today to the last day of your fantasy playoffs (`poEndOf`/`poRange` in sync.js, from Yahoo's
+  "ends <date>"). Trade Monster on that date range through `onRange` (untick Rest of Season, send the dates with every ask, `kept` checks
+  each answer kept them, the box ticked again after). Never shown in place of Rest of Season.
+  - Pickups: "To end of playoffs" in the range switch (`HZ` 'po', `bbmfaH:<lid>.po`, read with the 7/14/21-day ranges, 12-hourly).
+  - Trades: "Trades over" switch (`tpzSwitch`, `S(lg).tpz`, `tmFor`), Find Trades to end of playoffs daily (`bbmtmH:<lid>.po`). Asks from
+    the deal builder and Create a trade go on the period picked (`bbmAnalyze(..., 'po')`; phone asks carry `pkey`). Yahoo's own pages and
+    Offers stay Rest of Season (`anaOn(M, l, 'ros')`).
+  - Saved answers: playoff keys end `@po` (`tmxKey`); `tmxState(x, { period: 'po', start })` needs the same start date as the list.
+  - Roster labels compare a pickup and a swap only when both are on the same period (`readsFor` `mixed`).
+- **C/D, pickup facts:** each pickup row shows his team's games in the range, legal starts and Basketball Monster's rest-of-season minutes
+  (`pickFacts`, `factsLine`). A legal start = a game day with an active spot Basketball Monster's own lineup (`bbmlu:`) leaves free for his
+  positions (the drop's spot counts as free); only the days that lineup covers, "to <day>" when the range runs past them.
+- **E, revisions (a time reference is allowed):** `bx:<lid>.rev` keeps one copy a day of the rest-of-season view (top 300 by value: games,
+  minutes, per-game stats) for 8 days. `revOf`/`revText`: "Basketball Monster since <day>: minutes 28.1 → 31.4 …"; games left only when they
+  moved by more or less than his team's games since. Shown in the pickup detail, phone player sheet, desktop card and Lineup panel. Display only.
+- Tests: t_horizon (playoff reads, copies), t_review (playoff trades, legal starts, revisions).

@@ -34,10 +34,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       m.players.forEach(p => { const t = tcode(p.team); if (!t) return; by[t] = by[t] || new Set(); (p.games || []).forEach((g, i) => { if (g && m.days[i]) by[t].add(m.days[i].date); }); });
       if (Object.keys(by).length >= 30) wk.push({ start: m.days[0].date, end: m.days[m.days.length - 1].date, by }); });
     return wk; }); }
-  const teamGames = (t, from, to, lg) => { const by = (ST.nbasched || window.NBA_SCHED || {}).by; if (!t) return null; const u = tcode(t); const L = by && by[u]; const W = lg ? mmTeamDays(lg) : [];
-    if (!L && !W.length) return null; const inW = d => W.find(w => d >= w.start && d <= w.end); let n = 0;
-    W.forEach(w => (w.by[u] ? [...w.by[u]] : []).forEach(d => { if (d >= from && (!to || d <= to)) n++; }));
-    (L || []).forEach(d => { if (d >= from && (!to || d <= to) && !inW(d)) n++; }); return n; };
+  // his team's game days from..to (Matchup Monster's grid inside the weeks it has read, the NBA schedule elsewhere); null = no schedule
+  const teamDays = (t, from, to, lg) => { const by = (ST.nbasched || window.NBA_SCHED || {}).by; if (!t) return null; const u = tcode(t); const L = by && by[u]; const W = lg ? mmTeamDays(lg) : [];
+    if (!L && !W.length) return null; const inW = d => W.find(w => d >= w.start && d <= w.end); const out = new Set();
+    W.forEach(w => (w.by[u] ? [...w.by[u]] : []).forEach(d => { if (d >= from && (!to || d <= to)) out.add(d); }));
+    (L || []).forEach(d => { if (d >= from && (!to || d <= to) && !inW(d)) out.add(d); }); return out; };
+  const teamGames = (t, from, to, lg) => { const s = teamDays(t, from, to, lg); return s ? s.size : null; };
   const fmtD = date => new Date(date + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   let ST = {};
   // league rules: read from each league's own Yahoo settings page (nothing about any particular league is built in).
@@ -455,9 +457,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const faMoreMemo = new WeakMap();
   function faMore(F, X) { if (!F || !F.by || !X || !X.rows || !X.rows.length || X.tx !== F.tx || !(Date.now() - (X.ts || 0) < 24 * 3600e3)) return F; // same rosters, asked within a day
     const c = faMoreMemo.get(F); if (c && c.X === X) return c.out;
-    const by = Object.assign({}, F.by); X.rows.forEach(r => { const dr = r.drop || X.drop; if (!by[dr] || r.v !== true) return; if (by[dr] === F.by[dr]) by[dr] = F.by[dr].slice();
+    const by = Object.assign({}, F.by); X.rows.forEach(r => { const dr = r.drop || X.drop; if (!by[dr] || r.v !== true || !(r.period && r.period.mode === 'ros')) return; // confirmed answers on a confirmed rest-of-season period only if (by[dr] === F.by[dr]) by[dr] = F.by[dr].slice();
       if (!by[dr].some(z => z.id === r.id)) by[dr].push(Object.assign({}, r, { src: 'add' })); });
-    const out = Object.assign({}, F, { by, more: X, unconfirmed: X.rows.filter(r => r.v !== true).length }); faMoreMemo.set(F, { X, out }); return out; }
+    const out = Object.assign({}, F, { by, more: X, unconfirmed: X.rows.filter(r => r.v !== true || !(r.period && r.period.mode === 'ros')).length }); faMoreMemo.set(F, { X, out }); return out; }
   function boardKeep(lg, M) { const y = yrFor(lg); const s = S(lg); const rm = recentMoves(y, ST['hist:' + lg] || { log: [] }); const ids = ns => (ns || []).map(n => M.find(n)).filter(Boolean);
     // injured-list players are drops only when that frees a spot: all IL spots taken and an injured player of yours waiting for one
     const rc = rosterCheck(y); const ilDrop = !!rc && rc.ilOpen === 0 && rc.movable.length > 0 && !rc.drops; const hold = new Set(ids(s.protect)); // your keeps only (owner, 29 Nov: no top-half rule; recent adds are tagged, not held)
@@ -520,7 +522,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // unticked and the dates set) or the rest of the season (bbmfa:). One switch a league, on the Pickups page; every page reads the same
   // list (Pickups, Do this today, Lineup, Who to drop, the roster labels). A horizon not read yet (or read for another start day) falls
   // back to the rest of the season, and the switch says so. ----
-  const HZ = [['7', '7 days'], ['14', '14 days'], ['21', '21 days'], ['ros', 'Rest of season']];
+  // 'po' (owner, 9 Dec): today to the end of your fantasy playoffs, its own range (Basketball Monster's Rest of Season runs to the end of
+  // the NBA regular season, so it is never used in its place)
+  const HZ = [['7', '7 days'], ['14', '14 days'], ['21', '21 days'], ['po', 'To end of playoffs'], ['ros', 'Rest of season']];
   const hzOf = lg => { const h = S(lg).hz; return HZ.some(x => x[0] === h) ? h : 'ros'; };
   function faFor(lg, M) { const hz = hzOf(lg); if (hz === 'ros') return { F: M.fa, hz, used: 'ros' };
     const l0 = leaguesKnown().find(x => x.league === lg); const h = l0 && (ST['bbmfaH:' + l0.lid] || {})[hz];
@@ -528,6 +532,55 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return fresh ? { F: h, hz, used: hz } : { F: null, hz, used: hz, missing: h && h.err ? 'not read: ' + h.err : 'not read yet' }; }
   const usTodayS = () => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } };
   const addDayS = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  // the dates of the range picked on Pickups: today to the range's end (its read dates when read), the end of your fantasy playoffs, or
+  // the end of the regular season (to = null)
+  function rangeOf(lg, M) { const hz = hzOf(lg), f = faFor(lg, M), from = usTodayS(); if (hz === 'ros') return { hz, from, to: null };
+    if (f.F && f.F.end) return { hz, from, to: f.F.end }; if (hz === 'po') return { hz, from, to: seasonState(lg).poEnd || null };
+    return { hz, from, to: addDayS(from, +hz - 1) }; }
+  // pickup facts (owner, 9 Dec, decisions C and D): his team's games in the range, legal starts and Basketball Monster's projected minutes.
+  // A legal start = a day in the range with a game for his team and an active spot Basketball Monster's own lineup for that day (Team Lineup
+  // Schedule, bbmlu:) leaves free for his positions; the drop's spot counts as free. Never bumps a starter Basketball Monster chose. Only
+  // days that lineup covers (this week, and next from Saturday) count, and the line says so when the range runs past them. Your players'
+  // spots use Yahoo's eligibility; his use Basketball Monster's positions.
+  const START_SLOT = s => s && !/^(BN|IL)/.test(s);
+  const eligOf = pos => { const e = new Set(['Util']); pos.forEach(p => { e.add(p); if (p === 'PG' || p === 'SG') e.add('G'); if (p === 'SF' || p === 'PF') e.add('F'); }); return e; };
+  function fitsAll(players, slots) { const m = new Array(slots.length).fill(-1);
+    const tryP = (i, seen) => { for (let j = 0; j < slots.length; j++) { if (seen[j] || !players[i].has(slots[j])) continue; seen[j] = true; if (m[j] < 0 || tryP(m[j], seen)) { m[j] = i; return true; } } return false; };
+    for (let i = 0; i < players.length; i++) if (!tryP(i, new Array(slots.length).fill(false))) return false; return true; }
+  function pickFacts(lg, M, id, drop) { const P = M && M.P[id]; if (!P) return null; const R = rangeOf(lg, M); const days = teamDays(P.t, R.from, R.to, lg);
+    const out = { games: days ? days.size : null, min: P.ros && Number.isFinite(P.ros.m) ? P.ros.m : null, legal: null, through: null, past: false };
+    const l0 = leaguesKnown().find(x => x.league === lg); const lu = l0 && ST['bbmlu:' + l0.lid]; const sp = l0 && ST['ysetp:' + l0.lid]; const y = yrFor(lg);
+    const slots = ((sp && sp.slots) || []).filter(START_SLOT); if (!lu || !lu.days || !slots.length || !days) return out;
+    const ypos = {}; ((y && y.rows) || []).forEach(r => { const el = (r.elig || []).filter(START_SLOT); if (el.length) ypos[K(r.name)] = new Set(el); });
+    const posOf = x => String((M.P[x] || {}).pos || '').toUpperCase().split(/[\s,/]+/).filter(Boolean);
+    const dropN = drop && M.P[drop] ? K(M.P[drop].n) : null; let n = 0, last = null;
+    Object.keys(lu.days).sort().filter(d => d >= R.from && (!R.to || d <= R.to)).forEach(d => { const day = lu.days[d]; if (!day || day.bad) return; last = d; if (!days.has(d)) return;
+      const st = (day.start || []).filter(x => String(x.id) !== String(drop) && K(x.name) !== dropN).map(x => ypos[K(x.name)] || eligOf(posOf(x.id)));
+      if (fitsAll(st.concat([eligOf(posOf(id))]), slots)) n++; });
+    if (!last) return out; out.legal = n; out.through = last; out.past = !R.to || R.to > last; return out; }
+  const factsLine = f => !f ? '' : [f.games != null ? f.games + ' game' + (f.games === 1 ? '' : 's') : '', f.legal != null ? 'legal starts ' + f.legal + (f.past ? ' to ' + fmtD(f.through) : '') : '', f.min != null ? f.min.toFixed(1) + ' min' : ''].filter(Boolean).join(' · ');
+  // trades over (owner, 9 Dec): Rest of season (Find Trades, bbmtm:) or to the end of your fantasy playoffs (bbmtmH:<lid>.po), its own
+  // list; asks from the deal builder and Create a trade go to Trade Monster on the period picked. Yahoo's own trade page stays on Rest of season.
+  const TPZ = [['ros', 'Rest of season'], ['po', 'To end of playoffs']];
+  const tpzOf = lg => S(lg).tpz === 'po' ? 'po' : 'ros';
+  function tmFor(lg, M) { const pz = tpzOf(lg); if (pz === 'ros') return { tm: M && M.tm, pz };
+    const l0 = leaguesKnown().find(x => x.league === lg); const H = l0 && (ST['bbmtmH:' + l0.lid] || {}).po;
+    return H && H.by && Object.keys(H.by).length ? { tm: H, pz } : { tm: null, pz, missing: H && H.err ? 'not read: ' + H.err : 'not read yet' }; }
+  function tpzSwitch(lg, M) { const f = tmFor(lg, M), p = f.tm && f.tm.period;
+    return `<div class="card hzc"><div class="hzh"><b>Trades over</b>${f.missing ? `<span class="sub">To end of playoffs ${esc(f.missing)}: no swaps shown for it until it is</span>` : f.pz === 'po' && p ? `<span class="sub">${esc(fmtD(p.start))} to ${esc(fmtD(p.end))}</span>` : ''}</div><div class="seg pickseg hzseg">${TPZ.map(([k, t]) => `<button data-tpz="${k}" class="${f.pz === k ? 'on' : ''}" aria-pressed="${f.pz === k}">${t}</button>`).join('')}</div></div>`; }
+  // projection revisions (owner, 9 Dec, decision E: a time reference is fine): Basketball Monster's rest-of-season numbers today against
+  // its oldest daily copy (up to a week back, bx rev). Games left fall as his team plays, so games count only when they moved by more or
+  // less than his team's games since. Shown as Basketball Monster's two numbers; never used in advice. null = nothing changed or one copy.
+  function revOf(lg, M, id) { const l0 = leaguesKnown().find(x => x.league === lg); const R = l0 && (ST['bx:' + l0.lid] || {}).rev; if (!R) return null;
+    const days = Object.keys(R).sort(); if (days.length < 2) return null; const d0 = days[0], d1 = days[days.length - 1]; const a = R[d0][id], b = R[d1][id]; if (!a || !b) return null;
+    const out = []; const P = M && M.P[id]; const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(v * 1000) / 1000;
+    if (Number.isFinite(a.m) && Number.isFinite(b.m) && r1(a.m) !== r1(b.m)) out.push(['Minutes', r1(a.m).toFixed(1), r1(b.m).toFixed(1)]);
+    const played = P ? teamGames(P.t, d0, addDayS(d1, -1), lg) : null;
+    if (Number.isFinite(a.g) && Number.isFinite(b.g) && played != null && a.g - played !== b.g) out.push(['Games left', a.g, b.g, played]);
+    (M ? M.ctx.cats : Object.keys(b.st)).forEach(c => { const x = a.st[c], y = b.st[c]; if (!Number.isFinite(x) || !Number.isFinite(y)) return; const pc = /p$/.test(c) && c !== 'p';
+      const f = pc ? r3 : r1; if (f(x) !== f(y)) out.push([NN(c), pc ? f(x).toFixed(3) : f(x).toFixed(1), pc ? f(y).toFixed(3) : f(y).toFixed(1)]); });
+    return out.length ? { since: d0, to: d1, rows: out } : null; }
+  const revText = v => !v ? '' : 'Basketball Monster since ' + fmtD(v.since) + ': ' + v.rows.map(r => r[0].toLowerCase() + ' ' + r[1] + ' → ' + r[2] + (r[3] != null ? ' (his team has played ' + r[3] + ')' : '')).join(', ');
   function hzSwitch(lg, M) { const f = faFor(lg, M), lab = k => (HZ.find(x => x[0] === k) || [])[1];
     return `<div class="card hzc"><div class="hzh"><b>Pickups over</b>${f.missing ? `<span class="sub">${esc(lab(f.hz))} ${esc(f.missing)}: nothing shown for this range until it is</span>` : f.used !== 'ros' ? `<span class="sub">${esc(f.F.start)} to ${esc(f.F.end)}</span>` : ''}</div><div class="seg pickseg hzseg">${HZ.map(([k, t]) => `<button data-hz="${k}" class="${f.hz === k ? 'on' : ''}" aria-pressed="${f.hz === k}">${t}</button>`).join('')}</div></div>`; }
   function boardFor(lg, punt) { const M = modelFor(lg); if (!M || !M.ctx.has.ros) return null; const k = boardKeep(lg, M); const FX = faFor(lg, M);
@@ -551,7 +604,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // A swap list can suggest whom to inspect, but only an exact plain-add answer can score the move.
       const candidates = Object.keys(best).map(id => {
         const result = plain[id];
-        const exact = result && Number.isFinite(result.delta) && result.echo === true ? result.delta : null; const delta = b.rosOnly ? null : exact;
+        const exact = result && Number.isFinite(result.delta) && result.echo === true && result.period && result.period.mode === 'ros' ? result.delta : null; const delta = b.rosOnly ? null : exact;
         return { id, drop: null, you: delta == null ? null : delta * 100,
           gain: delta == null ? null : delta * nc, ros: exact == null ? null : exact * 100, alt: null, check: result };
       }).sort((a, b) => (b.gain ?? -Infinity) - (a.gain ?? -Infinity) ||
@@ -602,14 +655,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const of99 = v => { const r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1); }; // Win% points, one decimal (display only)
   // One reading per swap (owner, 1 Dec): Find Trades' daily list, unless Trade Monster's Analyze Trade has scored that exact
   // one-for-one more recently (tmx:, saved by every ask on the PC or from the phone); then that newer answer, everywhere.
-    function tmDeals(lg, M) { const tm = M && M.tm; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
+    function tmDeals(lg, M) { const TF = tmFor(lg, M), tm = TF.tm, pz = TF.pz, sfx = pz === 'po' ? '@po' : ''; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
     const l0 = leaguesKnown().find(x => x.league === lg); const TX = (l0 && ST['tmx:' + l0.lid]) || {}; const txTs = Object.values(TX).reduce((a, x) => Math.max(a, x.ts || 0), 0);
-    return memo('tm|' + lg + '|' + tm.ts + '|' + txTs + '|' + ((l0 && ST['lgscan:' + l0.lid]) || {}).ts + '|' + bar + '|' + tmin + '|' + fm, () => {
+    return memo('tm|' + lg + '|' + pz + '|' + tm.ts + '|' + txTs + '|' + ((l0 && ST['lgscan:' + l0.lid]) || {}).ts + '|' + bar + '|' + tmin + '|' + fm, () => {
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const mine = new Set((M.L.teams.find(t => t.tid === M.L.me) || {}).ids || []);
       const yr = id => (M.yrank && M.yrank(id)) || null; const by = {};
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
         const listTs = (tm.read || {})[give] || (tm.batchRead || {})[give] || tm.ts;
-        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs }) : null, ex = xs && xs.use ? x : null;
+        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: tm.period && tm.period.start }) : null, ex = xs && xs.use ? x : null;
           const pts = side => ex && ex.outlook && ex.outlook[side] ? Math.round((ex.outlook[side].after - ex.outlook[side].before) * 1000) / 10 : null;
           const you = ex ? ex.you : r.t1, them = ex ? ex.them : r.t2, at = ex ? ex.ts : listTs, how = ex ? 'Analyze Trade' : 'Find Trades', tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them).toFixed(1) + ' Win%');
@@ -622,7 +675,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           small: deals.filter(d => d.you > 0 && d.you < bar).sort((a, b) => b.you - a.you || b.them - a.them), all: deals, n: rows.length }; });
       const tgt = {}, k = d => (d.why.length ? 0 : 1000) + d.you; Object.values(by).forEach(x => x.ok.concat(x.no).forEach(d => { if (!tgt[d.id] || k(d) > k(tgt[d.id])) tgt[d.id] = d; }));
       const tgtSmall = {}; Object.values(by).forEach(x => x.small.filter(d => !d.why.length).forEach(d => { if (!tgt[d.id] && (!tgtSmall[d.id] || d.you > tgtSmall[d.id].you)) tgtSmall[d.id] = d; }));
-      return { ts: tm.ts, by, tgt, tgtSmall, bar, tmin }; }); }
+      return { ts: tm.ts, pz, period: tm.period || null, by, tgt, tgtSmall, bar, tmin }; }); }
   // Keep the rounded display used by the trade bar and show the source changes to explain close calls.
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
     const points = v => (v > 0 ? '+' : '') + v;
@@ -670,12 +723,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Never a drop candidate: injured-list players and your keeps (boardKeep). Other teams' players
   // are read from their Basketball Monster category values only. ----
   function readsFor(lg) { const M = modelFor(lg); const B = boardFor(lg); if (!M || !B) return null; const TD = tmDeals(lg, M);
-    return memo('reads|' + lg + '|' + (B.ts || 0) + '|' + (TD ? TD.ts + '|' + TD.bar + '|' + TD.tmin + '|' + TD.gap : ''), () => {
+    return memo('reads|' + lg + '|' + (B.ts || 0) + '|' + hzOf(lg) + '|' + (TD ? TD.pz + '|' + TD.ts + '|' + TD.bar + '|' + TD.tmin + '|' + TD.gap : ''), () => {
       const pbar = pick99(lg); const F = ((faFor(lg, M).F || {}).by) || {}; const pool = B.pool || new Set();
       const by = {}; B.mine.forEach(x => { const il = M.ilIds.has(x.id); let best = null;
         (F[x.id] || []).forEach(r => { if (pool.has(r.id) && (!best || r.d > best.d)) best = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100;
         const fa = best && !x.keep && best.you >= pbar ? best : null; const sell = !il && TD && TD.by[x.id] ? TD.by[x.id].ok : [];
-        const mixed = faFor(lg, M).used !== 'ros'; const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
+        const mixed = faFor(lg, M).used !== (TD && TD.pz === 'po' ? 'po' : 'ros'); const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
         const kind = fa && (!sell.length || mixed || fa.you >= sell[0].you) ? 'costs' : sell.length ? 'sell' : unread ? 'unread' : 'keep';
         by[x.id] = { cats: x.cats, best, fa, sell, il, held: !!x.keep, kind, pbar, mixed: mixed && !!fa && sell.length > 0, faRead: !!(F[x.id] || []).length, tmRead: !!(TD && TD.by[x.id]) }; });
       return { by, league: {}, pbar, weeks: B.weeks, B }; }); }
@@ -827,10 +880,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ask) { ask(); render(); }
   });
   // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
-  function anaOn(M, l) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
-    M.ana = (them, give, get, drop) => { const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : []));
-      const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null })
-        : window.SYNC && window.SYNC.bbmAnalyze ? () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop) : null;
+  // fixed: 'ros' for Yahoo's own pages and offers (always Rest of season); otherwise the Trades period picked
+  function anaOn(M, l, fixed) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
+    M.ana = (them, give, get, drop) => { const pkey = (fixed || tpzOf(l.league)) === 'po' ? 'po' : null;
+      const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : pkey ? [null] : []).concat(pkey ? [pkey] : []));
+      const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null, pkey })
+        : window.SYNC && window.SYNC.bbmAnalyze ? () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop, pkey) : null;
       if (!one) return { err: 'Trade Monster can only be asked from Sixth Man on the PC or the phone page' };
       return exactResult(k, l.lid, one); }; }
   // the phone page can't open Basketball Monster: it queues the deal on the PC's phone server, Firefox on the PC asks Trade Monster
@@ -855,7 +910,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const title = { trade: 'Trade', add: 'Pickup', players: 'Player list' }[yp.kind];
     if (!M) return `<div class="card ctx"><div class="h"><span>${title}</span></div><div class="sub">${ctxRefreshing[yp.lid] || busy ? 'Fetching the latest Basketball Monster projections (the first time takes about 30 seconds)…<span class="skel" style="width:80%"></span><span class="skel" style="width:55%"></span>' : (bx && bx.err ? 'Couldn\'t get Basketball Monster projections: ' + esc(bx.err) : 'Basketball Monster projections not loaded yet. Sign in at basketballmonster.com, then press Sync.')}</div></div>`;
     // the long-term part of every verdict on Yahoo's pages uses the panel's own season measure (one mechanism)
-    M.board = boardFor(l.league); M.pickBar = pick99(l.league); anaOn(M, l);
+    M.board = boardFor(l.league); M.pickBar = pick99(l.league); anaOn(M, l, 'ros');
     // the deal as ticked, asked live of Trade Monster (a few seconds); the card shows "Asking…" until it answers
     M.anaAdd = (add, drop) => { const k = JSON.stringify([yp.lid, 'add', add, drop || '']);
       if (!window.SYNC || !window.SYNC.bbmAnalyzeAdd || window.PHONE_V) return { err: 'Trade Monster can only be asked from Firefox on the PC' };
@@ -920,7 +975,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const inputs = changed.length ? `Inputs have changed: ${changed.map(k => labels[k]).join(', ')}.` :
       known.length ? `No observed change in ${known.map(k => labels[k]).join(', ')}.` : '';
     const unknown = keys.filter(k => !known.includes(k)).map(k => labels[k]);
-    return `<div class="sub">${read}. ${updated}. Basketball Monster settings changes are unverified.${inputs ? ' ' + inputs : ''}${unknown.length ? ' Change status unverified for ' + unknown.join(', ') + '.' : ''}</div>`;
+    const per = result.period ? (result.period.mode === 'ros' ? 'Analysis period: Rest of Season, as Basketball Monster defines it (its page shows no end date)' : result.period.mode === 'range' ? 'Analysis period: ' + esc(result.period.start) + ' to ' + esc(result.period.end) : 'Analysis period unknown') : 'Analysis period not recorded';
+    return `<div class="sub">${read}. ${updated}. ${per}. Basketball Monster settings changes are unverified.${inputs ? ' ' + inputs : ''}${unknown.length ? ' Change status unverified for ' + unknown.join(', ') + '.' : ''}</div>`;
   }
   function nativeResultsHtml(lg, kind) {
     const l = leaguesKnown().find(item => item.league === lg); if (!l) return '';
@@ -1079,6 +1135,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-stntab]').forEach(b => b.onclick = () => { s.stnTab = b.dataset.stntab; saveS(lg); render(); });
     o.querySelectorAll('[data-patab]').forEach(b => b.onclick = () => { paTab = b.dataset.patab; render(); });
     o.querySelectorAll('[data-hz]').forEach(b => b.onclick = () => { s.hz = b.dataset.hz === 'ros' ? null : b.dataset.hz; saveS(lg); soon(); });
+    o.querySelectorAll('[data-tpz]').forEach(b => b.onclick = () => { s.tpz = b.dataset.tpz === 'po' ? 'po' : null; saveS(lg); soon(); });
     o.querySelectorAll('[data-plain-add]').forEach(b => b.onclick = () => checkPlainAdd(lg, b.dataset.plainAdd));
     o.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { s.pickAdds = { 0: b.dataset.plan }; s.forceDrop = b.dataset.pdrop ? { [K(b.dataset.plan)]: K(b.dataset.pdrop) } : {}; saveS(lg); toast('Planning ' + b.dataset.plan, 'ok'); soon(30); });
     o.querySelectorAll('[data-unplan]').forEach(b => b.onclick = () => { s.pickAdds = {}; s.forceDrop = {}; saveS(lg); toast('Back to the top pickup', 'ok'); soon(30); });
@@ -1408,13 +1465,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         : x.ros != null && B.rosOnly ? `<div class="sub">Rest of season: ${of99(x.ros)} Win%. Plain adds are only scored over the rest of the season, so this range isn't ranked by it.</div>` : '';
       void i; const vcls = you == null ? '' : you > 0 ? ' plus' : you < 0 ? ' minus' : ''; const hc = [cm.up.length ? `Helps ${esc(cm.up.slice(0, 4).join(', '))}` : '', cm.dn.length ? `Costs ${esc(cm.dn.slice(0, 3).join(', '))}` : ''].filter(Boolean).join(' · ');
       return `<details class="pr fa ft${sel && bd.worth && !bd.conflict && !bd.wait ? ' best' : ''}" data-k="fa${esc(x.id)}"><summary><div class="l1"><b>${esc(name)}</b>${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}<span class="fv${vcls}">${o99(you, x.atLeast)} Win%</span></div>
-        <div class="l2"><div class="ln">${esc(teamN(P.t))}${P.inj ? ` · <span class="minus">${esc(injChip(P.inj))}</span>` : ''}${ga != null ? ` · ${ga} game${ga === 1 ? '' : 's'}` : ''} · ${drop ? 'drop <b>' + esc(nm(drop)) + '</b>' : bd && bd.over ? 'after your roster fits' : 'no drop: empty spot'}</div>${hc ? `<div class="ln hc${vcls}">${hc}</div>` : ''}${fillsOf(x.id) ? `<div class="ln">Where you trail this week: ${esc(fillsOf(x.id))}</div>` : ''}</div></summary>
+        <div class="l2">${(() => { const fl = factsLine(pickFacts(lg, M, x.id, drop)); return fl ? `<div class="ln">${esc(fl)}</div>` : ''; })()}<div class="ln">${esc(teamN(P.t))}${P.inj ? ` · <span class="minus">${esc(injChip(P.inj))}</span>` : ''}${ga != null ? ` · ${ga} game${ga === 1 ? '' : 's'}` : ''} · ${drop ? 'drop <b>' + esc(nm(drop)) + '</b>' : bd && bd.over ? 'after your roster fits' : 'no drop: empty spot'}</div>${hc ? `<div class="ln hc${vcls}">${hc}</div>` : ''}${fillsOf(x.id) ? `<div class="ln">Where you trail this week: ${esc(fillsOf(x.id))}</div>` : ''}</div></summary>
         <div class="ld"><div class="sub">${drop ? `Add ${esc(sur(name))}, drop <b>${esc(nm(drop))}</b>${sel && bd.drop !== x.drop ? ' (your choice)' : `: Trade Monster's best drop for him`}.` : `Add ${esc(sur(name))} into your empty roster spot, nobody dropped.`}</div>
           <div class="gains"><div><span>This week</span>${ga != null ? `<span class="gnum">${ga} game${ga === 1 ? '' : 's'} left${gd != null ? `, ${esc(sur(nm(drop)))} ${gd}` : ''}</span>` : '<span class="sub">–</span>'}</div><div><span>${B.hz && B.hz.used !== 'ros' && B.hz.F && !B.open ? esc(fmtD(B.hz.F.start) + ' to ' + fmtD(B.hz.F.end)) : 'Rest of season'}</span><span class="gnum ${you >= 0 ? 'plus' : 'minus'}">${o99(you, x.atLeast)} Win%</span></div></div>
           ${check && check.outlook ? window.CTX.tradeDetails(check, M.ctx.cats, 'Pickup impact') : drop === x.drop && Number.isFinite(x.after) ? `<div class="sub">Projected win rate after the pickup ${(x.after * 100).toFixed(1)}%</div>` : ''}
           ${alt ? `<div class="sub" style="margin-top:4px">Or drop ${esc(nm(alt.drop))}: ${of99(alt.you)} Win%.</div>` : ''}
           ${drop ? statsVs(name, nm(drop)) : ''}
           ${window.CTX.periodEvidence(M, x.id)}
+          ${(() => { const t = revText(revOf(lg, M, x.id)); return t ? `<div class="sub">${esc(t)}.</div>` : ''; })()}
           <div class="sub">${P.ros && P.ros.g != null ? `${P.ros.g} games left projected for ${esc(sur(name))}` : ''}${D && D.ros && D.ros.g != null ? `, ${D.ros.g} for ${esc(sur(nm(drop)))}` : ''}.${P.rank ? ` Basketball Monster rank ${P.rank}.` : ''}${M.hot(name) ? ` <span class="plus">${esc(M.hot(name))}</span>.` : ''}</div>
           <div class="acts">${assess}${sel && bd.chosen ? '<button class="lnk" data-unplan>Back to the top pickup</button>' : !sel && (!B.open || you != null) ? `<button class="lnk" data-plan="${esc(name)}" data-pdrop="${esc(nm(drop))}">Plan this pickup instead</button>` : ''}${(() => { const u = yLink(lg, name); return u ? `<a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Open on Yahoo</a>` : ''; })()}</div>${resultNote}</div></details>`; };
     h += `</div><div class="fapills">${[['all', 'All'], ['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centres']].map(([k, t]) => `<button data-fapos="${k}" class="glass${fp === k ? ' on' : ''}">${t}</button>`).join('')}</div><div class="card fal ftl"><div class="h"><span>Top free agents</span><span class="sub">${addsLeft}</span></div>${B.open ? '<div class="sub" style="margin:0 0 8px">An empty spot: each with his best drop (≥).</div>' : ''}`;
@@ -1552,7 +1610,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!season && (window.STAB === 'roster' || window.STAB === 'block')) { if (window.STAB === 'block') S(lg).trf = 'block'; window.STAB = 'players'; }
     if ((window.STABS || {})[opt.page] === 'roster' || (window.STABS || {})[opt.page] === 'block') window.STABS[opt.page] = 'players';
     const SB = window.STABS = window.STABS || {}; if (sub.some(x => x[0] === window.STAB)) SB[opt.page] = window.STAB; else window.STAB = SB[opt.page] || sub[0][0];
-    const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`; let h = '';
+    const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>` + (season ? '' : tpzSwitch(lg, M)); let h = '';
     if (season && window.STAB === 'standings') return tabs + standingsPage(lg, M, V);
     if (season && window.STAB === 'how') return tabs + howItWorks(lg);
     if (season && window.STAB === 'perf') return tabs + (window.PERFUI ? window.PERFUI.html(ST.perfrep, (yrFor(lg) || {}).lid, { st: ST }) : ''); // display only (perfui.js)
@@ -1605,7 +1663,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           body = `<button class="blk wide${on ? ' on' : ''}" data-block="${esc(r.id)}">${on ? 'On the trade block · tap to take off' : 'Put on the trade block'}</button><button class="btn ghost ctfrom" data-ctgive="${esc(r.id)}">Create a trade with him</button>${ranks(r)}
             <div class="l2">${words.map(w => `<div class="ln">${w[0] ? `<span>${esc(w[0])}</span> ` : ''}${esc(w[1])}</div>`).join('')}${r.tg ? `<div class="ln${r.g < 0.6 * r.tg ? ' warnl' : ''}"><span>Plays</span> ${Math.min(r.g, r.tg)} of ${r.tg} games left${r.g < 0.6 * r.tg ? ` (projected to miss ${r.tg - r.g})` : ''}</div>` : ''}</div>
             ${blockVerdict(lg, M, r, str)}${tmBlock(lg, M, r, injT)}
-            <details class="more" data-k="tpst${esc(r.id)}"><summary>Projections</summary>${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left</div>${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</details>`; }
+            <details class="more" data-k="tpst${esc(r.id)}"><summary>Projections</summary>${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left</div>${(() => { const t = revText(revOf(lg, M, r.id)); return t ? `<div class="sub">${esc(t)}.</div>` : ''; })()}${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</details>`; }
         return `<details class="pr tpr${dd ? ' blkmini' : ''}" data-k="tp${esc(r.id)}"${open}><summary><div class="l1"><b>${esc(r.n)}</b>${best(r)}<span class="fk tfit ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${injT(r.id)}${tagChip(r.tag)}${on ? '<span class="chip plain">On the block</span>' : ''}</div></summary><div class="blkc">${body}</div></details>`; };
       const R = V.mine.filter(r => !onlyB || block.includes(r.id)).sort((a, b) => ORD.indexOf(a.kind) - ORD.indexOf(b.kind) || (a.kind === 'keep' ? lose(a) - lose(b) : b.lv - a.lv));
       h += `<div class="card tlist">${R.map(row).join('')}</div>`; window.TROPEN = null;
@@ -2029,7 +2087,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
   window.SIXTH = { get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
-    yLink, injFor, briefItems, tmDeals, boardFor, faFor, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
+    yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };
   $('setBtn').onclick = () => { if (!$('setPane')) { setOpen = true; render(); showSettings(true); return; } showSettings(!setOpen); };
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#setClose')) showSettings(false); });

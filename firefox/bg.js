@@ -45,7 +45,7 @@
   let asking = false;
   setInterval(async () => { if (asking || !window.SYNC || !window.SYNC.bbmAnalyze) return; asking = true;
     try { const list = await fetch('http://127.0.0.1:8770/asks').then(r => r.ok ? r.json() : []);
-      for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop); } catch (e) { answer = { err: e.message || String(e) }; }
+      for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop, a.pkey === 'po' ? 'po' : null); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
   browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });

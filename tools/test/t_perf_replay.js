@@ -107,6 +107,8 @@ const dec = { id: 'd1', add: { pid: 'a', name: 'Alpha Add' }, drop: { pid: 'h', 
   const s = R.evaluateSuggestion(tl, { add: { name: 'Hal Held', team: 'HHH' }, drop: { pid: 'x', name: 'Xray Nogame' }, from: D[0], horizon: '7' });
   assert.deepStrictEqual(s.weeks[0].window, { from: D[0], to: D[3] }, 'both sides of a suggestion use the same dates'); assert.strictEqual(s.estimand, 'B-hypothetical-suggestion');
   assert.ok(s.assumptions.some(a => /Util only/.test(a)));
+  assert.strictEqual(s.weeks[0].prim.p, 69 + 20, 'adds, never subtracts: Hal\'s 69 in the freed Util spot, and on day 4 (no Hal game) the fill starts Alpha, the one benched player with a game');
+  assert.strictEqual(s.weeks[0].delta, s.weeks[0].suggestion.points - s.weeks[0].actual.points); assert.strictEqual(s.weeks[0].actual.points, 2);
   console.log('✓ A16 horizons distinct, pending not zero, paired dates'); }
 
 // ---- A17: two pickups that each flip rebounds: together it is one flip; isolated effects are labelled non-additive ----

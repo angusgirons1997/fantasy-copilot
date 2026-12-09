@@ -9,7 +9,7 @@
 (function (root) {
 const EV = root.EVID || require('./evidence.js');
 const INFLUENCE = ['discovered', 'changed', 'confirmed', 'independent', 'unknown'];
-const OWNER_KINDS = ['considered', 'rejected', 'modified', 'nomove', 'influence', 'intent', 'link'];
+const OWNER_KINDS = ['considered', 'rejected', 'modified', 'nomove', 'influence', 'intent', 'link', 'unaided', 'manualbbm', 'reveal', 'assisted', 'searchaudit']; // the last five: the owner's audits (bench.js)
 
 // ---- the candidate snapshot (pure): exactly what was evaluated, with its native numbers unrounded, and its limits ----
 function candidateSnapshot(d) {

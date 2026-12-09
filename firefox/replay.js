@@ -176,9 +176,11 @@ function evaluateSuggestion(tl, sug, opt) { opt = opt || {}; const asOf = opt.as
     if (!m || !m.complete || W.end > asOf) { base.pending.push({ week: w, reason: 'matchup-not-finished' }); return; }
     // scenario: out = the drop, in = the free agent; the other side is Yahoo's actual (the identity of the same policy)
     const cf = substitute(tl, sug.drop ? [Object.assign({}, sug.drop, { from: a, to: b })] : [], [Object.assign({ elig: null, inj: '' }, sug.add, { from: a, to: b })]);
-    const neg = { complete: cf.complete, flags: cf.flags, starts: cf.starts, bench: cf.bench, delta: Object.fromEntries(Object.entries(cf.delta).map(([k, v]) => [k, v == null ? null : -v])) };
-    const r = scoreWeek(tl, w, neg, { window: { from: a, to: b } }); // assisted side = the suggestion, baseline = what actually happened
-    base.weeks.push(Object.assign(r, { suggestion: r.assisted, actual: r.baseline })); });
+    // scored as the replay always is (official = actual, official + change = the suggestion), then labelled the other way round:
+    // the suggestion is the assisted side, what actually happened is the baseline; delta = suggestion - actual
+    const r = scoreWeek(tl, w, cf, { window: { from: a, to: b } }); const sw = { W: 'W', L: 'L', T: 'T' };
+    base.weeks.push(Object.assign(r, { assisted: r.baseline, baseline: r.assisted, suggestion: r.baseline, actual: r.assisted, delta: r.delta == null ? null : 0 - r.delta,
+      flips: (r.flips || []).map(x => ({ cat: x.cat, assisted: sw[x.baseline], baseline: sw[x.assisted] })), prim: cf.delta, primNote: 'suggestion minus actual production' })); });
   const done = base.weeks.filter(x => x.status === 'complete'); base.status = !base.weeks.length ? (base.pending.length ? 'pending' : 'unscoreable') : done.length === base.weeks.length && !base.pending.length ? 'complete' : 'partial';
   return base; }
 const rosterHas = (tl, p, d) => { const L = tl.lineups[d] || tl.lineups[Object.keys(tl.lineups).filter(x => x <= d).sort().pop()]; return !!(L && L.rows.some(r => same(r, p))); };

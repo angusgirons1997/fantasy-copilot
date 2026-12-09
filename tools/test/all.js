@@ -28,6 +28,7 @@ const steps = [
   ['t_perf_stream', 'node', ['tools/test/t_perf_stream.js']],
   ['t_perf_forecast', 'node', ['tools/test/t_perf_forecast.js']],
   ['t_perf_lineup_trade', 'node', ['tools/test/t_perf_lineup_trade.js']],
+  ['t_perf_bench', 'node', ['tools/test/t_perf_bench.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

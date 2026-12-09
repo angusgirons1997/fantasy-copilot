@@ -69,7 +69,7 @@ function onYahooPage(yp) { if (!yp || yp.kind !== 'add' || !yp.apid || !yp.lid) 
   return q(() => AR.put([{ type: 'event', lid: yp.lid, key: 'selected|' + yp.apid + '|' + (yp.dpid || 'none') + '|' + (yp.stage || '') + '|' + Math.floor(at / 600e3), source: 'yahoo-add-page', observedAt: at,
     payload: { kind: 'selected', apid: String(yp.apid), dpid: yp.dpid ? String(yp.dpid) : null, stage: yp.stage || '', dropChoices: (yp.dropChoices || []).length } }])); }
 // optional owner answers (Performance page only). Influence is one of INFLUENCE; nothing is assumed when it's absent.
-function ownerEvent(lid, kind, data) { if (!OWNER_KINDS.includes(kind)) throw new Error('unknown owner event'); if (kind === 'influence' && !INFLUENCE.includes(data.value)) throw new Error('unknown influence');
+function ownerEvent(lid, kind, data) { if (!OWNER_KINDS.includes(kind)) throw new Error('unknown owner event'); if (!AR) { const L = EV.local && EV.local(); if (!L) throw new Error('no evidence archive on this device'); AR = L; } if (kind === 'influence' && !INFLUENCE.includes(data.value)) throw new Error('unknown influence');
   const at = now(); return q(() => AR.put([{ type: 'event', lid, key: 'owner|' + kind + '|' + (data.decisionId || '') + '|' + at, source: 'owner', observedAt: at, payload: Object.assign({ kind: 'owner-' + kind }, data) }])); }
 // lineup Set (Stage 6): what was on Yahoo before the press and what was asked for (the result arrives as a 'lineupresult' record)
 function onLineupSet(d) { const at = now(); return q(() => AR.put([{ type: 'event', lid: d.lid, key: 'lineupset|' + d.id, source: 'sixthman-ui', observedAt: at,

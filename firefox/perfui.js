@@ -19,7 +19,7 @@ function slim(r) { const w = W => W && { periods: W.periods, nPeriods: W.nPeriod
       versionCohorts: L.versionCohorts, diagnostics: L.diagnostics.map(d => ({ pattern: d.pattern, investigate: d.investigate, evidence: d.evidence.slice(0, 5) })),
       metrics: { E02: L.metrics.E02, D02: L.metrics.D02, S: L.metrics.S, F01: L.metrics.F01, F03: { n: L.metrics.F03.n, medianAbs: L.metrics.F03.medianAbs }, L01: L.metrics.L01, T01: L.metrics.T01.ledger,
         C01: L.metrics.C01, Cbench: L.metrics.Cbench, C02: L.metrics.C02, C03: L.metrics.C03, C04: { n: L.metrics.C04.n, medianLowerH: L.metrics.C04.medianLowerH }, C05: L.metrics.C05, C06: L.metrics.C06 },
-      decisions: L.decisions.map(d => ({ id: d.id, add: d.add, drop: d.drop, effective: d.effective, status: d.status, reason: d.reason, version: d.version, nativePp: d.nativePp, weeks: d.weeks.map(x => ({ week: x.week, status: x.status, delta: x.delta, flips: x.flips })) })) })) }; }
+      decisions: L.decisions.map(d => ({ id: d.id, intent: d.intent || 'unknown', add: d.add, drop: d.drop, effective: d.effective, status: d.status, reason: d.reason, version: d.version, nativePp: d.nativePp, weeks: d.weeks.map(x => ({ week: x.week, status: x.status, delta: x.delta, flips: x.flips })) })) })) }; }
 
 // rebuild on the PC from the archive (never on the phone page: it has no archive and shows the PC's copy)
 async function refresh(get, set, opt) { opt = opt || {}; const EV = root.EVID, P = root.PERFREPORT; const AR = EV && EV.local && EV.local(); if (!AR || !P) return null;
@@ -34,7 +34,8 @@ async function refresh(get, set, opt) { opt = opt || {}; const EV = root.EVID, P
   await set({ [KEY]: out }); return out; }
 
 // ---- the view. full = desktop (every panel); otherwise the phone's short summary ----
-function html(rep, lid, opt) { opt = opt || {}; const full = !!opt.full;
+function html(rep, lid, opt) { opt = opt || {}; return recorder(opt.st, lid, rep) + report(rep, lid, opt); }
+function report(rep, lid, opt) { const full = !!opt.full;
   if (!rep) return `<div class="card"><b>Performance</b><div class="sub">No report yet. It is built on the PC from the evidence archive when Sixth Man opens there, at most every 6 hours, and needs at least one finished matchup with every day's final lineup and results.</div></div>`;
   const L = rep.leagues.find(x => String(x.lid) === String(lid)) || rep.leagues[0];
   const head = `<div class="sub">As of ${esc(rep.asOf)} · report version ${esc(rep.version || 1)}${rep.revisedFrom ? ` (revised: ${esc(rep.revisionReason)})` : ''} · method ${esc(rep.methodologyVersion)} · app ${esc(rep.appVersion || '')}</div>`;
@@ -49,7 +50,7 @@ function html(rep, lid, opt) { opt = opt || {}; const full = !!opt.full;
     <div class="sub"><b>Your pickups vs holding:</b> ${esc(vsHold)}</div>
     <div class="sub"><b>Season:</b> ${last && last.cumulative != null ? sg(last.cumulative) + ' category points in all, ' + sg(W.season.P03.mean) + ' per pickup (n ' + W.season.P03.n + ')' : 'nothing scored yet'} · ${esc(L.interpretation)}</div>
     ${issue ? `<div class="sub"><b>To look at:</b> ${esc(issue.pattern)}: ${esc(issue.evidence.slice(0, 3).join(', '))}</div>` : ''}
-    ${full ? '' : '<div class="sub">Details on the PC: Season → Performance.</div>'}</div>`;
+    <div class="sub"><a href="perf.html" target="_blank" rel="noopener">Open the full dashboard</a>${full ? '' : ' · every panel, both leagues'}</div></div>`;
   if (!full) return summary;
   const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`; const tbl = rows => `<table class="ptbl" style="width:100%;border-collapse:collapse">${rows.join('')}</table>`;
   const winRow = (W0) => W0 ? `<tr><td>${esc(W0.label || '')}</td><td style="text-align:right">${W0.nPeriods}</td><td style="text-align:right">${sg(W0.P02.total)}</td><td style="text-align:right">${sg(W0.P02.perMatchup)}</td><td style="text-align:right">${sg(W0.P03.mean)} (n ${W0.P03.n})</td><td style="text-align:right">${W0.D04.positive}/${W0.D04.zero}/${W0.D04.negative}</td><td style="text-align:right">${W0.P01.partialOrPending}</td></tr>` : '';
@@ -75,12 +76,53 @@ function html(rep, lid, opt) { opt = opt || {}; const full = !!opt.full;
       <div class="sub">Report versions: ${(rep.history || []).slice(-5).map(h => 'v' + h.version + ' ' + esc(h.asOf) + ' (' + esc(h.reason) + ')').join('; ') || 'v1'}</div>
       ${rep.register.map(e => `<div class="sub">${esc(e.id)} · ${esc(e.version)} · ${e.measurementOnly ? 'measurement only' : 'behaviour change'}: ${esc(e.hypothesis)} → ${esc(e.decision)}</div>`).join('')}</div>`; }
 
+// the only key this view writes is its own report copy (KEY)
+const getS = k => root.browser.storage.local.get(k), putS = o => root.browser.storage.local.set(o);
+// ---- your input (Stage 8, owner 9 Dec): the weekly own pick before seeing Sixth Man's, and why you made each move. Written to the
+// evidence archive as owner events (journal.js ownerEvent); only on the PC, where the archive is. Nothing here changes any advice. ----
+const nyDay = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(t));
+const addD = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const monday = t => { const d = nyDay(t); const w = new Date(d + 'T12:00:00Z').getUTCDay(); return addD(d, -((w + 6) % 7)); };
+const canRecord = () => !!(root.JOURNAL && root.EVID && root.EVID.local && root.EVID.local());
+const MEM = {}; const LS = () => { try { const l = root.localStorage; l.getItem('x'); return l; } catch (e) { return { getItem: k => MEM[k] || null, setItem: (k, v) => { MEM[k] = v; } }; } }; // no localStorage: this session only
+const auditState = lid => { const l = LS(); let a = null; try { a = l && JSON.parse(l.getItem('perfAudit:' + lid) || 'null'); } catch (e) { a = null; } return a && a.week === monday(Date.now()) ? a : { week: monday(Date.now()), sid: 'audit-' + lid + '-' + monday(Date.now()) }; };
+const saveAudit = (lid, a) => { const l = LS(); if (l) l.setItem('perfAudit:' + lid, JSON.stringify(a)); };
+const INTENTS = [['stream', 'Stream (a few games)'], ['hold', 'Keep long term'], ['injury', 'Injury cover'], ['other', 'Other']];
+function names(st, lid) { st = st || {}; const y = Object.keys(st).filter(k => k.startsWith('yr:') && st[k] && String(st[k].lid) === String(lid)).map(k => st[k]).sort((a, b) => (b.ts || 0) - (a.ts || 0))[0];
+  const mine = y ? (y.rows || []).map(r => r.name).filter(Boolean) : []; const ros = ((st['bx:' + lid] || {}).views || {}).ros || {};
+  const all = Object.values(ros).map(p => p.n).filter(n => n && !mine.includes(n)).slice(0, 600); return { mine, all }; }
+function recorder(st, lid, rep) {
+  if (!canRecord()) return rep ? '<div class="card"><div class="sub">Your own pick and the reasons for your moves are recorded on the PC (Season → Performance).</div></div>' : '';
+  const a = auditState(lid); const N = names(st, lid); const opt = xs => xs.map(n => '<option value="' + esc(n) + '">').join('');
+  let step;
+  if (a.done) step = '<div class="sub">This week\'s own pick is recorded. Thank you: it is compared with Sixth Man\'s pick once the games are played.</div>';
+  else if (a.reveal) step = '<div class="sub"><b>Step 3.</b> What did you do after seeing Sixth Man\'s pick?</div><div class="sub"><input id="pfAa" list="pfAll" placeholder="Player you added (blank = no move)" style="width:100%"><select id="pfAd" style="width:100%;margin-top:4px"><option value="">Nobody dropped</option>' + N.mine.map(n => '<option>' + esc(n) + '</option>').join('') + '</select></div><button class="lnk" data-pf="assisted" data-lid="' + esc(lid) + '">Save what I did</button>';
+  else if (a.saved) step = '<div class="sub"><b>Step 2.</b> Your pick is saved. Now look at Sixth Man\'s.</div><button class="lnk" data-pf="reveal" data-lid="' + esc(lid) + '">Show Sixth Man\'s pickups</button>';
+  else if (a.start) step = '<div class="sub"><b>Step 1.</b> Without opening Pickups: who would you add, and who would you drop? (Basketball Monster on its own site is fine.)</div><div class="sub"><input id="pfUa" list="pfAll" placeholder="Player to add (blank = no move)" style="width:100%"><select id="pfUd" style="width:100%;margin-top:4px"><option value="">Nobody dropped</option>' + N.mine.map(n => '<option>' + esc(n) + '</option>').join('') + '</select>'
+    + '<label style="display:block;margin-top:4px"><input type="checkbox" id="pfUb"> I used Basketball Monster\'s site</label></div><button class="lnk" data-pf="unaided" data-lid="' + esc(lid) + '">Save my pick</button>';
+  else step = '<div class="sub">Once a week, before you look at Pickups: note the move you would make yourself. Sixth Man\'s pick is then measured against yours.</div><button class="lnk" data-pf="start" data-lid="' + esc(lid) + '">Start this week\'s own pick</button>';
+  const L = rep && rep.leagues.find(x => String(x.lid) === String(lid)); const un = L ? L.decisions.filter(d => (d.intent || 'unknown') === 'unknown').slice(0, 6) : [];
+  const why = un.length ? '<div class="sub" style="margin-top:8px"><b>Why did you make these moves?</b> (streams are measured as streams)</div>' + un.map(d => '<div class="sub">' + esc(d.add) + (d.drop ? ' for ' + esc(d.drop) : '') + ' · ' + esc(d.effective || '') + '<br>' + INTENTS.map(([k, t]) => '<button class="lnk" data-pf="intent" data-lid="' + esc(lid) + '" data-dec="' + esc(d.id) + '" data-v="' + k + '">' + t + '</button>').join(' · ') + '</div>').join('') : '';
+  return '<div class="card"><b>Your input</b><datalist id="pfAll">' + opt(N.all) + '</datalist>' + step + why + '</div>'; }
+async function record(btn) { const J = root.JOURNAL; const lid = btn.dataset.lid; const a = auditState(lid); const doc = root.document; const v = id => { const e = doc.getElementById(id); return e ? String(e.value || '').trim() : ''; };
+  const mv = (add, drop) => add ? { add: { name: add }, drop: drop ? { name: drop } : null } : null; const k = btn.dataset.pf;
+  if (k === 'start') { a.start = Date.now(); saveAudit(lid, a); }
+  else if (k === 'unaided') { const t = Date.now(); await J.ownerEvent(lid, doc.getElementById('pfUb') && doc.getElementById('pfUb').checked ? 'manualbbm' : 'unaided', { decisionId: a.sid, action: mv(v('pfUa'), v('pfUd')), elapsedSec: Math.round((t - a.start) / 1000), from: addD(nyDay(t), 1), horizon: 'ros' }); a.saved = t; saveAudit(lid, a); }
+  else if (k === 'reveal') { const t = Date.now(); await J.ownerEvent(lid, 'reveal', { decisionId: a.sid }); a.reveal = t; saveAudit(lid, a);
+    const go = doc.querySelector('#dnav [data-dtab="players"]') || doc.querySelector('[data-tab="players"]'); if (go) go.click(); return; }
+  else if (k === 'assisted') { const t = Date.now(); await J.ownerEvent(lid, 'assisted', { decisionId: a.sid, action: mv(v('pfAa'), v('pfAd')), elapsedSec: Math.round((t - a.reveal) / 1000) }); a.done = t; saveAudit(lid, a); }
+  else if (k === 'intent') await J.ownerEvent(lid, 'intent', { decisionId: btn.dataset.dec, value: btn.dataset.v });
+  if (k !== 'start') await refresh(getS, putS, { force: true, register: root.PERF_REGISTER || [] }).catch(() => {});
+  if (root.SIXTH && root.SIXTH.render) root.SIXTH.render(); }
+if (root.document && root.document.addEventListener) root.document.addEventListener('click', e => { const b = e.target && e.target.closest && e.target.closest('[data-pf]'); if (!b || !canRecord()) return; e.preventDefault();
+  b.disabled = true; record(b).catch(err => { if (root.SIXTH && root.SIXTH.toast) root.SIXTH.toast('Not saved: ' + err.message, 'bad'); b.disabled = false; }); });
+
 // on the PC: rebuild once the page has settled (no effect on the phone page, which has no archive)
 if (root.browser && root.location && /^moz-extension:/.test(root.location.protocol)) setTimeout(() => { try {
-  loadRegister().then(reg => refresh(k => root.browser.storage.local.get(k), o => root.browser.storage.local.set(o), { register: reg })).catch(() => {}); } catch (e) { /* the view still shows the last copy */ } }, 5000);
+  loadRegister().then(reg => refresh(getS, putS, { register: reg })).catch(() => {}); } catch (e) { /* the view still shows the last copy */ } }, 5000);
 function loadRegister() { return Promise.resolve(root.PERF_REGISTER || []); }
 
-const U = { html, refresh, slim, KEY };
+const U = { html, refresh, slim, KEY, monday, auditState };
 if (typeof module !== 'undefined' && module.exports) module.exports = U;
 root.PERFUI = U;
 })(typeof window !== 'undefined' ? window : globalThis);

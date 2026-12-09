@@ -6,7 +6,7 @@
 const assert = require('assert'); const fs = require('fs'); const path = require('path');
 const DIR = path.join(__dirname, '..', '..', 'firefox'); const src = f => fs.readFileSync(path.join(DIR, f), 'utf8');
 const n = (s, p) => s.split(p).length - 1;
-const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js', 'perfreport.js', 'perfregister.js', 'perfui.js'];
+const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js', 'perfreport.js', 'perfregister.js', 'perfui.js', 'perf.js'];
 
 // ---- A31: request and action calls in the live files are exactly as released in 9.4.0 (counted from the 9.4.0 commit) ----
 { const BASE = {

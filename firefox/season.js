@@ -1555,7 +1555,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`; let h = '';
     if (season && window.STAB === 'standings') return tabs + standingsPage(lg, M, V);
     if (season && window.STAB === 'how') return tabs + howItWorks(lg);
-    if (season && window.STAB === 'perf') return tabs + (window.PERFUI ? window.PERFUI.html(ST.perfrep, (yrFor(lg) || {}).lid) : ''); // display only (perfui.js)
+    if (season && window.STAB === 'perf') return tabs + (window.PERFUI ? window.PERFUI.html(ST.perfrep, (yrFor(lg) || {}).lid, { st: ST }) : ''); // display only (perfui.js)
     if (!V.winNow) return `${tabs}<div class="card strat"><div class="strnone">Waiting for Basketball Monster's Analysis Monster, which comes with the next sync.<span class="skel" style="width:70%"></span><span class="skel" style="width:45%"></span></div></div>`;
     const N = c => esc(NN(c)); const nOpp = Math.max(1, V.rows.length - 1); const beat = w => w == null ? null : Math.round(w * nOpp);
     const tagChip = t => t && showTags(lg) ? `<span class="chip plain tagl" title="Basketball Monster analyst tag (general fantasy value, not your build): ${esc(t.text)}">${esc(t.by)}: ${esc(t.tag)}</span>` : '';
@@ -2057,7 +2057,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ch.ypage) { const a = ch.ypage.newValue, b = ch.ypage.oldValue; if (b && b.kind === 'add' && (!a || a.url !== b.url)) { const l = leaguesKnown().find(x => String(x.lid) === String(b.lid)); if (l) setTimeout(() => rosterNow(l.league, 'after add/drop'), 1500); } }
     if (ch.ydate && ch.ydate.newValue) { ST.ydate = ch.ydate.newValue; if (Object.keys(ch).length === 1) { render(); return; } }
     let data = false;
-    Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
+    Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|perfRemind|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
       if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|ypage$)/.test(k)) re = true; });
     // while the background sync is writing, the panel waits and redraws once when it finishes (not after every write)
     const bgSync = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3); const urgent = Object.keys(ch).some(k => /^(yWeek|health|ypage|yavail:|ylu:|sset:|bbmAuth)/.test(k));

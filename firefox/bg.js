@@ -48,7 +48,12 @@
       for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
-  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
+  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
+  // Performance phase (owner, 9 Dec): once a week, Monday from 9 am New York time, a reminder to note your own pick before opening
+  // Pickups (Season → Performance). One notification a week; nothing else happens.
+  function remindOwnPick() { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    if (p.weekday !== 'Mon' || +p.hour < 9 || !window.NOTIFY) return; const d = p.year + '-' + p.month + '-' + p.day;
+    browser.storage.local.get('perfRemind').then(st => { if (st.perfRemind === d) return; browser.storage.local.set({ perfRemind: d }); window.NOTIFY('perf-own-pick', 'Sixth Man: your own pick this week', 'Before you open Pickups, note the move you would make yourself: Season, Performance, Start this week’s own pick.'); }).catch(() => {}); }
   browser.runtime.onStartup.addListener(() => setTimeout(() => run(false, { now: true }), 20e3));
   // if the add-on's storage was emptied, put back your leagues and settings from the safety copy and sync straight away
   if (window.KEEP) window.KEEP.restore().then(r => { if (r) setTimeout(() => run(false, { now: true }), 3000); else window.KEEP.backup(); });

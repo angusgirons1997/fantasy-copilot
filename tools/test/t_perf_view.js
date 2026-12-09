@@ -25,6 +25,34 @@ const assert = require('assert');
   assert.ok(out.phoneTab && out.deskTab, 'Performance sub-tab on both');
   ['Yahoo result: 4-5-0', '−1 category points against keeping the players you dropped (1 pickup scored)', 'report version 2', 'insufficient evidence', 'repeated stale drop'].forEach(x => { assert.ok(out.phone.includes(x), 'phone: ' + x); assert.ok(out.desk.includes(x), 'desktop: ' + x); assert.ok(T(want).includes(x), 'report copy: ' + x); });
   assert.ok(out.desk.includes('Alpha Add') && out.desk.includes('Set lineups: days confirmed by Yahoo') && !out.phone.includes('Pickups on record'), 'details on the desktop only');
-  assert.ok(/Details on the PC/.test(out.phone));
+  assert.ok(/Open the full dashboard/.test(out.phone) && /Open the full dashboard/.test(out.desk));
   console.log('✓ A29 Season → Performance on phone and desktop shows the report copy\'s numbers; details on the desktop only');
+  // your input, on the PC (an archive present): the weekly own pick in three steps and a reason for a move, all as owner events
+  const ev = {}; await render(store, { now: at, after: async (w, settle) => { const $ = q => w.document.querySelector(q); const A = w.EVID.Archive(w.EVID.memAdapter()); w.EVID.local = () => A; try { w.localStorage.clear(); } catch (e) { /* none in the test page */ }
+    const open = async () => { const tab = $('[data-tab="season"]'); if (tab) { tab.click(); await settle(300); } const pb = $('#out [data-stab="perf"]'); if (pb) { pb.click(); await settle(300); } };
+    await open(); ev.before = /Start this week's own pick/.test($('#out').textContent); ev.phoneNote = /recorded on the PC/.test($('#out').textContent);
+    const step = async (k, fill) => { const b = $('#out [data-pf="' + k + '"]'); assert.ok(b, 'button ' + k); if (fill) fill(); b.click(); await settle(400); };
+    await step('start'); ev.list = $('#pfAll') && $('#pfAll').children.length; const mine = [...$('#pfUd').options].map(o => o.value).filter(Boolean);
+    await step('unaided', () => { $('#pfUa').value = 'Some Free Agent'; $('#pfUd').value = mine[0]; }); ev.s2 = /Step 2/.test($('#out').textContent);
+    await step('reveal'); await open();
+    await step('assisted', () => { $('#pfAa').value = ''; }); ev.done = /is recorded/.test($('#out').textContent);
+    await step('intent'); await w.JOURNAL.flush();
+    ev.kinds = (await A.all()).filter(d => d.type === 'event').map(d => d.revs[0].payload); ev.mine = mine[0]; } });
+  assert.ok(ev.before && !ev.phoneNote && ev.list > 0 && ev.s2 && ev.done, JSON.stringify({ before: ev.before, list: ev.list, s2: ev.s2, done: ev.done }));
+  const K = ev.kinds.map(p => p.kind); ['owner-unaided', 'owner-reveal', 'owner-assisted', 'owner-intent'].forEach(k => assert.ok(K.includes(k), k));
+  const u = ev.kinds.find(p => p.kind === 'owner-unaided'), r = ev.kinds.find(p => p.kind === 'owner-reveal'), as = ev.kinds.find(p => p.kind === 'owner-assisted');
+  assert.ok(u.decisionId === r.decisionId && r.decisionId === as.decisionId && /^audit-1-/.test(u.decisionId)); assert.deepStrictEqual(JSON.parse(JSON.stringify(u.action)), { add: { name: 'Some Free Agent' }, drop: { name: ev.mine } }); assert.strictEqual(as.action, null, 'no move');
+  assert.ok(u.elapsedSec >= 0 && as.elapsedSec >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(u.from));
+  const it = ev.kinds.find(p => p.kind === 'owner-intent'); assert.ok(it.decisionId === 'd1' && it.value === 'stream');
+  console.log('✓ your input: own pick saved before the reveal, then what you did, and a move labelled a stream, all in the archive');
   console.log('\nt_perf_view: all passed'); })().catch(e => { console.error(e); process.exit(1); });
+// the full dashboard page (perf.html): same report copy, every league, a download for review
+(async () => { const { JSDOM } = require('jsdom'); const fs = require('fs'); const path = require('path'); const FF = path.join(__dirname, '..', '..', 'firefox');
+  const dom = new JSDOM(fs.readFileSync(path.join(FF, 'perf.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, ''), { runScripts: 'outside-only' }); const w = dom.window;
+  global.window = global; require('../../firefox/names.js'); global.EVID = require('../../firefox/evidence.js'); ['journal', 'replay', 'forecast', 'bench'].forEach(m => require('../../firefox/' + m + '.js'));
+  const rep = require('../../firefox/perfui.js').slim(require('../../firefox/perfreport.js').build([], { asOf: '2026-12-01', leagues: [{ lid: '1', name: 'League One' }, { lid: '2', name: 'League Two' }] }));
+  w.browser = { storage: { local: { get: async () => ({ perfrep: rep }) } } };
+  ['perfregister.js', 'perfui.js', 'perf.js'].forEach(f => w.eval(fs.readFileSync(path.join(FF, f), 'utf8'))); await new Promise(r => setTimeout(r, 50));
+  const T = () => w.document.getElementById('out').textContent; assert.ok(/League One: week/.test(T()));
+  w.document.querySelector('[data-l="2"]').click(); assert.ok(/League Two: week/.test(T()) && /No completed matchup period has the evidence/.test(T()));
+  console.log('✓ the full dashboard page shows each league from the same report copy'); })().catch(e => { console.error(e); process.exit(1); });

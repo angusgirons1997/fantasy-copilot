@@ -12,12 +12,12 @@ function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/202
   const page = extra => `<html><body><a href="Logout.aspx">Logout</a><form id="form1"><select name="pageTitleRowLeague"><option value="1" selected>Mad dogs and friends (Yahoo!)</option></select>
     <input type="hidden" name="__VIEWSTATE" value="x"><select name="DD15361"><option value="">-</option></select><select name="DD16124"><option value="">-</option></select>
     <span><input type="checkbox" id="RepP" name="RepP"><label for="RepP">Replacement Players</label></span>
-    <span><input type="checkbox" id="RoS" name="RoS"${st.ros ? ' checked' : ''}><label for="RoS">Rest of Season</label></span>
-    ${st.ros ? '' : `<input type="text" name="DStart" value="${st.start}"> to <input type="text" name="DEnd" value="${st.end}">`}</form>${extra || ''}</body></html>`;
+    ${extra && opt.dropBoxOnAnswer ? '' : `<span><input type="checkbox" id="RoS" name="RoS"${st.ros ? ' checked' : ''}><label for="RoS">Rest of Season</label></span>`}
+    ${st.ros || opt.noDates ? '' : `<input type="text" name="DStart" value="${st.start}"> to <input type="text" name="DEnd" value="${st.end}">`}</form>${extra || ''}</body></html>`;
   const ff = `<div class="q-heading">Drop: X</div><table><thead><tr><th>Rank</th><th>Win%</th><th>Player</th></tr></thead><tbody><tr><td>4</td><td>0.576</td><td>Current</td></tr><tr><td>1</td><td>0.626<small>+0.051</small></td><td><a href="playerinfo.aspx?i=6161">A</a></td></tr></tbody></table>`;
   global.fetch = async (url, o) => { let extra = '';
     if (o && o.method === 'POST') { st.posts++; const b = new URLSearchParams(String(o.body)); const tgt = b.get('__EVENTTARGET');
-      if (tgt === 'RoS') st.ros = b.has('RoS');
+      if (tgt === 'RoS') st.ros = opt.stickyRos ? true : b.has('RoS');
       else { if (!st.ros) { if (b.get('DStart') && !opt.ignoreDates) st.start = b.get('DStart'); if (b.get('DEnd') && !opt.ignoreDates) st.end = b.get('DEnd'); } if (!b.has('RoS') && !st.ros) st.ros = false; }
       if (b.get('FINDFREEAGENTS')) extra = ff; }
     else if (opt.keepUnticked === false) { /* a fresh load keeps the saved setting */ }
@@ -53,4 +53,13 @@ function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/202
   const cur = {}; for (let i = 0; i < 10; i++) S.revSnap(cur, { 1: { g: 50 - i, m: 30, lv: 1, st: { p: 20, fga: 15 } } }, '2026-12-' + String(i + 1).padStart(2, '0'));
   assert.equal(Object.keys(cur.rev).length, 8); assert.ok(!cur.rev['2026-12-01'] && cur.rev['2026-12-10'][1].g === 41 && !('fga' in cur.rev['2026-12-10'][1].st));
   console.log('✓ projection copies: one a day, the last 8 days, no shooting volume');
+  // correction 2 (9.6.1): onRange asks nothing until the page explicitly shows date-range mode, and every answer must still show it
+  global.browser.storage.local.get = async k => (k === 'ysetp:64669' ? { 'ysetp:64669': { poEndText: 'Sunday, Mar 21', poWeeks: [18, 19, 20] } } : {});
+  st = server({ stickyRos: true }); await assert.rejects(() => S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 'po'), /didn't switch to a date range .Rest of Season still ticked/);
+  assert.equal(st.posts, 1, 'nothing asked after the page refused date-range mode');
+  st = server({ noDates: true }); await assert.rejects(() => S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 7), /didn't switch to a date range .no date fields/); assert.ok(st.ros, 'box ticked again');
+  st = server({ dropBoxOnAnswer: true }); const r5 = await S.bbmFAsRange({ league: 'Mad dogs and friends', lid: '64669' }, 'po');
+  assert.equal(Object.keys(r5.by).length, 0, 'an answer page without the Rest of Season box (mode not shown) is refused');
+  global.browser.storage.local.get = async () => ({});
+  console.log('✓ correction 2: date-range mode must be shown explicitly before asking and on every answer, or nothing is filed');
 })().catch(e => { console.error('✗', e.message); process.exit(1); });

@@ -529,6 +529,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function faFor(lg, M) { const hz = hzOf(lg); if (hz === 'ros') return { F: M.fa, hz, used: 'ros' };
     const l0 = leaguesKnown().find(x => x.league === lg); const h = l0 && (ST['bbmfaH:' + l0.lid] || {})[hz];
     const fresh = h && h.by && Object.keys(h.by).length && h.start && h.start >= addDayS(usTodayS(), -1);
+    // 9.6.1 review: a playoff list counts only while its end is your fantasy playoffs' end in Yahoo's current settings
+    if (fresh && hz === 'po') { const pe = seasonState(lg).poEnd; if (!pe || h.end !== pe) return { F: null, hz, used: hz, missing: pe ? 'read for playoffs ending ' + h.end + ', Yahoo now says ' + pe : 'waiting for your Yahoo playoff dates' }; }
     return fresh ? { F: h, hz, used: hz } : { F: null, hz, used: hz, missing: h && h.err ? 'not read: ' + h.err : 'not read yet' }; }
   const usTodayS = () => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } };
   const addDayS = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -537,50 +539,61 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function rangeOf(lg, M) { const hz = hzOf(lg), f = faFor(lg, M), from = usTodayS(); if (hz === 'ros') return { hz, from, to: null };
     if (f.F && f.F.end) return { hz, from, to: f.F.end }; if (hz === 'po') return { hz, from, to: seasonState(lg).poEnd || null };
     return { hz, from, to: addDayS(from, +hz - 1) }; }
-  // pickup facts (owner, 9 Dec, decisions C and D): his team's games in the range, legal starts and Basketball Monster's projected minutes.
-  // A legal start = a day in the range with a game for his team and an active spot Basketball Monster's own lineup for that day (Team Lineup
-  // Schedule, bbmlu:) leaves free for his positions; the drop's spot counts as free. Never bumps a starter Basketball Monster chose. Only
-  // days that lineup covers (this week, and next from Saturday) count, and the line says so when the range runs past them. Your players'
-  // spots use Yahoo's eligibility; his use Basketball Monster's positions.
+  // pickup facts (owner, 9 Dec, decisions C and D; corrected 9.6.1): his team's games in the range, possible starts and Basketball Monster's
+  // rest-of-season minutes. A possible start = a day with a game for his team and an active spot left free by Basketball Monster's own lineup
+  // for that day (Team Lineup Schedule, bbmlu:), as Yahoo's roster stands: starters no longer on your Yahoo roster or in an injured-list spot
+  // leave their spot free, your players fill spots by Yahoo's eligibility, the drop's spot counts as free. It is NOT a confirmed Yahoo-legal
+  // start: Yahoo's positions for a free agent aren't read (his are Basketball Monster's), and today isn't counted (his game may be locked,
+  // and an add may not be in place in time). Only days that lineup covers count; the line always gives the span counted.
   const START_SLOT = s => s && !/^(BN|IL)/.test(s);
   const eligOf = pos => { const e = new Set(['Util']); pos.forEach(p => { e.add(p); if (p === 'PG' || p === 'SG') e.add('G'); if (p === 'SF' || p === 'PF') e.add('F'); }); return e; };
   function fitsAll(players, slots) { const m = new Array(slots.length).fill(-1);
     const tryP = (i, seen) => { for (let j = 0; j < slots.length; j++) { if (seen[j] || !players[i].has(slots[j])) continue; seen[j] = true; if (m[j] < 0 || tryP(m[j], seen)) { m[j] = i; return true; } } return false; };
     for (let i = 0; i < players.length; i++) if (!tryP(i, new Array(slots.length).fill(false))) return false; return true; }
   function pickFacts(lg, M, id, drop) { const P = M && M.P[id]; if (!P) return null; const R = rangeOf(lg, M); const days = teamDays(P.t, R.from, R.to, lg);
-    const out = { games: days ? days.size : null, min: P.ros && Number.isFinite(P.ros.m) ? P.ros.m : null, legal: null, through: null, past: false };
+    const out = { games: days ? days.size : null, min: P.ros && Number.isFinite(P.ros.m) ? P.ros.m : null, minRos: R.hz !== 'ros', possible: null, from: null, through: null, past: false, yahooConfirmed: false };
     const l0 = leaguesKnown().find(x => x.league === lg); const lu = l0 && ST['bbmlu:' + l0.lid]; const sp = l0 && ST['ysetp:' + l0.lid]; const y = yrFor(lg);
-    const slots = ((sp && sp.slots) || []).filter(START_SLOT); if (!lu || !lu.days || !slots.length || !days) return out;
-    const ypos = {}; ((y && y.rows) || []).forEach(r => { const el = (r.elig || []).filter(START_SLOT); if (el.length) ypos[K(r.name)] = new Set(el); });
+    const slots = ((sp && sp.slots) || []).filter(START_SLOT); if (!lu || !lu.days || !slots.length || !days || !y || !y.rows) return out;
+    const yrow = {}; y.rows.forEach(r => { yrow[K(r.name)] = r; });
     const posOf = x => String((M.P[x] || {}).pos || '').toUpperCase().split(/[\s,/]+/).filter(Boolean);
-    const dropN = drop && M.P[drop] ? K(M.P[drop].n) : null; let n = 0, last = null;
-    Object.keys(lu.days).sort().filter(d => d >= R.from && (!R.to || d <= R.to)).forEach(d => { const day = lu.days[d]; if (!day || day.bad) return; last = d; if (!days.has(d)) return;
-      const st = (day.start || []).filter(x => String(x.id) !== String(drop) && K(x.name) !== dropN).map(x => ypos[K(x.name)] || eligOf(posOf(x.id)));
+    const dropN = drop && M.P[drop] ? K(M.P[drop].n) : null; const first = addDayS(R.from, 1); let n = 0, last = null, from = null;
+    Object.keys(lu.days).sort().filter(d => d >= first && (!R.to || d <= R.to)).forEach(d => { const day = lu.days[d]; if (!day || day.bad) return; from = from || d; last = d; if (!days.has(d)) return;
+      const st = (day.start || []).filter(x => String(x.id) !== String(drop) && K(x.name) !== dropN).map(x => ({ x, r: yrow[K(x.name)] })).filter(o => o.r && !/^IL/.test(o.r.slot || ''))
+        .map(o => { const el = (o.r.elig || []).filter(START_SLOT); return el.length ? new Set(el) : eligOf(posOf(o.x.id)); });
       if (fitsAll(st.concat([eligOf(posOf(id))]), slots)) n++; });
-    if (!last) return out; out.legal = n; out.through = last; out.past = !R.to || R.to > last; return out; }
-  const factsLine = f => !f ? '' : [f.games != null ? f.games + ' game' + (f.games === 1 ? '' : 's') : '', f.legal != null ? 'legal starts ' + f.legal + (f.past ? ' to ' + fmtD(f.through) : '') : '', f.min != null ? f.min.toFixed(1) + ' min' : ''].filter(Boolean).join(' · ');
+    if (!last) return out; out.possible = n; out.from = from; out.through = last; out.past = !R.to || R.to > last; return out; }
+  // one wording for phone and desktop (9.6.1): the span counted always shown; minutes named as rest of season beside a shorter range
+  const startsTxt = f => f && f.possible != null ? 'possible starts ' + f.possible + ' (' + fmtD(f.from) + (f.through !== f.from ? ' to ' + fmtD(f.through) : '') + ')' : '';
+  const minTxt = f => f && f.min != null ? f.min.toFixed(1) + (f.minRos ? ' min a game, rest-of-season projection' : ' min a game') : '';
+  const STARTS_NOTE = "Possible starts: days from tomorrow with an active spot Basketball Monster's lineup leaves free, on his Basketball Monster positions. Not confirmed against Yahoo's positions for him or game locks.";
+  const factsLine = (f, o) => !f ? '' : [!(o && o.noGames) && f.games != null ? f.games + ' game' + (f.games === 1 ? '' : 's') : '', startsTxt(f), minTxt(f)].filter(Boolean).join(' · ');
   // trades over (owner, 9 Dec): Rest of season (Find Trades, bbmtm:) or to the end of your fantasy playoffs (bbmtmH:<lid>.po), its own
   // list; asks from the deal builder and Create a trade go to Trade Monster on the period picked. Yahoo's own trade page stays on Rest of season.
   const TPZ = [['ros', 'Rest of season'], ['po', 'To end of playoffs']];
   const tpzOf = lg => S(lg).tpz === 'po' ? 'po' : 'ros';
   function tmFor(lg, M) { const pz = tpzOf(lg); if (pz === 'ros') return { tm: M && M.tm, pz };
     const l0 = leaguesKnown().find(x => x.league === lg); const H = l0 && (ST['bbmtmH:' + l0.lid] || {}).po;
-    return H && H.by && Object.keys(H.by).length ? { tm: H, pz } : { tm: null, pz, missing: H && H.err ? 'not read: ' + H.err : 'not read yet' }; }
+    if (!(H && H.by && Object.keys(H.by).length)) return { tm: null, pz, missing: H && H.err ? 'not read: ' + H.err : 'not read yet' };
+    // 9.6.1 review: only while its dates still match: started yesterday or today, ending on Yahoo's current playoff end
+    const pe = seasonState(lg).poEnd, p = H.period || {};
+    if (!pe || p.key !== 'po' || p.end !== pe || !(p.start >= addDayS(usTodayS(), -1))) return { tm: null, pz, missing: !pe ? 'waiting for your Yahoo playoff dates' : p.end !== pe ? 'read for playoffs ending ' + p.end + ', Yahoo now says ' + pe : 'not read yet today' };
+    return { tm: H, pz }; }
   function tpzSwitch(lg, M) { const f = tmFor(lg, M), p = f.tm && f.tm.period;
     return `<div class="card hzc"><div class="hzh"><b>Trades over</b>${f.missing ? `<span class="sub">To end of playoffs ${esc(f.missing)}: no swaps shown for it until it is</span>` : f.pz === 'po' && p ? `<span class="sub">${esc(fmtD(p.start))} to ${esc(fmtD(p.end))}</span>` : ''}</div><div class="seg pickseg hzseg">${TPZ.map(([k, t]) => `<button data-tpz="${k}" class="${f.pz === k ? 'on' : ''}" aria-pressed="${f.pz === k}">${t}</button>`).join('')}</div></div>`; }
   // projection revisions (owner, 9 Dec, decision E: a time reference is fine): Basketball Monster's rest-of-season numbers today against
-  // its oldest daily copy (up to a week back, bx rev). Games left fall as his team plays, so games count only when they moved by more or
-  // less than his team's games since. Shown as Basketball Monster's two numbers; never used in advice. null = nothing changed or one copy.
+  // its oldest daily copy (up to a week back, bx rev). Games left are Basketball Monster's raw numbers, with his team's scheduled games since
+  // beside them (games left fall as his team plays). Shown as Basketball Monster's two numbers; never used in advice. null = nothing changed or one copy.
   function revOf(lg, M, id) { const l0 = leaguesKnown().find(x => x.league === lg); const R = l0 && (ST['bx:' + l0.lid] || {}).rev; if (!R) return null;
     const days = Object.keys(R).sort(); if (days.length < 2) return null; const d0 = days[0], d1 = days[days.length - 1]; const a = R[d0][id], b = R[d1][id]; if (!a || !b) return null;
     const out = []; const P = M && M.P[id]; const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(v * 1000) / 1000;
     if (Number.isFinite(a.m) && Number.isFinite(b.m) && r1(a.m) !== r1(b.m)) out.push(['Minutes', r1(a.m).toFixed(1), r1(b.m).toFixed(1)]);
     const played = P ? teamGames(P.t, d0, addDayS(d1, -1), lg) : null;
-    if (Number.isFinite(a.g) && Number.isFinite(b.g) && played != null && a.g - played !== b.g) out.push(['Games left', a.g, b.g, played]);
+    // 9.6.1 review: Basketball Monster's raw games left whenever they changed, with his team's games since as context (never adjusted away)
+    if (Number.isFinite(a.g) && Number.isFinite(b.g) && a.g !== b.g) out.push(['Games left', a.g, b.g, played]);
     (M ? M.ctx.cats : Object.keys(b.st)).forEach(c => { const x = a.st[c], y = b.st[c]; if (!Number.isFinite(x) || !Number.isFinite(y)) return; const pc = /p$/.test(c) && c !== 'p';
       const f = pc ? r3 : r1; if (f(x) !== f(y)) out.push([NN(c), pc ? f(x).toFixed(3) : f(x).toFixed(1), pc ? f(y).toFixed(3) : f(y).toFixed(1)]); });
     return out.length ? { since: d0, to: d1, rows: out } : null; }
-  const revText = v => !v ? '' : 'Basketball Monster since ' + fmtD(v.since) + ': ' + v.rows.map(r => r[0].toLowerCase() + ' ' + r[1] + ' → ' + r[2] + (r[3] != null ? ' (his team has played ' + r[3] + ')' : '')).join(', ');
+  const revText = v => !v ? '' : 'Basketball Monster since ' + fmtD(v.since) + ': ' + v.rows.map(r => r[0].toLowerCase() + ' ' + r[1] + ' → ' + r[2] + (r[0] === 'Games left' ? (r[3] != null ? ' (his team has played ' + r[3] + ' since)' : ' (his team schedule since unknown)') : '')).join(', ');
   function hzSwitch(lg, M) { const f = faFor(lg, M), lab = k => (HZ.find(x => x[0] === k) || [])[1];
     return `<div class="card hzc"><div class="hzh"><b>Pickups over</b>${f.missing ? `<span class="sub">${esc(lab(f.hz))} ${esc(f.missing)}: nothing shown for this range until it is</span>` : f.used !== 'ros' ? `<span class="sub">${esc(f.F.start)} to ${esc(f.F.end)}</span>` : ''}</div><div class="seg pickseg hzseg">${HZ.map(([k, t]) => `<button data-hz="${k}" class="${f.hz === k ? 'on' : ''}" aria-pressed="${f.hz === k}">${t}</button>`).join('')}</div></div>`; }
   function boardFor(lg, punt) { const M = modelFor(lg); if (!M || !M.ctx.has.ros) return null; const k = boardKeep(lg, M); const FX = faFor(lg, M);
@@ -662,7 +675,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const yr = id => (M.yrank && M.yrank(id)) || null; const by = {};
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
         const listTs = (tm.read || {})[give] || (tm.batchRead || {})[give] || tm.ts;
-        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: tm.period && tm.period.start }) : null, ex = xs && xs.use ? x : null;
+        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: tm.period && tm.period.start, end: tm.period && tm.period.end }) : null, ex = xs && xs.use ? x : null;
           const pts = side => ex && ex.outlook && ex.outlook[side] ? Math.round((ex.outlook[side].after - ex.outlook[side].before) * 1000) / 10 : null;
           const you = ex ? ex.you : r.t1, them = ex ? ex.them : r.t2, at = ex ? ex.ts : listTs, how = ex ? 'Analyze Trade' : 'Find Trades', tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them).toFixed(1) + ' Win%');
@@ -1475,7 +1488,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           ${(() => { const t = revText(revOf(lg, M, x.id)); return t ? `<div class="sub">${esc(t)}.</div>` : ''; })()}
           <div class="sub">${P.ros && P.ros.g != null ? `${P.ros.g} games left projected for ${esc(sur(name))}` : ''}${D && D.ros && D.ros.g != null ? `, ${D.ros.g} for ${esc(sur(nm(drop)))}` : ''}.${P.rank ? ` Basketball Monster rank ${P.rank}.` : ''}${M.hot(name) ? ` <span class="plus">${esc(M.hot(name))}</span>.` : ''}</div>
           <div class="acts">${assess}${sel && bd.chosen ? '<button class="lnk" data-unplan>Back to the top pickup</button>' : !sel && (!B.open || you != null) ? `<button class="lnk" data-plan="${esc(name)}" data-pdrop="${esc(nm(drop))}">Plan this pickup instead</button>` : ''}${(() => { const u = yLink(lg, name); return u ? `<a class="lnk" href="${esc(u)}" target="_blank" rel="noopener">Open on Yahoo</a>` : ''; })()}</div>${resultNote}</div></details>`; };
-    h += `</div><div class="fapills">${[['all', 'All'], ['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centres']].map(([k, t]) => `<button data-fapos="${k}" class="glass${fp === k ? ' on' : ''}">${t}</button>`).join('')}</div><div class="card fal ftl"><div class="h"><span>Top free agents</span><span class="sub">${addsLeft}</span></div>${B.open ? '<div class="sub" style="margin:0 0 8px">An empty spot: each with his best drop (≥).</div>' : ''}`;
+    h += `</div><div class="fapills">${[['all', 'All'], ['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centres']].map(([k, t]) => `<button data-fapos="${k}" class="glass${fp === k ? ' on' : ''}">${t}</button>`).join('')}</div><div class="card fal ftl"><div class="h"><span>Top free agents</span><span class="sub">${addsLeft}</span></div>${B.open ? '<div class="sub" style="margin:0 0 8px">An empty spot: each with his best drop (≥).</div>' : ''}<div class="sub" style="margin:0 0 8px">${esc(STARTS_NOTE)}</div>`;
     h += shown.slice(0, 30).map(renderRow).join('') || `<div class="strnone">None of the listed free agents plays ${{ G: 'guard', F: 'forward', C: 'centre' }[fp]}.</div>`;
     if (shown.length > 30) h += `<details class="more" data-k="allfa"><summary>More pickups (${shown.length - 30})</summary>${shown.slice(30).map(renderRow).join('')}</details>`;
     const wk = H ? H.fas.slice(0, 5).filter(z => !(B.candidates || B.list).some(q => q.id === z.id) && M.P[z.id] && posOK(z.id)) : [];
@@ -2087,7 +2100,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
   window.SIXTH = { get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
-    yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
+    yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };
   $('setBtn').onclick = () => { if (!$('setPane')) { setOpen = true; render(); showSettings(true); return; } showSettings(!setOpen); };
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#setClose')) showSettings(false); });

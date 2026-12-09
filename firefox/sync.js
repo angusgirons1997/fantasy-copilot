@@ -879,10 +879,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const rn = rs.getAttribute('name');
     try {
       d = await postAt(TM, d, { __EVENTTARGET: rn, [rn]: null }, null, tag + ' date range');
+      // 9.6.1 review: the page must show date-range mode explicitly (Rest of Season present and unticked, both date fields), or nothing is asked
+      { const p0 = tmPeriod(d); if (p0.mode !== 'range' || !p0.start || !p0.end) throw new Error("Trade Monster didn't switch to a date range (" + (p0.mode === 'ros' ? 'Rest of Season still ticked' : p0.mode === 'unknown' ? 'no Rest of Season box' : 'no date fields') + ')'); }
       const bx0 = rangeBoxes(d); if (!bx0) throw new Error("Trade Monster's date range fields weren't found");
       const w = dateWriter(bx0[0].getAttribute('value'), start); if (!w) throw new Error("Trade Monster's date format wasn't recognised: " + bx0[0].getAttribute('value'));
       const dates = { [bx0[0].getAttribute('name')]: w(start), [bx0[1].getAttribute('name')]: w(end), [rn]: null };
-      const kept = r => { const b = rangeBoxes(r), on = rosBox(r); const ok = !!b && b[0].getAttribute('value') === w(start) && b[1].getAttribute('value') === w(end) && !(on && on.hasAttribute('checked'));
+      const kept = r => { const b = rangeBoxes(r), on = rosBox(r); const ok = !!b && !!on && !on.hasAttribute('checked') && b[0].getAttribute('value') === w(start) && b[1].getAttribute('value') === w(end);
         if (!ok) trace(tag, false, 'the page did not keep the date range ' + start + ' to ' + end); return ok; };
       return await fn(d, dates, kept);
     } finally { // owner's rule: Basketball Monster's settings are put back after every read
@@ -1150,13 +1152,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
             try { log('more free agents'); await put({ ['bbmfaX:' + y.lid]: Object.assign(await bbmFAsMore(y, fa1, all), { attempt: Date.now() }) }); }
             catch (e) { if (e.auth) throw e; trace('Free agents beyond Find Free Agents', false, e.message); await put({ ['bbmfaX:' + y.lid]: Object.assign({}, X0 || {}, { attempt: Date.now(), err: e.message }) }); } } }
         // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days, each re-read after 12 hours, one horizon per sync pass
-        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const due = [7, 14, 21, 'po'].filter(n => !H[n] || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
+        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const poEndNow = poEndOf(all['ysetp:' + y.lid], usToday()); const due = [7, 14, 21, 'po'].filter(n => !H[n] || (n === 'po' && H[n].end && poEndNow && H[n].end !== poEndNow) || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
             .sort((a, b) => ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
           if (due.length) { const n = due[0]; try { log(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days'); const r = await bbmFAsRange(y, n); const cur = ((await ST().get(hk))[hk]) || {};
               await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign(r, { attempt: Date.now() }) }) }); }
             catch (e) { if (e.auth) throw e; trace(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days', false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message }) }) }); } } }
         // Find Trades to the end of your fantasy playoffs (owner, 9 Dec: its own period beside Rest of Season), daily like Rest of Season
-        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}; if (!PH.po || Date.now() - (PH.po.attempted || PH.po.ts || 0) >= 24 * 3600e3) {
+        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}; const poEndT = poEndOf(all['ysetp:' + y.lid], usToday()); if (!PH.po || Date.now() - (PH.po.attempted || PH.po.ts || 0) >= 24 * 3600e3 || (PH.po.period && poEndT && PH.po.period.end !== poEndT)) {
             try { log('Find Trades to end of playoffs'); const r = await bbmTrades(y, undefined, PH.po, await resultInputs(), 'po'); await put({ [pk]: Object.assign({}, PH, { po: r }) }); }
             catch (e) { if (e.auth) throw e; trace('Find Trades to end of playoffs', false, e.message); await put({ [pk]: Object.assign({}, PH, { po: Object.assign({}, PH.po || {}, { attempted: Date.now(), err: e.message }) }) }); } } }
         if (old('bbmtm:' + y.lid, 24)) { try { log('Trade Monster'); const tm = await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }

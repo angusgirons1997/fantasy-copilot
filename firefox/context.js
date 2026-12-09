@@ -175,7 +175,7 @@
     if (o.listTs && !(x.ts > o.listTs)) return { use: false, why: 'older than the Find Trades read' };
     if (x.echo !== true) return { use: false, unconfirmed: true, why: 'not confirmed as the answer for this exact deal' };
     // the period asked about (owner, 9 Dec): Rest of Season, or to the end of your fantasy playoffs (o.period 'po', same start as the list)
-    if (o.period === 'po') { if (!x.period || x.period.key !== 'po' || x.period.mode !== 'range' || (o.start && x.period.start !== o.start)) return { use: false, unconfirmed: true, why: 'its analysis period is not confirmed as to the end of your playoffs' }; }
+    if (o.period === 'po') { if (!x.period || x.period.key !== 'po' || x.period.mode !== 'range' || !o.start || !o.end || x.period.start !== o.start || x.period.end !== o.end) return { use: false, unconfirmed: true, why: 'its analysis period is not confirmed as to the end of your playoffs' }; }
     else if (!x.period || x.period.mode !== 'ros') return { use: false, unconfirmed: true, why: 'its analysis period is not confirmed as rest of season' };
     const c = x.ctx; if (!c || !c.mine || !c.theirs || !c.tid) return { use: false, unknown: true, why: 'the rosters it was asked on are unknown' };
     if (c.moved) return { use: false, historical: true, why: 'a roster changed while it was being asked' };

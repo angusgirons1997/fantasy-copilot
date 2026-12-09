@@ -752,3 +752,39 @@ suffer. This supersedes every earlier "more automated requests need an owner dec
   minutes, per-game stats) for 8 days. `revOf`/`revText`: "Basketball Monster since <day>: minutes 28.1 → 31.4 …"; games left only when they
   moved by more or less than his team's games since. Shown in the pickup detail, phone player sheet, desktop card and Lineup panel. Display only.
 - Tests: t_horizon (playoff reads, copies), t_review (playoff trades, legal starts, revisions).
+
+## 9.6.1 correction pass (9 Dec 2026, released as 9.6.1)
+Supersedes the 9.6.0 notes above where they differ.
+- **Playoff answers:** a saved playoff answer is reused only when both its start and end dates equal the playoff list's
+  (`tmxState` needs `start` and `end`).
+- **Date-range mode:** `onRange` asks nothing until the page explicitly shows date-range mode (`tmPeriod` = range, with both dates).
+  Every answer must still show the Rest of Season box unticked, with our dates.
+- **Cached playoff lists:** these count only while their end date equals Yahoo's current playoff end and they started yesterday or
+  today (`faFor` 'po', `tmFor`). The sync re-reads them when Yahoo's end changes. The page names the mismatch.
+- **"Possible starts", not "legal starts":**
+  - a game day from tomorrow, with an active spot Basketball Monster's lineup leaves free;
+  - Yahoo's roster decides who holds a spot: starters no longer on it, or in an injured-list spot, leave theirs free;
+  - your players use Yahoo's eligibility, he uses Basketball Monster's positions.
+
+  `yahooConfirmed` is always false, because Yahoo's positions for free agents aren't read (no saved page to test against). Today is
+  never counted (locks, add timing). `STARTS_NOTE` says this once on each page.
+- **One wording, phone and desktop:** `factsLine` always gives the span counted ("possible starts 2 (Thu, 10 Dec to Sun, 13 Dec)").
+  Desktop calls the same function (`{ noGames: true }` beside its games column).
+- **Minutes:** shown as "min a game, rest-of-season projection" beside a 7/14/21-day or playoff range.
+- **Revisions:** Basketball Monster's raw games left are shown whenever they change, with "his team has played N since" beside them.
+  They are never adjusted away.
+- **Live check 9 Dec** (Mad dogs and friends, read-only): Find Free Agents, Find Trades, Analyze Add/Drop and Analyze Trade over
+  9 Dec to 21 Mar.
+  - All four kept the dates, with Rest of Season unticked. Selections echoed and results returned.
+  - Add Barlow / drop Brown: +1.0 (0.505 → 0.515).
+  - After unticking, Basketball Monster's own default range starts tomorrow and ends 11 Apr.
+  - The box was ticked again afterwards, and the league stayed on Mad dogs and friends.
+- **Performance stream:**
+  - The first completed weekly report (week 6) matches Yahoo's own totals: 5-4-0 and 6-5-0.
+  - Weeks 5–6 are "incomplete" because daily results start on 2 Dec and only pre-final lineup reads exist for some days.
+  - Candidate snapshots and decision events are 0. The journal only records when a page draws in Firefox on the PC; phone views are
+    never recorded. This is an open owner decision.
+  - IR-001 now records 9.5.0 as released.
+- **Tests:**
+  - t_review: one block per correction (1, 3–7);
+  - t_horizon: correction 2.

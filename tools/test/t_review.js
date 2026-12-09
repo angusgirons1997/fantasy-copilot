@@ -143,45 +143,83 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
     return S.bbmBoard({ open: 1, rosOnly: false, mine: B.mine, keep: new Set() }, M, fas, { [id]: { delta: 0.05, echo: true } }, M.fa).candidates.find(x => x.id === id); });
   assert.ok(o.you == null && o.ros == null, 'plain add with no period: ' + JSON.stringify(o));
   console.log('✓ horizon integrity: an extra free agent row or a plain add with no confirmed rest-of-season period ranks nothing');
-  // 9.6.0 (owner, 9 Dec): trades over the end of your fantasy playoffs, its own list and its own saved answers
+  // 9.6.0 / 9.6.1: trades over the end of your fantasy playoffs, its own list and its own saved answers
   const poP = { mode: 'range', key: 'po', start: '2026-11-23', end: '2027-03-21', asked: '2026-11-23' };
-  const poList = s => { s['sset:' + lg].tpz = 'po'; s['bbmtmH:1'] = { po: Object.assign(JSON.parse(JSON.stringify(s['bbmtm:1'])), { period: poP }) }; s['bbmtmH:1'].po.by[tmGive][0].t1 = 6; };
+  const poList = (s, per) => { s['sset:' + lg].tpz = 'po'; s['bbmtmH:1'] = { po: Object.assign(JSON.parse(JSON.stringify(s['bbmtm:1'])), { period: per || poP }) }; s['bbmtmH:1'].po.by[tmGive][0].t1 = 6; };
+  const poAns = per => ({ ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: per, ctx: tmxCtx(base, tget) });
+  const youOn = S => { const T = S.tmDeals(lg, S.modelFor(lg)); return T ? T.by[tmGive].all.find(d => d.id === tget).you : null; };
   o = await get(s => { s['sset:' + lg].tpz = 'po'; }, S => { const M = S.modelFor(lg); return { td: S.tmDeals(lg, M), f: S.tmFor(lg, M) }; });
   assert.ok(o.td === null && /not read/.test(o.f.missing), 'playoff list not read: ' + JSON.stringify(o.f));
-  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget]: { ts: tts + 3600e3, you: 17.4, them: 4, u: 'pp', team: 'Team C', echo: true, period: { mode: 'ros' }, ctx: tmxCtx(base, tget) } }; },
-    S => { const T = S.tmDeals(lg, S.modelFor(lg)); return { pz: T.pz, you: T.by[tmGive].all.find(d => d.id === tget).you }; });
-  assert.deepStrictEqual(o, { pz: 'po', you: 6 }, 'a rest-of-season answer never stands in for the playoff list: ' + JSON.stringify(o));
-  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: poP, ctx: tmxCtx(base, tget) } }; },
-    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
-  assert.strictEqual(o, 2.5, 'a playoff answer for the same dates is used on the playoff list');
-  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: Object.assign({}, poP, { start: '2026-11-20' }), ctx: tmxCtx(base, tget) } }; },
-    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
-  assert.strictEqual(o, 6, 'a playoff answer over other dates is not used');
-  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget + '@po']: { ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: poP, ctx: tmxCtx(base, tget) } }; },
-    S => S.tmDeals(lg, S.modelFor(lg)).by[tmGive].all.find(d => d.id === tget).you);
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget]: Object.assign(poAns({ mode: 'ros' }), { you: 17.4 }) }; }, youOn);
+  assert.strictEqual(o, 6, 'a rest-of-season answer never stands in for the playoff list');
+  o = await get(s => { s['tmx:1'] = { [tmGive + '>' + tget + '@po']: poAns(poP) }; }, youOn);
   assert.strictEqual(o, 4, 'a playoff answer never stands in for rest of season');
-  console.log('✓ trades to the end of your playoffs: own list, own answers (same dates only), never mixed with rest of season');
-  // legal starts (decision C): only active spots Basketball Monster's own lineup leaves free; minutes are its rest-of-season number
+  console.log('✓ playoff trades: own list, never mixed with rest-of-season answers either way');
+  // correction 1: a saved playoff answer is reused only when BOTH its start and its end match the list's
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: poAns(poP) }; }, youOn);
+  assert.strictEqual(o, 2.5, 'same start and end: used');
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: poAns(Object.assign({}, poP, { start: '2026-11-22' })) }; }, youOn);
+  assert.strictEqual(o, 6, 'other start: not used');
+  o = await get(s => { poList(s); s['tmx:1'] = { [tmGive + '>' + tget + '@po']: poAns(Object.assign({}, poP, { end: '2027-03-28' })) }; }, youOn);
+  assert.strictEqual(o, 6, 'other end: not used');
+  const ctxW = { CTX: null }; await get(() => {}, (S, s, w) => { ctxW.CTX = w.CTX; });
+  assert.strictEqual(ctxW.CTX.tmxState(poAns(poP), { period: 'po', sigs: null }).use, false, 'no list dates given: never used');
+  console.log('✓ correction 1: a playoff answer is reused only when both its start and end dates match the list');
+  // correction 3: cached playoff lists only while they match Yahoo's current playoff settings
+  o = await get(s => { poList(s, Object.assign({}, poP, { end: '2027-03-28' })); }, S => { const M = S.modelFor(lg); return { td: S.tmDeals(lg, M), f: S.tmFor(lg, M) }; });
+  assert.ok(o.td === null && /ending 2027-03-28, Yahoo now says 2027-03-21/.test(o.f.missing), 'trade list for other playoff dates: ' + JSON.stringify(o.f.missing));
+  o = await get(s => { poList(s, Object.assign({}, poP, { start: '2026-11-21' })); }, S => S.tmFor(lg, S.modelFor(lg)).missing);
+  assert.ok(/not read yet today/.test(o), 'trade list started two days ago: ' + o);
+  o = await get(s => { poList(s); s['ysetp:1'].poEndText = ''; }, S => S.tmFor(lg, S.modelFor(lg)).missing);
+  assert.ok(/waiting for your Yahoo playoff dates/.test(o), 'no Yahoo playoff dates: ' + o);
+  const faPo = (end) => s => { s['sset:' + lg].hz = 'po'; s['bbmfaH:1'] = { po: { ts: Date.parse('2026-11-23T21:00:00Z'), days: 'po', start: '2026-11-23', end, period: Object.assign({}, poP, { end }), by: JSON.parse(JSON.stringify(s['bbmfa:1'].by)), read: {} } }; };
+  o = await get(faPo('2027-03-28'), S => S.faFor(lg, S.modelFor(lg)));
+  assert.ok(o.F === null && /Yahoo now says 2027-03-21/.test(o.missing), 'pickup list for other playoff dates: ' + o.missing);
+  o = await get(faPo('2027-03-21'), S => !!S.faFor(lg, S.modelFor(lg)).F);
+  assert.ok(o, 'pickup list matching Yahoo is used');
+  console.log("✓ correction 3: cached playoff lists (pickups and trades) are used only while they match Yahoo's current playoff dates");
+  // correction 4: possible starts, not Yahoo-legal ones; Yahoo's roster decides which starters hold a spot; today never counted
   const ros = base['bx:1'].views.ros; const byPos = p => Object.keys(ros).filter(id => ros[id].pos === p && id !== fa0);
+  const yNames = new Set(base['yr:1'].rows.map(r => r.name));
   const ten = [byPos('PG')[0], byPos('SG')[0], byPos('PG')[1], byPos('SF')[0], byPos('PF')[0], byPos('SF')[1], ...byPos('C').slice(0, 4)];
   assert.ok(ten.every(Boolean), 'fixture has players for every spot');
   const week = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
+  const onRoster = (s, ids) => { ids.forEach(id => { if (!yNames.has(ros[id].n)) s['yr:1'].rows.push({ pid: id, name: ros[id].n, slot: 'BN', elig: [], team: ros[id].t, pos: ros[id].pos, hasGame: true, inj: '' }); }); };
   const lu = start => ({ ts: Date.parse('2026-11-23T20:00:00Z'), days: Object.fromEntries(week.map(d => [d, { start: start.map(id => ({ id, name: ros[id].n })), bench: [], out: [] }])) });
-  o = await get(s => { s['bbmlu:1'] = lu(ten); }, S => S.pickFacts(lg, S.modelFor(lg), fa0, null));
-  assert.ok(o.legal === 0 && o.through === '2026-11-29' && o.past === true && o.min === ros[fa0].m, 'every spot taken: ' + JSON.stringify(o));
-  o = await get(s => { s['bbmlu:1'] = lu([]); }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: S.teamGames(ros[fa0].t, '2026-11-23', '2026-11-29', lg) }));
-  assert.ok(o.f.legal === o.g && o.g > 0, 'every spot free: legal starts = his team games read: ' + JSON.stringify(o));
-  o = await get(s => { s['bbmlu:1'] = lu([]); s['bbmlu:1'].days['2026-11-24'].bad = 'count mismatch'; }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: S.teamGames(ros[fa0].t, '2026-11-23', '2026-11-29', lg) - S.teamGames(ros[fa0].t, '2026-11-24', '2026-11-24', lg) }));
-  assert.strictEqual(o.f.legal, o.g, 'an unreadable lineup day never counts');
-  console.log('✓ legal starts: none when Basketball Monster fills every spot, every game day when none are filled, unreadable days skipped; minutes as Basketball Monster gives them');
-  // projection revisions (decision E): Basketball Monster's own two numbers, games only when they moved by more than his team's games
-  const rev = (g1, m1) => s => { const a = ros[fa0]; s['bx:1'].rev = { '2026-11-16': { [fa0]: { g: 60, m: 30, st: { p: 20, fgp: 0.45 } } }, '2026-11-23': { [fa0]: { g: g1, m: m1, st: { p: 22, fgp: 0.45 } } } }; void a; };
-  o = await get(s => {}, S => S.teamGames(ros[fa0].t, '2026-11-16', '2026-11-22', lg)); const played = o;
-  o = await get(rev(60 - played - 1, 32.5), S => S.revOf(lg, S.modelFor(lg), fa0));
-  assert.ok(o && o.since === '2026-11-16' && o.rows.some(r => r[0] === 'Minutes' && r[1] === '30.0' && r[2] === '32.5') && o.rows.some(r => r[0] === 'Games left' && r[3] === played) && o.rows.some(r => r[1] === '20.0' && r[2] === '22.0') && !o.rows.some(r => r[1] === '0.450'), 'revision: ' + JSON.stringify(o));
+  const tg = S => S.teamGames(ros[fa0].t, '2026-11-24', '2026-11-29', lg);
+  o = await get(s => { onRoster(s, ten); s['bbmlu:1'] = lu(ten); }, S => S.pickFacts(lg, S.modelFor(lg), fa0, null));
+  assert.ok(o.possible === 0 && o.from === '2026-11-24' && o.through === '2026-11-29' && o.yahooConfirmed === false, 'every spot taken: ' + JSON.stringify(o));
+  o = await get(s => { s['bbmlu:1'] = lu([]); }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: tg(S) }));
+  assert.ok(o.f.possible === o.g && o.g > 0, 'every spot free, today not counted: ' + JSON.stringify(o));
+  o = await get(s => { s['bbmlu:1'] = lu(ten); }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: tg(S) }));
+  assert.strictEqual(o.f.possible, o.g, "starters not on your Yahoo roster don't hold a spot");
+  o = await get(s => { onRoster(s, ten); s['yr:1'].rows.find(r => r.name === ros[ten[6]].n).slot = 'IL'; s['bbmlu:1'] = lu(ten); }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: tg(S) }));
+  assert.strictEqual(o.f.possible, o.g, 'a starter in a Yahoo injured-list spot leaves his spot free');
+  o = await get(s => { s['bbmlu:1'] = lu([]); s['bbmlu:1'].days['2026-11-25'].bad = 'count mismatch'; }, S => ({ f: S.pickFacts(lg, S.modelFor(lg), fa0, null), g: tg(S) - S.teamGames(ros[fa0].t, '2026-11-25', '2026-11-25', lg) }));
+  assert.strictEqual(o.f.possible, o.g, 'an unreadable lineup day never counts');
+  o = await get(() => {}, S => S.STARTS_NOTE); assert.ok(/Not confirmed against Yahoo/.test(o));
+  console.log("✓ correction 4: possible starts (not Yahoo-confirmed), Yahoo's roster and injured-list spots decide who holds a spot, today and unreadable days not counted");
+  // correction 5: one wording with the span counted, phone and desktop alike
+  o = await get(s => { s['bbmlu:1'] = lu([]); }, S => { const f = S.pickFacts(lg, S.modelFor(lg), fa0, null); return { a: S.factsLine(f), b: S.factsLine(f, { noGames: true }) }; });
+  assert.ok(/possible starts \d+ \(Tue, 24 Nov to Sun, 29 Nov\)/.test(o.a) && o.b.includes(o.a.match(/possible starts [^·]+/)[0].trim()), 'span: ' + JSON.stringify(o));
+  const deskSrc = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/desk.js'), 'utf8');
+  assert.ok(!/legal starts|possible starts '/.test(deskSrc) && /S\.factsLine\(S\.pickFacts/.test(deskSrc), 'desktop words come from the same function');
+  console.log('✓ correction 5: the span counted is in the one line phone and desktop both use');
+  // correction 6: minutes named as rest of season beside a shorter range
+  o = await get(s => { s['bbmlu:1'] = lu([]); s['sset:' + lg].hz = '7'; }, S => S.factsLine(S.pickFacts(lg, S.modelFor(lg), fa0, null)));
+  assert.ok(/min a game, rest-of-season projection/.test(o), '7 days: ' + o);
+  o = await get(s => { s['bbmlu:1'] = lu([]); }, S => S.factsLine(S.pickFacts(lg, S.modelFor(lg), fa0, null)));
+  assert.ok(/min a game/.test(o) && !/rest-of-season projection/.test(o), 'rest of season: ' + o);
+  console.log('✓ correction 6: minutes say rest-of-season projection beside a 7/14/21-day or playoff range');
+  // correction 7: Basketball Monster's raw games left whenever they change, with his team's games since beside them
+  const rev = (g1, m1) => s => { s['bx:1'].rev = { '2026-11-16': { [fa0]: { g: 60, m: 30, st: { p: 20, fgp: 0.45 } } }, '2026-11-23': { [fa0]: { g: g1, m: m1, st: { p: 22, fgp: 0.45 } } } }; };
+  const played = await get(() => {}, S => S.teamGames(ros[fa0].t, '2026-11-16', '2026-11-22', lg));
+  o = await get(rev(60 - played - 1, 32.5), S => ({ v: S.revOf(lg, S.modelFor(lg), fa0), t: S.revText(S.revOf(lg, S.modelFor(lg), fa0)) }));
+  assert.ok(o.v.since === '2026-11-16' && o.v.rows.some(r => r[0] === 'Minutes' && r[1] === '30.0' && r[2] === '32.5') && o.v.rows.some(r => r[1] === '20.0' && r[2] === '22.0') && !o.v.rows.some(r => r[1] === '0.450'), 'revision: ' + JSON.stringify(o.v));
+  assert.ok(o.t.includes('games left 60 → ' + (60 - played - 1) + ' (his team has played ' + played + ' since)'), o.t);
   o = await get(rev(60 - played, 30), S => S.revOf(lg, S.modelFor(lg), fa0));
-  assert.ok(o && !o.rows.some(r => r[0] === 'Games left' || r[0] === 'Minutes'), 'games falling by his team schedule is not a revision: ' + JSON.stringify(o));
+  assert.ok(o && o.rows.some(r => r[0] === 'Games left' && r[1] === 60 && r[2] === 60 - played && r[3] === played), 'raw games kept even when they match the schedule: ' + JSON.stringify(o));
   o = await get(s => { s['bx:1'].rev = { '2026-11-23': { [fa0]: { g: 60, m: 30, st: {} } } }; }, S => S.revOf(lg, S.modelFor(lg), fa0));
   assert.strictEqual(o, null, 'one copy: no revision');
-  console.log('✓ projection revisions: Basketball Monster then and now, games only past his team schedule, nothing with one copy');
+  console.log("✓ correction 7: raw games left kept whenever they change, his team's games since beside them; nothing with one copy");
 })().catch(e => { console.error(e); process.exit(1); });

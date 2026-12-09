@@ -788,3 +788,39 @@ Supersedes the 9.6.0 notes above where they differ.
 - **Tests:**
   - t_review: one block per correction (1, 3–7);
   - t_horizon: correction 2.
+
+## 9.6.2 overnight review fixes (10 Dec 2026, released as 9.6.2)
+
+Source: the overnight research handoff (C03, AU-003, CR-003). The research register is the owner's private ChatGPT page.
+
+- **C03, each Find Trades list keeps its own window:**
+  - Every player's list carries the period it was read on (`periodBy`; `samePeriod` and `periodOf` in sync.js).
+  - When a re-read fails, his old list is kept only if its window is exactly this read's (a date range needs the same key, start and
+    end). It keeps its original read time.
+  - Otherwise the old list is dropped (`coverage.dropped`), and a date-range list with no window recorded is never kept.
+  - `tmDeals` (playoff list only) hides a player whose window differs from the list's. No saved exact answer stands in for him, and
+    `tmxState` gets his own dates.
+  - Playoff lists saved before this have no windows: their swaps stay hidden until the next daily read.
+  - Test: t_c03.
+- **Background decision snapshots** (owner, 10 Dec: "move to background"):
+  - After every PC sync, `EVHOOK('background')` → `JOURNAL.onBackground` records what Find Free Agents tested for each league
+    (`storeModel`: stored lists, BBM rest-of-season values, protections; the free-agent pool comes from league rosters).
+  - It is an `evaluated` event, never `displayed`, so it never counts as exposure. Same content = the same snapshot.
+  - The isolation test now allows five write-only hook statements.
+  - Test: t_perf_background.
+- **AU-003, exposure timing** (`reconcile` in journal.js):
+  - Yahoo's listed time is in an unknown time zone, so a transaction lies between its listed time at UTC+14 and the first sync that
+    saw it.
+  - Shown before that window, or before the owner's own click or Yahoo add-page selection = `pre-action` (the only kind
+    `displayedBefore` counts). Shown inside the window = `timing-unresolved`. Shown after = `retrospective` (an association only).
+  - A click after Yahoo already listed the move is never linked to it.
+  - The report's D02 counts these.
+- **CR-003, joint replay coverage** (`evaluateJoint`):
+  - Every confirmed move handed in is either included or excluded with a reason (`coverage`).
+  - One listed in the matchup (or the day before) with no known effective date makes the joint replay "incomplete", never complete
+    without it. The report also passes undated moves listed in the matchup.
+- **Real data, 10 Dec:**
+  - Both leagues' one move (30 Nov) had no Sixth Man display, so the exposure split changes nothing there.
+  - No joint replay yet: weeks 5–6 are incomplete; week 7 (7–13 Dec) is the first one that can be.
+  - Background snapshots on the real store: 300 and 360 tested pairs, no errors.
+- **Register:** IR-002.

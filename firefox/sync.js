@@ -678,7 +678,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (pkey !== 'po') return tradesOn(await bbmOpen(TM, y0.league, 'Trade Monster'), {}, (pg, id) => rosKept(pg, 'Trade Monster ' + id), ROS(), max, previous, inputs, 'Trade Monster');
     const P = await poRange(y0.lid);
     return onRange(y0, P.start, P.end, 'Find Trades to end of playoffs', (d, dates, kept) => tradesOn(d, dates, pg => kept(pg), P.period, max, previous, inputs, 'Find Trades to end of playoffs')); }
-  async function tradesOn(d0, dates, kept, period, max, previous, inputs, tag) { const out = {}, read = {}, batchRead = {}, inputsBy = {}, pending = [];
+  // one window per player (C03, 10 Dec): a player's list keeps the period it was read on (periodBy). A failed re-read keeps his old
+  // list only when that window is the same as this read's (same mode; a date range needs both dates, equal); otherwise it is dropped.
+  const samePeriod = (a, b) => !!a && !!b && a.mode === b.mode && (a.mode !== 'range' || (!!a.start && !!a.end && a.key === b.key && a.start === b.start && a.end === b.end));
+  // the window a stored list's player was read on: his own periodBy; a list saved before 9.6.2 has none, so only a Rest of Season list
+  // (its key never holds another period; one saved before 9.6.0 has no period at all, and only Rest of Season lists existed then) falls
+  // back to Rest of Season; a date-range list without it has no provenance
+  const periodOf = (tm, id) => { const p = tm && tm.periodBy && tm.periodBy[id]; if (p) return p; return tm && !tm.periodBy && (!tm.period || tm.period.mode === 'ros') ? { mode: 'ros' } : null; };
+  async function tradesOn(d0, dates, kept, period, max, previous, inputs, tag) { const out = {}, read = {}, batchRead = {}, inputsBy = {}, periodBy = {}, pending = [], dropped = [];
     // your players as Trade Monster lists them (best first); the first few are the ones worth asking about
     const mine = [...d0.querySelectorAll('select[name^="DD1"]')].map(s => s.getAttribute('name').slice(3)).filter(x => /^\d+$/.test(x)).slice(0, max || undefined); // every player (owner's review, 25 Nov: the old cap of 16 left the ones you'd shop unread)
     if (!mine.length) throw new Error('No roster players were available to check');
@@ -686,20 +693,21 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     for (const id of mine) {
       try {
         const pg = await postAt(TM, d0, Object.assign({ ['DD1' + id]: 'Trade', DD2: '0' }, dates), ['FINDTRADES', 'Find Trades'], tag + ' ' + id); const r = kept(pg, id) ? parseTM(pg) : null;
-        if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; continue; }
+        if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; periodBy[id] = period; continue; }
       } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); }
       pending.push(id);
       if (!old.by || !Array.isArray(old.by[id])) continue;
-      out[id] = old.by[id];
+      const was = periodOf(old, id); if (!samePeriod(was, period)) { dropped.push(id); continue; } // another window, or none recorded: never filed under this one
+      out[id] = old.by[id]; periodBy[id] = was;
       if (old.read && old.read[id]) read[id] = old.read[id];
       else batchRead[id] = (old.batchRead || {})[id] || old.ts;
       if (old.inputsBy && old.inputsBy[id]) inputsBy[id] = old.inputsBy[id];
     }
     const fresh = mine.length - pending.length, retained = pending.filter(id => Object.hasOwn(out, id)).length;
-    trace(tag, fresh > 0, fresh + ' of ' + mine.length + ' players' + (period.mode === 'range' ? ', ' + period.start + ' to ' + period.end : ''));
+    trace(tag, fresh > 0, fresh + ' of ' + mine.length + ' players' + (period.mode === 'range' ? ', ' + period.start + ' to ' + period.end : '') + (dropped.length ? ', ' + dropped.length + ' old lists dropped (another period)' : ''));
     const attempted = Date.now();
-    return { ts: fresh ? attempted : old.ts, attempted, period, by: out, read, batchRead, inputsBy,
-      coverage: { expected: mine.length, fresh, retained, pending } };
+    return { ts: fresh ? attempted : old.ts, attempted, period, periodBy, by: out, read, batchRead, inputsBy,
+      coverage: { expected: mine.length, fresh, retained, pending, dropped } };
   }
   // Trade Monster's "Analyze Trade" for one deal (the Yahoo trade card): both teams' Win% before and after, as category matchups
   // in Win% points, and Basketball Monster's own category gains (its "Gains" row: what you get less what you give, in its values)
@@ -1317,7 +1325,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     lockBy = opt.by || 'panel'; await put({ syncLock: { ts: Date.now(), by: lockBy } });
     try { const res = await syncAll(ls, mode, onStep);
       // Performance phase: copy what this sync read into the evidence archive (no extra reads; a failure never stops the sync)
-      if (root.EVID && root.EVID.local && root.EVID.local()) { try { await root.EVID.afterSync(await ST().get(null), put); } catch (e) { /* recorded in evhealth */ } }
+      if (root.EVID && root.EVID.local && root.EVID.local()) { try { const all1 = await ST().get(null); await root.EVID.afterSync(all1, put);
+        // the decision snapshot in the background (owner, 10 Dec): what Find Free Agents tested, each league, whether or not a page opens
+        if (root.EVHOOK) ls.forEach(l => { root.EVHOOK('background', { all: all1, lid: l.lid }); }); } catch (e) { /* recorded in evhealth */ } }
       if (mode === 'full' || !all.bbmnews || Date.now() - all.bbmnews.ts > 30 * 60e3) { TR = []; try { await put({ bbmnews: await bbmNews(all.bbmnews) }); } catch (e) { trace('BBM player news', false, e.message); } await put({ bbmnewsTrace: TR }); TR = null; }
       if (mode === 'full') { const o = {}; res.forEach(r => { if (r.ok) o['fullsync:' + r.lid] = Date.now(); }); await put(o); try { const a0 = await ST().get(null); const t = selfTest(a0, ls); await put({ selftest: t });
           // a read that has just started failing (usually Yahoo or Basketball Monster changed a page): say so once, straight away
@@ -1327,5 +1337,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

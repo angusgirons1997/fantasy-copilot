@@ -75,8 +75,32 @@ function ownerEvent(lid, kind, data) { if (!OWNER_KINDS.includes(kind)) throw ne
 function onLineupSet(d) { const at = now(); return q(() => AR.put([{ type: 'event', lid: d.lid, key: 'lineupset|' + d.id, source: 'sixthman-ui', observedAt: at,
   payload: { kind: 'lineup-set', runId: String(d.id), days: (d.days || []).map(x => ({ date: x.date, start: x.start || [], bench: x.bench || [], before: (x.before || []).map(r => ({ pid: r.pid || null, name: r.name, slot: r.slot, locked: !!r.locked, hasGame: !!r.hasGame, inj: r.inj || '', elig: r.elig || [] })) })) } }])); }
 function hook(kind, d) { try { if (!AR) { const L = EV.local && EV.local(); if (!L) return; AR = L; }
-    if (kind === 'shown') return onShown(d); if (kind === 'lineupSet') return onLineupSet(d); if (kind === 'yahooPage') return onYahooPage(d);
+    if (kind === 'shown') return onShown(d); if (kind === 'lineupSet') return onLineupSet(d); if (kind === 'yahooPage') return onYahooPage(d); if (kind === 'background') return onBackground(d.all, d.lid);
   } catch (e) { errors++; } }
+// ---- background snapshots (owner, 10 Dec: "move to background"): after each sync on the PC, what Find Free Agents tested is recorded
+// from the stored lists, whether or not a page was opened (phone views were never recorded). It is NOT an exposure: the event is
+// 'evaluated', never 'displayed', so nothing here can count as advice the owner saw. Same content = the same snapshot (hash). ----
+function storeModel(all, lid) { const F = all['bbmfa:' + lid]; const V = ((all['bx:' + lid] || {}).views || {}).ros; if (!F || !F.by || !V) return null;
+  const key = (root.NAMES && root.NAMES.key) || (s => String(s || '').toLowerCase()); const byName = {}; const P = {};
+  Object.entries(V).forEach(([id, v]) => { P[id] = { n: v.n, t: v.t, pos: v.pos, ros: { lv: v.lv, g: v.g } }; if (v.n) byName[key(v.n)] = id; });
+  const find = n => byName[key(n)] || null; const y = all['yr:' + lid] || {}; const sc = all['lgscan:' + lid] || {}; const tr = (all['ytrend:' + lid] || {}).players || {};
+  const yidOf = {}; (sc.teams || []).forEach(t => Object.entries(t.yids || {}).forEach(([n, yy]) => { const id = find(n); if (id) yidOf[id] = yy; }));
+  Object.entries(all.yidmap || {}).forEach(([yy, id]) => { if (!yidOf[id]) yidOf[id] = yy; }); Object.entries(tr).forEach(([n, v]) => { const id = v && v.yid && find(n); if (id && !yidOf[id]) yidOf[id] = v.yid; });
+  (y.rows || []).forEach(r => { const id = find(r.name); if (id && r.pid && !yidOf[id]) yidOf[id] = String(r.pid); });
+  const mine = [...new Set((y.rows || []).map(r => find(r.name)).filter(Boolean).concat(Object.keys(F.by)))];
+  const sset = all['sset:' + y.league] || {}; const keep = new Set((sset.protect || []).map(find).filter(Boolean));
+  const rostered = new Set(); (sc.teams || []).forEach(t => (t.players || []).forEach(n => rostered.add(key(n)))); (y.rows || []).forEach(r => rostered.add(key(r.name)));
+  const pool = new Set(Object.keys(V).filter(id => !rostered.has(key(V[id].n))));
+  const M = { P, yid: id => yidOf[id] || null, trend: n => { const t = Object.entries(tr).find(([m]) => key(m) === key(n)); return t ? t[1] : null; } };
+  const B = { bbm: true, mine: mine.map(id => ({ id })), keep, pool, open: 0, coverage: F.coverage || null, hz: { used: 'ros', F } };
+  return { lid, M, B, y, sset, bar: sset.pick99 != null ? +sset.pick99 : null, displayed: [] }; }
+function onBackground(all, lid) { try { if (!AR) { const L = EV.local && EV.local(); if (!L) return null; AR = L; } const d = storeModel(all, lid); if (!d) return null;
+    const snap = candidateSnapshot(d); snap.surfaceKind = 'pickup-background'; snap.coverage.incomplete.push('pool-from-league-rosters');
+    const h = EV.hash(snap); const at = now();
+    return q(() => AR.put([
+      { type: 'candidates', lid, key: h, source: 'bbm-find-free-agents', observedAt: at, effectiveAt: null, completeness: 'partial', reason: snap.coverage.incomplete.join(','), payload: snap },
+      { type: 'event', lid, key: 'evaluated|background|' + h, source: 'sixthman-background', observedAt: at, payload: { kind: 'evaluated', surface: 'background', snapshot: h, readTs: (d.B.hz.F || {}).ts || null, pairs: snap.evaluated.length } }])); }
+  catch (e) { errors++; return null; } }
 // clicks on any Yahoo add link in an add-on page (phone page has no archive, so nothing happens there)
 function listen(doc) { if (!doc || !doc.addEventListener) return; doc.addEventListener('click', e => { try {
   const a = e.target && e.target.closest && e.target.closest('a[href*="/addplayer"]'); if (!a) return; const m = (a.getAttribute('href') || '').match(/\/nba\/(\d+)\/addplayer\?(?:.*&)?apid=(\d+)/); if (!m) return;
@@ -91,7 +115,7 @@ function reconcile(docs, opt) { opt = opt || {}; const latest = d => d.revs[d.re
   leagues.forEach(lid => { const of = t => docs.filter(d => d.type === t && d.lid === lid);
     const tid = (of('roster').map(d => latest(d).payload.tid).filter(Boolean)[0]) || (opt.tid && opt.tid[lid]) || null; if (!tid) return;
     // one Yahoo transaction = the add and drop rows with the same team, date and minute
-    const groups = {}; of('transaction').forEach(d => { const p = latest(d).payload; if (String(p.tid) !== String(tid)) return; const g = p.listedDate + '|' + p.mins; (groups[g] = groups[g] || { listedDate: p.listedDate, mins: p.mins, adds: [], drops: [], keys: [] }); groups[g].keys.push(d.key);
+    const groups = {}; of('transaction').forEach(d => { const p = latest(d).payload; if (String(p.tid) !== String(tid)) return; const g = p.listedDate + '|' + p.mins; (groups[g] = groups[g] || { listedDate: p.listedDate, mins: p.mins, adds: [], drops: [], keys: [], seen: Infinity }); groups[g].keys.push(d.key); groups[g].seen = Math.min(groups[g].seen, d.revs[0].observedAt || Infinity);
       if (p.kind === 'add') groups[g].adds.push(p); else if (p.kind === 'drop') groups[g].drops.push(p); });
     const ev = of('event').map(d => ({ key: d.key, at: latest(d).observedAt, p: latest(d).payload }));
     const clicks = ev.filter(e => e.p.kind === 'clicked'), sel = ev.filter(e => e.p.kind === 'selected'), shown = ev.filter(e => e.p.kind === 'displayed');
@@ -104,16 +128,28 @@ function reconcile(docs, opt) { opt = opt || {}; const latest = d => d.revs[d.re
       if (g.adds.length > 1) { out.ambiguous.push({ lid, reason: 'several adds in one transaction', tx: g }); return; }
       const add = g.adds[0], drop = g.drops.length === 1 ? g.drops[0] : null; if (g.drops.length > 1) { out.ambiguous.push({ lid, reason: 'several drops in one transaction', tx: g }); return; }
       // the date Yahoo lists (time zone of the page unknown): a click or selection counts if it came no later than that day and within 3 days before
-      const near = e => { const d0 = dayOf(e.at); const gap = dd(g.listedDate, d0); return gap >= -1 && gap <= 3; };
+      // when it happened (AU-003, 10 Dec): Yahoo lists a date and a time of day in a time zone we don't know, so the transaction lies
+      // between that time at UTC+14 (earliest) and the first sync that saw it on Yahoo's transactions page (latest; or that time at UTC−12)
+      const t0 = Date.parse(g.listedDate + 'T00:00:00Z'), earliest = t0 + (Number.isFinite(g.mins) ? g.mins : 0) * 60e3 - 14 * 3600e3;
+      const latest = Math.min(Number.isFinite(g.seen) ? g.seen : Infinity, t0 + (Number.isFinite(g.mins) ? g.mins : 1439) * 60e3 + 12 * 3600e3 + 60e3);
+      const near = e => { const d0 = dayOf(e.at); const gap = dd(g.listedDate, d0); return gap >= -1 && gap <= 3 && e.at <= latest; }; // never a click after Yahoo already listed it
       const cand = clicks.filter(e => e.p.apid === String(add.pid) && near(e) && !used.has(e.key));
       const sels = sel.filter(e => e.p.apid === String(add.pid) && near(e));
       const drops = [...new Set(sels.map(e => e.p.dpid || 'none'))];
       const selConf = drops.length === 1 ? drops[0] : drops.length ? 'several' : null;
       const eff = (lineups.find(l => l.date >= g.listedDate && l.rows.some(r => String(r.pid) === String(add.pid))) || {}).date || null;
-      const displayedBefore = shown.filter(e => e.at <= Date.parse(g.listedDate + 'T23:59:59Z') + 864e5).some(e => yidsShown(e).some(([a]) => String(a) === String(add.pid)));
+      // pre-action exposure only when shown before the earliest moment it can have happened; shown after the latest = retrospective
+      // (an association in the journal, never influence); in between = timing unresolved
+      const showings = shown.filter(e => yidsShown(e).some(([a]) => String(a) === String(add.pid))).map(e => e.at);
+      // the owner's own steps also order things: a Sixth Man link click or Yahoo's add page for this add (both before Yahoo listed it)
+      // comes before the transaction, so a showing before the first of them is pre-action too
+      const steps = cand.concat(sels).map(e => e.at);
+      const before = at => at < earliest || (steps.length && at < Math.min(...steps));
+      const exposure = showings.some(before) ? 'pre-action' : showings.some(at => at <= latest) ? 'timing-unresolved' : showings.length ? 'retrospective' : 'none';
+      const displayedBefore = exposure === 'pre-action';
       const base = { lid, kind: drop ? 'add-drop' : 'add', add: { pid: String(add.pid), name: add.name }, drop: drop ? { pid: String(drop.pid), name: drop.name } : null, tx: { keys: g.keys, listedDate: g.listedDate, mins: g.mins, how: add.how },
-        effectiveDate: eff, effectiveSource: eff ? 'first-lineup-with-player' : 'unknown', displayedBefore };
-      if (!cand.length && !sels.length) { out.decisions.push(Object.assign(base, { status: 'executed', origin: displayedBefore ? 'owner-not-via-link (was displayed)' : 'owner-not-via-app', confidence: 'exact-transaction' })); return; }
+        effectiveDate: eff, effectiveSource: eff ? 'first-lineup-with-player' : 'unknown', displayedBefore, exposure, window: { earliest, latest } };
+      if (!cand.length && !sels.length) { out.decisions.push(Object.assign(base, { status: 'executed', origin: displayedBefore ? 'owner-not-via-link (was displayed)' : exposure === 'timing-unresolved' ? 'owner-not-via-link (display timing unresolved)' : 'owner-not-via-app', confidence: 'exact-transaction' })); return; }
       if (selConf === 'several') { out.ambiguous.push(Object.assign(base, { reason: 'Yahoo add page showed several drops for this add', status: 'unknown' })); return; }
       cand.forEach(e => used.add(e.key)); const c = cand[cand.length - 1] || null;
       const dropAgrees = selConf == null ? null : (selConf === 'none' ? !drop : !!drop && selConf === String(drop.pid));
@@ -125,7 +161,7 @@ function reconcile(docs, opt) { opt = opt || {}; const latest = d => d.revs[d.re
 // exposure counts (A05): one per distinct snapshot + surface + displayed list, however often it rendered
 function exposures(docs) { return docs.filter(d => d.type === 'event' && d.revs[d.revs.length - 1].payload.kind === 'displayed').length; }
 
-const J = { candidateSnapshot, bind, hook, listen, ownerEvent, onClick, onShown, onYahooPage, onLineupSet, reconcile, exposures, INFLUENCE, OWNER_KINDS, flush: () => chain, errors: () => errors };
+const J = { candidateSnapshot, storeModel, onBackground, bind, hook, listen, ownerEvent, onClick, onShown, onYahooPage, onLineupSet, reconcile, exposures, INFLUENCE, OWNER_KINDS, flush: () => chain, errors: () => errors };
 if (typeof module !== 'undefined' && module.exports) module.exports = J;
 root.JOURNAL = J;
 // the single entry point the live code may call (statement only; its return value is never used)

@@ -674,8 +674,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const mine = new Set((M.L.teams.find(t => t.tid === M.L.me) || {}).ids || []);
       const yr = id => (M.yrank && M.yrank(id)) || null; const by = {};
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
+        // C03 (10 Dec): on a date-range list his own list must be on the list's window (his own dates); another window or none recorded =
+        // not shown, and no exact answer stands in for it. The Rest of Season list (bbmtm:) only ever holds Rest of Season reads.
+        const per = pz === 'po' ? window.SYNC.periodOf(tm, give) : (tm.period || {}); if (pz === 'po' && !window.SYNC.samePeriod(per, tm.period)) return;
         const listTs = (tm.read || {})[give] || (tm.batchRead || {})[give] || tm.ts;
-        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: tm.period && tm.period.start, end: tm.period && tm.period.end }) : null, ex = xs && xs.use ? x : null;
+        const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: per.start, end: per.end }) : null, ex = xs && xs.use ? x : null;
           const pts = side => ex && ex.outlook && ex.outlook[side] ? Math.round((ex.outlook[side].after - ex.outlook[side].before) * 1000) / 10 : null;
           const you = ex ? ex.you : r.t1, them = ex ? ex.them : r.t2, at = ex ? ex.ts : listTs, how = ex ? 'Analyze Trade' : 'Find Trades', tid = own[r.id] && own[r.id] !== M.L.me ? own[r.id] : null; const ra = yr(give), rb = yr(r.id); const why = [];
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them).toFixed(1) + ' Win%');

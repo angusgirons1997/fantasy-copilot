@@ -122,5 +122,17 @@ const dec = { id: 'd1', add: { pid: 'a', name: 'Alpha Add' }, drop: { pid: 'h', 
   const j = R.evaluateJoint(tl, [d1, d2], 5);
   assert.deepStrictEqual(j.isolated.map(x => x.delta), [1, 1], 'each alone flips rebounds'); assert.strictEqual(j.joint.delta, 1, 'together: one rebounds point, not two');
   assert.strictEqual(j.additive, false); assert.deepStrictEqual(j.joint.flips.map(f => f.cat), ['r']);
+  // CR-003 (10 Dec): every confirmed transaction is included or excluded with a reason; one listed in the matchup with no known
+  // effective date keeps the joint replay from being complete (it was silently left out before)
+  const d3 = { id: 'three', add: { pid: 'q3', name: 'Quebec Three' }, drop: null, effectiveDate: null, listed: E[0] };
+  const j2 = R.evaluateJoint(tl, [d1, d2, d3], 5);
+  assert.strictEqual(j2.joint.status, 'incomplete', 'a confirmed move with an unknown date blocks a complete joint replay');
+  assert.ok(j2.joint.reasons.some(r => /confirmed-transaction-not-replayed:three:effective-date-unknown/.test(r)));
+  assert.deepStrictEqual([j2.coverage.confirmed, j2.coverage.included], [3, 2]); assert.deepStrictEqual(j2.coverage.ids.included.concat(j2.coverage.ids.excluded).sort(), ['one', 'three', 'two']);
+  const d4 = { id: 'old', add: { pid: 'q4', name: 'Quebec Four' }, drop: null, effectiveDate: null, listed: '2026-11-01' }, d5 = { id: 'late', add: { pid: 'q5', name: 'Quebec Five' }, drop: null, effectiveDate: '2026-12-30', listed: '2026-12-29' };
+  const j3 = R.evaluateJoint(tl, [d1, d2, d4, d5], 5);
+  assert.strictEqual(j3.joint.status, 'complete', 'a move listed weeks before, or effective after, does not block'); assert.strictEqual(j3.joint.delta, 1);
+  assert.deepStrictEqual(j3.coverage.excluded.map(x => [x.id, x.reason, x.blocks]), [['old', 'effective-date-unknown', false], ['late', 'effective-after-matchup', false]]);
+  console.log('✓ CR-003 every confirmed transaction accounted for (included, or excluded with a reason); an undated one in the matchup blocks completeness');
   console.log('✓ A17 overlapping flips counted once jointly, isolated effects non-additive'); }
 console.log('\nt_perf_replay: all passed');

@@ -79,5 +79,30 @@ const shown = (B, surface) => J.onShown({ lid: '100', surface: surface || 'picku
     // capture failure never reaches the caller
     J.bind({ put: async () => { throw new Error('disk full'); } }, () => clock); const e0 = J.errors(); assert.doesNotThrow(() => shown(board(0.07), 'today')); await J.flush(); assert.ok(J.errors() > e0, 'counted, not thrown');
     console.log('✓ A07 decision-time records immutable, nothing inferred from silence, capture errors contained'); }
+  // ---- AU-003 (10 Dec): advice shown before the move is pre-action exposure; shown after Yahoo already listed it is only a
+  // retrospective association; a click after that is never linked to it ----
+  { const lid = '100'; const A2 = EVID.Archive(EVID.memAdapter(), { appVersion: 'test' }); J.bind(A2, () => clock);
+    const put = (pid, kind, date, mins, seenAt) => ({ type: 'transaction', lid, key: ['7', pid, kind, date, mins].join('/'), source: 't', observedAt: seenAt, payload: { tid: '7', pid, name: 'P' + pid, kind, listedDate: date, mins } });
+    await A2.put([{ type: 'roster', lid, key: 'r', source: 't', payload: { tid: '7', rows: [] } }]);
+    // y10 listed 12 Dec 10:00, first seen 12 Dec 15:10 UTC; shown only at 12 Dec 16:00 (after) then clicked at 16:01
+    clock = Date.parse('2026-12-12T15:10:00Z'); await A2.put([put('y10', 'add', '2026-12-12', 600, clock), put('y2', 'drop', '2026-12-12', 600, clock)]);
+    clock = Date.parse('2026-12-12T16:00:00Z'); shown(board(0.08)); await J.flush(); tick(60e3); J.onClick(lid, { apid: 'y10' }); await J.flush();
+    let R = J.reconcile(await A2.all()); let d = R.decisions.find(x => x.add && x.add.pid === 'y10');
+    assert.strictEqual(d.exposure, 'retrospective'); assert.strictEqual(d.displayedBefore, false); assert.strictEqual(d.origin, 'owner-not-via-app', 'a later click is not the route it came by');
+    assert.ok(R.unmatchedClicks.some(c => c.apid === 'y10'), 'the after-the-fact click stays unmatched');
+    // y11 listed 14 Dec 10:00; shown 12 Dec (well before the earliest moment it can have happened): pre-action
+    const B11 = Object.assign(board(0.09), { list: [{ id: '11', drop: '2' }] }); shown(B11, 'today'); await J.flush();
+    clock = Date.parse('2026-12-14T15:10:00Z'); await A2.put([put('y11', 'add', '2026-12-14', 600, clock)]);
+    R = J.reconcile(await A2.all()); d = R.decisions.find(x => x.add && x.add.pid === 'y11'); assert.strictEqual(d.exposure, 'pre-action'); assert.strictEqual(d.displayedBefore, true);
+    // y12 listed 16 Dec 10:00, seen 16 Dec 15:10; shown 16 Dec 02:00 UTC: inside the time-zone window, so unresolved, never claimed as before
+    clock = Date.parse('2026-12-16T02:00:00Z'); shown(Object.assign(board(0.1), { pool: new Set(['10', '11', '12']), hz: { used: 'ros', F: { ts: 5, by: { 2: [{ id: '12', d: 0.02 }] } } }, list: [{ id: '12', drop: '2' }] }), 'today2'); await J.flush();
+    clock = Date.parse('2026-12-16T15:10:00Z'); await A2.put([put('y12', 'add', '2026-12-16', 600, clock)]);
+    R = J.reconcile(await A2.all()); d = R.decisions.find(x => x.add && x.add.pid === 'y12'); assert.strictEqual(d.exposure, 'timing-unresolved'); assert.strictEqual(d.displayedBefore, false);
+    // the same show followed by the owner's click (before Yahoo listed it): the click orders it, so pre-action
+    const A3 = EVID.Archive(EVID.memAdapter(), { appVersion: 'test' }); J.bind(A3, () => clock); await A3.put([{ type: 'roster', lid, key: 'r', source: 't', payload: { tid: '7', rows: [] } }]);
+    clock = Date.parse('2026-12-16T02:00:00Z'); shown(Object.assign(board(0.1), { hz: { used: 'ros', F: { ts: 5, by: { 2: [{ id: '12', d: 0.02 }] } } }, list: [{ id: '12', drop: '2' }] }), 'x'); await J.flush(); tick(60e3); J.onClick(lid, { apid: 'y12' }); await J.flush();
+    clock = Date.parse('2026-12-16T15:10:00Z'); await A3.put([put('y12', 'add', '2026-12-16', 600, clock)]);
+    R = J.reconcile(await A3.all()); d = R.decisions.find(x => x.add && x.add.pid === 'y12'); assert.strictEqual(d.exposure, 'pre-action'); assert.strictEqual(d.origin, 'via-sixthman-link');
+    console.log('✓ AU-003 shown before = pre-action; shown after Yahoo listed it = retrospective only; a later click is never linked; unclear timing stays unresolved'); }
   console.log('\nt_perf_journal: all passed');
 })().catch(e => { console.error(e); process.exit(1); });

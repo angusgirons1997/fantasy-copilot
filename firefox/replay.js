@@ -189,13 +189,22 @@ const rosterHas = (tl, p, d) => { const L = tl.lineups[d] || tl.lineups[Object.k
 // labelled non-additive: two moves that each flip rebounds are one rebounds flip together. ----
 function evaluateJoint(tl, decs, week) { const W = tl.weekDates[week]; const m = tl.matchups[week]; if (!W || !m || !m.complete) return { week, status: 'pending' };
   const out = [], ins = []; const notes = [];
+  // CR-003 (10 Dec): every confirmed transaction handed in is accounted for: included, or excluded with its reason. One listed in or
+  // just before the matchup with no known effective date may have changed it, so the joint replay can't be complete without it.
+  const included = [], excluded = [];
+  decs.forEach(dec => { const id = dec.id || null;
+    if (!dec.effectiveDate) { const blocks = !dec.listed || (dec.listed >= addDay(W.start, -1) && dec.listed <= W.end); excluded.push({ id, reason: 'effective-date-unknown', blocks }); return; }
+    if (dec.effectiveDate > W.end) { excluded.push({ id, reason: 'effective-after-matchup', blocks: false }); return; }
+    included.push(id); });
   decs.forEach(dec => { if (!dec.effectiveDate || dec.effectiveDate > W.end) return; const from = dec.effectiveDate > W.start ? dec.effectiveDate : W.start;
     const cutA = rosterChange(tl, dec.add, dec.effectiveDate, true); const to = cutA && addDay(cutA, -1) < W.end ? addDay(cutA, -1) : W.end;
     out.push(Object.assign({}, dec.add, { from, to }));
     if (dec.drop) { const h = knownBefore(tl, dec.drop, dec.effectiveDate); if (h) ins.push(Object.assign({}, h, { from, to })); else notes.push('dropped-player-facts-unknown:' + dec.drop.name); } });
   const joint = scoreWeek(tl, week, substitute(tl, out, ins));
+  const blocking = excluded.filter(x => x.blocks); if (blocking.length && joint.status === 'complete') { joint.status = 'incomplete'; joint.reasons = (joint.reasons || []).concat(blocking.map(x => 'confirmed-transaction-not-replayed:' + x.id + ':' + x.reason)); }
+  const coverage = { confirmed: decs.length, included: included.length, excluded, ids: { included, excluded: excluded.map(x => x.id) } };
   const isolated = decs.map(dec => { const r = evaluatePickup(tl, Object.assign({}, dec, { horizon: 'ros' })); const x = (r.weeks || []).find(q => q.week === week); return { decision: dec.id || null, delta: x ? x.delta : null, status: x ? x.status : r.status }; });
-  return { week, joint, isolated, additive: false, notes, acquisitions: decs.length }; }
+  return { week, joint, isolated, additive: false, notes, acquisitions: included.length, coverage }; }
 
 // ---- Stage 4: a streaming chain = the moves of one matchup labelled short-horizon (owner label, or the 7-day range picked when shown).
 // Acquisitions are Yahoo's actual adds; starts are credited appearances in active spots; bench appearances are factual. ----

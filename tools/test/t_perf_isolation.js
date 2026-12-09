@@ -44,7 +44,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
   // the hook is a statement: its return value is never used
   live.forEach(f => (src(f).match(/[=(,:?]\s*window\.EVHOOK\(/g) || []).forEach(m => assert.fail(f + ' uses the hook\'s return value: ' + m)));
   // every EVHOOK call in the live pages hands over data only: nothing it returns can change what is shown
-  const hooks = live.reduce((a, f) => a + n(src(f), "EVHOOK('"), 0); assert.strictEqual(hooks, 4, 'four hook statements (Today brief, phone Pickups, desktop Pickups, Set lineups)');
+  const hooks = live.reduce((a, f) => a + n(src(f), "EVHOOK('"), 0); assert.strictEqual(hooks, 5, 'five hook statements (Today brief, phone Pickups, desktop Pickups, Set lineups, the background snapshot after a sync)');
   // sync.js: evhealth is read only by the self-test (its status line) and otherwise only written (the archive's own health)
   const lines = src('sync.js').split('\n').filter(l => /evhealth/.test(l));
   lines.forEach(l => assert.ok(/ck\('Evidence archive', all\.evhealth/.test(l) || /evhealth: \{/.test(l) || /\/\*[^*]*evhealth[^*]*\*\//.test(l), 'evhealth outside the self-test or a health write: ' + l.trim().slice(0, 80)));

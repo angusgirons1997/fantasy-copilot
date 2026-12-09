@@ -145,7 +145,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   console.log('✓ horizon integrity: an extra free agent row or a plain add with no confirmed rest-of-season period ranks nothing');
   // 9.6.0 / 9.6.1: trades over the end of your fantasy playoffs, its own list and its own saved answers
   const poP = { mode: 'range', key: 'po', start: '2026-11-23', end: '2027-03-21', asked: '2026-11-23' };
-  const poList = (s, per) => { s['sset:' + lg].tpz = 'po'; s['bbmtmH:1'] = { po: Object.assign(JSON.parse(JSON.stringify(s['bbmtm:1'])), { period: per || poP }) }; s['bbmtmH:1'].po.by[tmGive][0].t1 = 6; };
+  const poList = (s, per) => { s['sset:' + lg].tpz = 'po'; const L = Object.assign(JSON.parse(JSON.stringify(s['bbmtm:1'])), { period: per || poP }); L.periodBy = {}; Object.keys(L.by).forEach(i => L.periodBy[i] = per || poP); s['bbmtmH:1'] = { po: L }; s['bbmtmH:1'].po.by[tmGive][0].t1 = 6; };
   const poAns = per => ({ ts: tts + 3600e3, you: 2.5, them: 1, u: 'pp', team: 'Team C', echo: true, period: per, ctx: tmxCtx(base, tget) });
   const youOn = S => { const T = S.tmDeals(lg, S.modelFor(lg)); return T ? T.by[tmGive].all.find(d => d.id === tget).you : null; };
   o = await get(s => { s['sset:' + lg].tpz = 'po'; }, S => { const M = S.modelFor(lg); return { td: S.tmDeals(lg, M), f: S.tmFor(lg, M) }; });

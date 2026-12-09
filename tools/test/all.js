@@ -31,6 +31,7 @@ const steps = [
   ['t_perf_bench', 'node', ['tools/test/t_perf_bench.js']],
   ['t_perf_report', 'node', ['tools/test/t_perf_report.js']],
   ['t_perf_isolation', 'node', ['tools/test/t_perf_isolation.js']],
+  ['t_perf_view', 'node', ['tools/test/t_perf_view.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

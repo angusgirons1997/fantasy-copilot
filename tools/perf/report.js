@@ -31,7 +31,7 @@ function redact(r) { const s = JSON.stringify(r); const names = new Set(); r.lea
   const asOf = opt('--as-of') || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
   const lids = [...new Set(docs.filter(d => d.type === 'matchup').map(d => d.lid))].sort();
   const leagues = lids.map((lid, i) => ({ lid, name: (store && store['lgscan:' + lid] && store['lgscan:' + lid].league) || 'League ' + String.fromCharCode(65 + i) }));
-  const reg = JSON.parse(fs.readFileSync(path.join(__dirname, 'impact-register.json'), 'utf8')).entries;
+  const reg = require('../../firefox/perfregister.js');
   const appVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'firefox', 'manifest.json'), 'utf8')).version;
   let r = P.build(docs, { asOf, leagues, register: reg, since: opt('--since'), appVersion, now: new Date().toISOString() });
   if (args.includes('--redact')) r = redact(r);

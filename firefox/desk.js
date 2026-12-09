@@ -403,8 +403,9 @@
     return box(of.rows.length, `<ul class="divide-y divide-light-line dark:divide-dark-line">${rows.join('')}</ul>`); }
 
   // ---- Season: standings with three views, league activity, your schedule (Build and How it works: the panel's cards) ----
-  function season(X) { const S = A(), y = X.y; const sb = ['standings', 'build', 'how'].includes(window.STAB) ? window.STAB : 'standings';
-    const head = `<div class="flex flex-wrap items-center justify-between gap-md">${seg([['standings', 'Standings'], ['build', 'Build'], ['how', 'How it works']], sb, 'data-stab')}${sb === 'standings' ? seg([['now', 'Current'], ['left', 'Still to win'], ['final', 'Projected final']], S.S(X.lg).stnTab || 'now', 'data-stntab') : ''}</div>`;
+  function season(X) { const S = A(), y = X.y; const sb = ['standings', 'build', 'how', 'perf'].includes(window.STAB) ? window.STAB : 'standings';
+    const head = `<div class="flex flex-wrap items-center justify-between gap-md">${seg([['standings', 'Standings'], ['build', 'Build'], ['how', 'How it works'], ['perf', 'Performance']], sb, 'data-stab')}${sb === 'standings' ? seg([['now', 'Current'], ['left', 'Still to win'], ['final', 'Projected final']], S.S(X.lg).stnTab || 'now', 'data-stntab') : ''}</div>`;
+    if (sb === 'perf') return head + X.health + (window.PERFUI ? '<div class="dphone">' + window.PERFUI.html(S.ST.perfrep, (y || {}).lid, { full: true }) + '</div>' : ''); // display only (perfui.js)
     if (sb === 'build' || sb === 'how') return head.slice(0, head.lastIndexOf('</div>')) + `<span class="${CAP}">${esc(sb === 'build' ? X.lg + ' · Basketball Monster rest-of-season team values' : 'Methodology, Basketball Monster feeds & decision thresholds')}</span></div>` + X.health + (sb === 'build' ? buildPage(X) : howPage(X));
     if (!y) return head + phone(X);
     const SP = S.standProj(y); const v = S.S(X.lg).stnTab || 'now'; const mine = String(y.tid); const poN = SP.poN;

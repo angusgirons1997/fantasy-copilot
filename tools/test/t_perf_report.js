@@ -68,7 +68,23 @@ const big = blank({ periods: [1, 2, 3, 4, 5, 6, 7, 8].map(w => per(w, 1)).concat
   const v1 = P.revise(null, r1); assert.strictEqual(v1.version, 1); assert.strictEqual(P.revise(v1, P.build(docs({ p: 160, r: 28, fg: 64, fga: 112, to: 10 }), { asOf: '2026-12-09', leagues: [{ lid: LID, name: 'Test League' }], register: reg })), null, 'same evidence: no new version');
   const r2 = P.build(docs({ p: 175, r: 28, fg: 64, fga: 112, to: 10 }), { asOf: '2026-12-09', leagues: [{ lid: LID, name: 'Test League' }], register: reg });
   const v2 = P.revise(v1, r2); assert.strictEqual(v2.version, 2); assert.strictEqual(v2.revisedFrom, 1); assert.ok(/week 5: Yahoo result changed/.test(v2.revisionReason));
-  console.log('✓ A29 empty state honest, Markdown = JSON, a corrected Yahoo result gives version 2 with the reason'); }
+  // the phone summary and the desktop view draw the same numbers from the compact copy
+  const U = require('../../firefox/perfui.js'); const s1 = U.slim(v1); s1.version = 1; const ph = U.html(s1, LID), dk = U.html(s1, LID, { full: true });
+  [ph, dk].forEach(h => { assert.ok(h.includes('Yahoo result: 2-2-0')); assert.ok(h.includes('−1 category points against keeping the players you dropped (1 pickup scored)')); });
+  assert.ok(dk.includes('Alpha Add') && dk.includes('week 5: −1 (') && !ph.includes('Pickups on record'), 'the decision list is on the desktop only');
+  assert.ok(/No report yet/.test(U.html(null, LID)) && !/[0-9]+ category points/.test(U.html(U.slim(empty), LID)), 'empty: says what is missing, no numbers');
+  console.log('✓ A29 empty state honest, Markdown = JSON = phone = desktop, a corrected Yahoo result gives version 2 with the reason'); }
+
+// ---- the PC rebuild: from the archive, at most every 6 hours, a new version only when the evidence changed ----
+(async () => { const U = require('../../firefox/perfui.js'); const A = EVID.Archive(EVID.memAdapter()); let store = {};
+  const D = ['2026-11-23']; await A.put(build({ rosters: [{ date: D[0], week: 5, weekStart: D[0], weekEnd: D[0], tid: '1', rows: [] }], matchups: { 5: { 1: { st: { p: 1 }, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, opp: '1', games: { remaining: 0 } } } } }).map(d => ({ type: d.type, lid: d.lid, key: d.key, payload: d.revs[0].payload, observedAt: 1, completeness: d.revs[0].completeness })));
+  global.EVID.local = () => A; global.PERFREPORT = P; const get = () => Promise.resolve(store), set = o => { store = Object.assign({}, store, o); return Promise.resolve(); };
+  const a = await U.refresh(get, set); assert.strictEqual(a.version, 1); assert.strictEqual(a.history.length, 1);
+  const b = await U.refresh(get, set); assert.strictEqual(b.builtAt, a.builtAt, 'within 6 hours: not rebuilt');
+  const c = await U.refresh(get, set, { force: true }); assert.strictEqual(c.version, 1, 'same evidence: same version'); assert.strictEqual(c.history.length, 1);
+  await A.put([{ type: 'matchup', lid: LID, key: '5', payload: { week: 5, teams: { 1: { st: { p: 3 }, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, opp: '1', games: { remaining: 0 } } } }, observedAt: 2, completeness: 'complete' }]);
+  const d = await U.refresh(get, set, { force: true }); assert.strictEqual(d.version, 2); assert.strictEqual(d.history.length, 2); assert.ok(/Yahoo result changed/.test(d.history[1].reason));
+  delete global.EVID.local; console.log('✓ A29 the PC rebuild keeps versions: unchanged evidence = same version, a corrected result = the next one'); })().catch(e => { console.error(e); process.exit(1); });
 
 // ---- A30: every change in the impact register states hypothesis, baseline, window, approval and decision; versions are cohorts ----
 { assert.deepStrictEqual(P.registerProblems({ id: 'IR-1', hypothesis: 'h', metric: 'E01 evidence completeness', baseline: '9.4.0', window: 'w', version: '9.5.0', approval: 'owner', tests: 't', decision: 'pending', measurementOnly: true }), []);
@@ -77,6 +93,6 @@ const big = blank({ periods: [1, 2, 3, 4, 5, 6, 7, 8].map(w => per(w, 1)).concat
     'measurement-only work cannot claim better basketball decisions');
   const r = P.leagueReport(big, { since: '9.5.0' }); assert.deepStrictEqual(Object.keys(r.versionCohorts).sort(), ['9.4.0', '9.5.0', 'unknown']);
   assert.strictEqual(r.windows.sinceVersion.P03.n, 10, 'since 9.5.0: only decisions recorded by 9.5.0 or later');
-  const file = require('../perf/impact-register.json'); file.entries.forEach(e => assert.deepStrictEqual(P.registerProblems(e), [], e.id));
+  require('../../firefox/perfregister.js').forEach(e => assert.deepStrictEqual(P.registerProblems(e), [], e.id));
   console.log('✓ A30 impact register complete, measurement-only changes kept apart, version cohorts'); }
 console.log('\nt_perf_report: all passed');

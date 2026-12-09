@@ -6,7 +6,7 @@
 const assert = require('assert'); const fs = require('fs'); const path = require('path');
 const DIR = path.join(__dirname, '..', '..', 'firefox'); const src = f => fs.readFileSync(path.join(DIR, f), 'utf8');
 const n = (s, p) => s.split(p).length - 1;
-const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js', 'perfreport.js'];
+const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js', 'perfreport.js', 'perfregister.js', 'perfui.js'];
 
 // ---- A31: request and action calls in the live files are exactly as released in 9.4.0 (counted from the 9.4.0 commit) ----
 { const BASE = {
@@ -24,7 +24,8 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
     ['fetch(', 'XMLHttpRequest', 'basketballmonster', 'yahoo.com', 'tabs.create', 'tabs.update', 'yCmd', 'postAt(', 'bbmGet(', 'sendMessage('].forEach(p => assert.strictEqual(n(s, p), 0, f + ' must not use ' + p)); });
   assert.strictEqual(n(src('evidence.js'), "fetch('http://127.0.0.1:8770/evidence'"), 1, 'one localhost evidence copy');
   // nor do they write the live store, apart from the archive's own health line
-  PERF.forEach(f => { const s = src(f); const sets = (s.match(/storage\.local\.set\(/g) || []).length; assert.ok(sets === 0, f + ' writes browser storage'); });
+  PERF.forEach(f => { const s = src(f); const sets = (s.match(/storage\.local\.set\(/g) || []).length; assert.strictEqual(sets, f === 'perfui.js' ? 1 : 0, f + ' writes browser storage'); });
+  assert.ok(/set\(\{ \[KEY\]: out \}\)/.test(src('perfui.js')) && /const KEY = 'perfrep'/.test(src('perfui.js')), 'the Performance view writes only its own report copy');
   assert.ok(/evhealth/.test(src('evidence.js')), 'archive health is a value the sync stores');
   console.log('✓ A31 request, action and schedule calls exactly as in 9.4.0; measurement modules request nothing but the localhost copy'); }
 
@@ -36,6 +37,10 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
     (s.match(/EVHOOK[^;\n]*/g) || []).forEach(h => assert.ok(/^EVHOOK(\)|\('(shown|lineupSet)')/.test(h) || /window\.EVHOOK\)/.test(h) || /^EVHOOK &&/.test(h) || /^EVHOOK\(/.test(h), f + ': ' + h));
     const ev = s.match(/EVID\.\w+/g) || []; ev.forEach(x => assert.ok(['EVID.afterSync', 'EVID.mirror', 'EVID.local', 'EVID.extract', 'EVID.Archive', 'EVID.recordKeysFor', 'EVID.covers', 'EVID.coversLineupDate'].includes(x) || /EVID\.(stable|hash)/.test(x), f + ' uses ' + x));
     if (/evhealth/.test(s)) assert.ok(f === 'sync.js', f + ' reads evhealth'); });
+  // the Performance view is called only to draw its own sub-tab, and only that call reads its report copy
+  live.forEach(f => { const s = src(f);
+    (s.match(/PERFUI[^;\n]{0,8}/g) || []).forEach(x => assert.ok(/^PERFUI (\?|\.html\()/.test(x) || /^PERFUI\.html\(/.test(x), f + ': ' + x));
+    (s.match(/.{0,24}perfrep.{0,4}/g) || []).forEach(x => assert.ok(/PERFUI\.html\((S\.)?ST\.perfrep/.test(x) || /\^\(perfrep\|/.test(x), f + ' reads the report copy: ' + x)); });
   // the hook is a statement: its return value is never used
   live.forEach(f => (src(f).match(/[=(,:?]\s*window\.EVHOOK\(/g) || []).forEach(m => assert.fail(f + ' uses the hook\'s return value: ' + m)));
   // every EVHOOK call in the live pages hands over data only: nothing it returns can change what is shown

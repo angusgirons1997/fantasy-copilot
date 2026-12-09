@@ -707,3 +707,16 @@ Register: `handoff/completion-register.md` (every F and N item: status, function
 - Register: `handoff/completion-register.md`. Logic review closed 8 Dec.
 - Live check (8 Dec, Mad dogs, read-only, in the browser pane): Analyze Trade and Analyze Add/Drop both keep every selection we set
   (`echo: true`); untouched player selects default to an empty option. Confirmed answers enter the rankings. No defects found.
+
+## Performance & Competitive Advantage (owner's roadmap, 9 Dec 2026, released as 9.5.0)
+Register: `handoff/perf-completion-register.md` (P01–P20). A measurement layer only: nothing in the advice reads it (t_perf_isolation:
+request calls exactly as 9.4.0, no advice file reads REPLAY/FORECAST/BENCH/PERFREPORT/JOURNAL).
+- Evidence archive (`evidence.js`, IndexedDB `sixthman-evidence`, PC copy via the phone server `/evidence`); tidy only deletes what the
+  archive verifiably holds. Decision journal (`journal.js`, `window.EVHOOK` statements in 4 places). Replay (`replay.js`, policy
+  substitute-and-fill-v1, final Yahoo lineups, never box scores for starters), forecasts (`forecast.js`, Matchup Monster scored as given),
+  benchmarks/audits/search (`bench.js`), report (`perfreport.js`, intervals only from 8 matchup periods, missing = missing, never 0).
+- Season → Performance (`perfui.js`, report copy `perfrep`, rebuilt on the PC at most every 6 h); full page `perf.html`; Your input
+  (weekly own pick, why each move) as owner events; Monday 9 am New York reminder (bg.js `remindOwnPick`).
+- Offline: `node tools/perf/report.js <store> [--redact]`, `tools/perf/audit.js`, `tools/perf/review-export.js` → the private Claude artifact
+  "Sixth Man Performance Review" (refreshed weekly by a scheduled task). Impact register: `firefox/perfregister.js`.
+- Owner (9 Dec): data collection is the objective; no effect target; baseline 9.4.0.

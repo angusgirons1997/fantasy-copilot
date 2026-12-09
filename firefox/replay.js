@@ -44,6 +44,13 @@ function timeline(docs, lid, opt) { opt = opt || {}; const latest = d => d.revs[
   rosters.forEach(r => { if (r.week && r.weekStart && r.weekEnd && !weekDates[r.week]) weekDates[r.week] = { start: r.weekStart, end: r.weekEnd, source: 'yahoo' }; });
   of('mmforecast', lid).forEach(d => { const p = latest(d).payload; if (!p.start || !p.end) return; const r = rosters.find(x => x.week && x.date >= p.start && x.date <= p.end);
     if (r && !weekDates[r.week]) weekDates[r.week] = { start: p.start, end: p.end, source: 'matchup-monster-week-with-yahoo-week' }; });
+  // Yahoo's matchup periods are back to back: a Matchup Monster week ending the day before a dated week starts is the week before it,
+  // one starting the day after a dated week ends is the week after (chained only from weeks dated as above)
+  const mmW = of('mmforecast', lid).map(d => latest(d).payload).filter(p => p.start && p.end); let grew = true;
+  while (grew) { grew = false; Object.keys(weekDates).map(Number).forEach(w => { const W = weekDates[w];
+    const b = mmW.find(p => p.end === addDay(W.start, -1)), n = mmW.find(p => p.start === addDay(W.end, 1));
+    if (b && w > 1 && !weekDates[w - 1]) { weekDates[w - 1] = { start: b.start, end: b.end, source: 'matchup-monster-week-contiguous' }; grew = true; }
+    if (n && !weekDates[w + 1]) { weekDates[w + 1] = { start: n.start, end: n.end, source: 'matchup-monster-week-contiguous' }; grew = true; } }); }
   const lineups = {}; of('lineup', lid).forEach(d => { const fin = d.revs.filter(e => e.payload.final); const e = fin.length ? fin[fin.length - 1] : latest(d); lineups[d.key] = { final: !!e.payload.final, rows: e.payload.rows, empty: e.payload.empty || [], revs: d.revs.map(x => x.payload) }; });
   const stats = {}; of('daystats', null).forEach(d => { stats[d.key] = dayIndex(latest(d).payload.by); });
   const schedDoc = of('nbaschedule', null)[0]; const sched = {}; if (schedDoc) Object.entries(latest(schedDoc).payload.by || {}).forEach(([t, L]) => { sched[t] = new Set(L); });

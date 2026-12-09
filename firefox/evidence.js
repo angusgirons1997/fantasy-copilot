@@ -46,6 +46,11 @@ function leagueIndex(all) { // league name <-> Yahoo league id, from the roster 
   const byName = {}; Object.keys(all).filter(k => k.startsWith('yr:')).forEach(k => { const y = all[k]; if (y && y.league) byName[y.league] = k.slice(3); });
   return byName;
 }
+// Matchup Monster's team ids are Basketball Monster's own: Yahoo's ids come from the same league's team scan, by exact team name
+// (a name matching no team, or more than one, gives no id)
+function yahooIds(all, league, v) { const sc = Object.keys(all).filter(k => /^lgscan:/.test(k)).map(k => all[k]).find(x => x && x.league === league);
+  const id = t => { const nm = t && (t.name || t); const hit = ((sc && sc.teams) || []).filter(x => x.name === nm); return hit.length === 1 ? String(hit[0].tid) : null; };
+  return { t1: id(v.t1 || v.me), t2: id(v.t2 || v.opp) }; }
 function extract(all) {
   const out = []; const byName = leagueIndex(all); const push = r => { if (r && r.payload !== undefined) out.push(r); };
   Object.keys(all).forEach(k => { const v = all[k]; if (v == null || SECRET.test(k)) return; let m;
@@ -64,7 +69,8 @@ function extract(all) {
     else if ((m = k.match(/^mmw:(.+):(\d{4}-\d\d-\d\d)$/)) && v.bbmWin) { const lid = byName[m[1]] || null;
       push({ type: 'mmforecast', lid, key: m[2], source: 'bbm-matchup-monster', observedAt: v.ts || null, effectiveAt: v.start || m[2], completeness: lid ? 'complete' : 'partial', reason: lid ? null : 'league-unmatched',
         payload: { start: v.start, end: v.end, t1: v.t1 || null, t2: v.t2 || null, me: v.me || null, opp: v.opp || null, cats: v.cats || [], bbmWin: v.bbmWin, totals: v.totals || null,
-          mine: (v.players || []).filter(p => p.side === 1).map(p => p.name).sort() } }); }
+          sides: [0, 1].map(sd => (v.players || []).filter(p => p.side === sd && p.type !== 'fa').map(p => p.name).sort()), // roster signature per Matchup Monster side (which is yours: t1/t2)
+          yahoo: yahooIds(all, m[1], v), planned: v.planned ? { ts: v.planned.ts || null, changed: v.planned.changed != null ? v.planned.changed : null } : null, src: v.src || null } }); }
     // the old Sixth Man week model's forecasts (retired 29 Nov): kept, labelled legacy, never a native forecast
     else if ((m = k.match(/^lgfc:(\d+):(\d{4}-\d\d-\d\d)$/))) push({ type: 'legacyforecast', lid: m[1], key: m[2], source: 'sixthman-legacy-model', provenance: 'legacy', observedAt: v.ts || null, effectiveAt: m[2], completeness: 'partial', reason: 'legacy-model', payload: v });
     else if ((m = k.match(/^pjlog:(\d+):(\d{4}-\d\d-\d\d)$/))) push({ type: 'projlog', lid: m[1], key: m[2], source: 'bbm-next-and-yahoo-next7', observedAt: v.ts || null, effectiveAt: m[2], payload: v });

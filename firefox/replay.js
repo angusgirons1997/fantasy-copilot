@@ -92,7 +92,7 @@ const official = st => { const o = Object.assign({}, st); Object.keys(RATIO).for
 //   3 a freed spot no inserted player takes goes to the one benched player with a game who is healthy and eligible (the approved
 //     full-lineup fill). Two or more such players and no archived order = flagged, not guessed.
 // out / ins entries carry their own [from, to] dates. Returns the change to the team's totals, plus starts and the flags. ----
-function substitute(tl, out, ins) {
+function substitute(tl, out, ins, opt) { opt = opt || {}; // opt.fill false: no full-lineup fill (a lineup alternative is the pre-press lineup as it was)
   const delta = zero(); const flags = []; const log = []; let complete = true; const starts = { removed: 0, inserted: 0, filled: 0 }; const bench = { removed: 0, inserted: 0 };
   const all = out.concat(ins); if (!all.length) return { delta, flags, log, complete, starts, bench };
   const from = all.map(x => x.from).sort()[0], to = all.map(x => x.to).sort().pop();
@@ -105,8 +105,9 @@ function substitute(tl, out, ins) {
       else if (x.status === 'absent') { if (isActive(r.slot)) { flags.push(d + ':removed-absent-as-did-not-play'); day.removed.push(r.name + '@' + r.slot + '(dnp)'); } }
       else { complete = false; flags.push(d + ':removed-' + x.status); } });
     const open = freed.map(s => ({ slot: s, freed: true })).concat(rows.filter(r => !gone.has(r) && isActive(r.slot) && !r.hasGame).map(r => ({ slot: r.slot, freed: false, over: r }))).concat((L.empty || []).filter(isActive).map(s => ({ slot: s, freed: false })));
-    n.forEach(h => { if (rows.some(r => same(r, h))) { flags.push(d + ':inserted-already-on-roster'); return; }
-      const S = tl.sched[h.team]; if (!S) { complete = false; flags.push(d + ':schedule-unknown-for-' + (h.team || '?')); return; } if (!S.has(d)) return;
+    n.forEach(h => { const own = rows.find(r => same(r, h)); if (own && !h.move) { flags.push(d + ':inserted-already-on-roster'); return; }
+      if (own) { if (!own.hasGame) return; gone.add(own); } // a move: his own benched row comes out of the bench (his bench game was never counted)
+      const S = own ? { has: () => true } : tl.sched[h.team]; if (!S) { complete = false; flags.push(d + ':schedule-unknown-for-' + (h.team || '?')); return; } if (!S.has(d)) return;
       if (hardOut(h.inj)) { day.inserted.push(h.name + ' out at decision'); return; }
       const elig = h.elig && h.elig.length ? h.elig : ['Util']; if (!(h.elig && h.elig.length)) flags.push(d + ':eligibility-unknown-util-only');
       const i = open.findIndex(s => s.freed && elig.includes(s.slot)); const j = i >= 0 ? i : open.findIndex(s => elig.includes(s.slot));
@@ -116,7 +117,7 @@ function substitute(tl, out, ins) {
       if (x.status === 'ok') { addTo(delta, x.line, 1); if (x.line.g > 0) starts.inserted++; day.inserted.push(h.name + '@' + sl.slot); }
       else if (x.status === 'absent') { flags.push(d + ':inserted-absent-as-did-not-play'); day.inserted.push(h.name + '@' + sl.slot + '(dnp)'); }
       else { complete = false; flags.push(d + ':inserted-' + x.status); } });
-    open.filter(s => s.freed).forEach(s => { const c = rows.filter(r => !gone.has(r) && r.slot === 'BN' && r.hasGame && !hardOut(r.inj) && (r.elig || []).includes(s.slot));
+    open.filter(s => s.freed && opt.fill !== false).forEach(s => { const c = rows.filter(r => !gone.has(r) && r.slot === 'BN' && r.hasGame && !hardOut(r.inj) && (r.elig || []).includes(s.slot));
       if (c.length === 1) { const x = lineOf(idx, c[0].name); if (x.status === 'ok') { addTo(delta, x.line, 1); if (x.line.g > 0) starts.filled++; day.inserted.push(c[0].name + ' fills ' + s.slot); } else if (x.status !== 'absent') { complete = false; flags.push(d + ':fill-' + x.status); } }
       else if (c.length > 1) { complete = false; flags.push(d + ':fill-order-unknown'); } });
     log.push(day); });
@@ -140,7 +141,7 @@ function scoreWeek(tl, week, cf, extra) { const m = tl.matchups[week]; const me 
   const status = !cf.complete ? 'partial' : rec.status === 'exact' ? (full ? 'complete' : 'partial') : (full ? 'conditional' : 'partial');
   const reasons = []; if (!cf.complete) reasons.push('counterfactual-days-missing'); if (rec.status !== 'exact') reasons.push('actual-path-' + rec.status); if (!full) reasons.push('category-unscoreable:' + B.unscoreable.concat(tl.unsupported).join('|'));
   return Object.assign({ week, status, reasons, assisted: { points: A.points, w: A.w, l: A.l, t: A.t }, baseline: { points: B.points, w: B.w, l: B.l, t: B.t }, delta: A.points - B.points,
-    flips, sensitive: Object.keys(A.per).filter(c => A.per[c].sensitive || (B.per[c] && B.per[c].sensitive)), reconciliation: rec.status, cats: tl.cats.length, flags: cf.flags, starts: cf.starts, bench: cf.bench, prim: cf.delta }, extra || {}); }
+    flips, sensitive: Object.keys(A.per).filter(c => A.per[c].sensitive || (B.per[c] && B.per[c].sensitive)), reconciliation: rec.status, cats: tl.cats.length, flags: cf.flags, starts: cf.starts, bench: cf.bench, prim: cf.delta, log: cf.log }, extra || {}); }
 
 // ---- estimand A: an executed pickup vs holding (keep the dropped player, or leave the open spot empty) ----
 function evaluatePickup(tl, dec, opt) { opt = opt || {}; const asOf = opt.asOf || '9999-12-31';
@@ -223,26 +224,45 @@ function lineupStats(tl, week) { const W = tl.weekDates[week]; if (!W) return nu
     let n = 0; const used = new Set(); noGame.forEach(s => { const b = avail.find(r => !used.has(r) && (r.elig || []).includes(s)); if (b) { used.add(b); n++; } });
     if (n) { out.unfilled += n; out.unfilledDays.push(d); } });
   return out; }
-function lineupEffect(tl, ev, week) { // ev: the 'lineup-set' event payload (before rows per day) and the run's result
+// L01: each owner-pressed Set run against Yahoo's own per-day answer ('lineupresult', the run's id). A run with no answer stored is
+// unverified, never counted as done.
+function lineupExecution(docs, lid) { const runs = docs.filter(d => d.type === 'event' && d.lid === lid && /^lineupset\|/.test(d.key)).map(d => d.revs[d.revs.length - 1].payload);
+  const res = {}; docs.filter(d => d.type === 'lineupresult' && (d.lid == null || d.lid === lid)).forEach(d => { res[d.key] = d.revs[d.revs.length - 1].payload; });
+  const out = { runs: runs.length, attemptedDays: 0, verifiedDays: 0, failedDays: 0, unverifiedDays: 0, failures: [], perRun: [] };
+  runs.forEach(r => { const R0 = res[r.runId]; const days = (r.days || []).map(x => x.date); out.attemptedDays += days.length;
+    const per = { runId: r.runId, days: days.length, verified: 0, failed: 0, unverified: 0 };
+    days.forEach(d => { const x = R0 && (R0.results || []).find(q => q.date === d);
+      if (!x) { per.unverified++; return; } if (x.ok) per.verified++; else { per.failed++; out.failures.push({ runId: r.runId, date: d, reason: /as out/.test(x.msg || '') ? 'stale-out-tag' : (x.msg || 'refused') }); } });
+    out.verifiedDays += per.verified; out.failedDays += per.failed; out.unverifiedDays += per.unverified; out.perRun.push(per); });
+  out.rate = out.attemptedDays ? out.verifiedDays / out.attemptedDays : null; return out; }
+function lineupEffect(tl, ev, week, result) { // ev: the 'lineup-set' event payload (before rows per day); result: the run's 'lineupresult' payload
   const W = tl.weekDates[week]; if (!W) return { status: 'unscoreable', reason: 'matchup-dates-unknown' }; const m = tl.matchups[week]; if (!m || !m.complete) return { status: 'pending' };
   const out = [], ins = []; const scratches = [], outAtSet = [];
-  (ev.days || []).filter(x => x.date >= W.start && x.date <= W.end).forEach(x => { const L = tl.lineups[x.date]; if (!L || !L.final) return;
+  const okDay = d => !result || (result.results || []).some(q => q.date === d && q.ok); // only days Yahoo confirmed the press changed
+  (ev.days || []).filter(x => x.date >= W.start && x.date <= W.end && okDay(x.date)).forEach(x => { const L = tl.lineups[x.date]; if (!L || !L.final) return;
     const before = (x.before || []).filter(r => L.rows.some(q => same(q, r))); // time-consistent: only players still on the roster that day
     const lockedAtSet = before.filter(r => r.locked); const bAct = before.filter(r => isActive(r.slot) && !r.locked), fAct = L.rows.filter(r => isActive(r.slot) && !lockedAtSet.some(q => same(q, r)));
     fAct.filter(r => !bAct.some(q => same(q, r))).forEach(r => out.push({ pid: r.pid, name: r.name, from: x.date, to: x.date }));
-    bAct.filter(r => !fAct.some(q => same(q, r))).forEach(r => { const f = L.rows.find(q => same(q, r)); ins.push({ pid: r.pid, name: r.name, team: f.team, elig: [r.slot], inj: '', from: x.date, to: x.date }); });
+    bAct.filter(r => !fAct.some(q => same(q, r))).forEach(r => { const f = L.rows.find(q => same(q, r)); ins.push({ pid: r.pid, name: r.name, team: f.team, elig: [r.slot], inj: r.inj || '', move: true, from: x.date, to: x.date }); });
     before.filter(r => isActive(r.slot) && r.hasGame && hardOut(r.inj)).forEach(r => outAtSet.push(x.date + ' ' + r.name));
     const idx = tl.stats[x.date]; fAct.filter(r => r.hasGame && !hardOut((before.find(q => same(q, r)) || {}).inj)).forEach(r => { const y = lineOf(idx, r.name); if (y.status === 'absent') scratches.push(x.date + ' ' + r.name); }); });
   // the alternative is the saved pre-press lineup: the final lineup's changes are taken out, the pre-press starters put back in their spots
-  const cf = substitute(tl, out, ins); const r = scoreWeek(tl, week, cf);
-  return Object.assign(r, { kind: 'lineup', alternative: 'lineup before the Set press', outTaggedAtSet: outAtSet, laterScratches: scratches }); }
+  const cf = substitute(tl, out, ins, { fill: false }); const r = scoreWeek(tl, week, cf);
+  return Object.assign(r, { kind: 'lineup', alternative: 'lineup before the Set press', outTaggedAtSet: outAtSet, laterScratches: scratches, verification: result ? 'yahoo-per-day-results' : 'unverified: no result stored for this run' }); }
+
+// trades by state: offers open now (sent / received, Yahoo's pending list) and executed deals (Yahoo's transactions). Yahoo never says
+// whether an offer that left the pending list was rejected, cancelled or expired, so rejections are not counted.
+function tradeLedger(docs, lid, myTid) { const lt = d => d.revs[d.revs.length - 1].payload;
+  const offers = docs.filter(d => d.type === 'offer' && d.lid === lid).map(lt); const trades = docs.filter(d => d.type === 'trade' && d.lid === lid).map(lt);
+  return { proposedOpen: offers.filter(o => o.dir === 'out').length, receivedOpen: offers.filter(o => o.dir === 'in').length, directionUnknown: offers.filter(o => o.dir !== 'out' && o.dir !== 'in').length,
+    executed: trades.filter(t => myTid == null || (t.tids || []).map(String).includes(String(myTid))).length, rejected: 'unavailable: Yahoo does not say why an offer left the pending list' }; }
 
 // ---- Stage 6b: trades. Only a complete executed deal is scored: every player in and out, the drops Yahoo required, linked adds ----
 function evaluateTrade(tl, tr, opt) { opt = opt || {}; const asOf = opt.asOf || '9999-12-31';
   const base = { kind: 'trade', estimand: 'A-executed-vs-hold', policy: POLICY, give: tr.give, get: tr.get, linkedDrops: tr.linkedDrops || [], linkedAdds: tr.linkedAdds || [], checkpoints: {}, weeks: [], pending: [] };
-  const rosterAfter = tr.give.length + (tr.linkedAdds || []).length - tr.get.length - (tr.linkedDrops || []).length;
+  const grow = tr.get.length + (tr.linkedAdds || []).length - tr.give.length - (tr.linkedDrops || []).length; // players more on your roster after the deal
   if (!tr.effectiveDate) return Object.assign(base, { status: 'unscoreable', reason: 'effective-date-unknown' });
-  if (tr.complete === false || rosterAfter < 0 && !(tr.openSpots >= -rosterAfter)) return Object.assign(base, { status: 'pending', reason: 'incomplete-deal: required drop not linked' });
+  if (tr.complete === false || grow > 0 && !(tr.openSpots >= grow)) return Object.assign(base, { status: 'pending', reason: 'incomplete-deal: required drop not linked' });
   const eff = tr.effectiveDate; const heldIn = []; for (const p of tr.give.concat(tr.linkedDrops || [])) { const h = knownBefore(tl, p, eff); if (!h) return Object.assign(base, { status: 'unscoreable', reason: 'given-player-facts-unknown' }); heldIn.push(h); }
   const outs = tr.get.concat(tr.linkedAdds || []); const cut = outs.map(p => rosterChange(tl, p, eff, true)).concat(heldIn.map(p => rosterChange(tl, p, eff, false))).filter(Boolean).sort()[0] || null;
   const lastData = Object.keys(tl.lineups).filter(d => tl.lineups[d].final && tl.stats[d]).sort().pop() || null;
@@ -256,7 +276,7 @@ function evaluateTrade(tl, tr, opt) { opt = opt || {}; const asOf = opt.asOf || 
   base.status = base.weeks.length ? (base.weeks.every(x => x.status === 'complete') ? 'complete-to-date' : 'partial') : 'pending'; base.longHorizonVerdict = 'none before the rest of the season is observed';
   return base; }
 
-const R = { withDelta, official, POLICY, COLS, catsFromRules, dayIndex, lineOf, timeline, weekOf, actualTotals, reconcileWeek, catValue, score, substitute, knownBefore, evaluatePickup, evaluateSuggestion, evaluateJoint, evaluateChain, lineupStats, lineupEffect, evaluateTrade, addDay, days, isActive, hardOut };
+const R = { withDelta, official, POLICY, COLS, catsFromRules, dayIndex, lineOf, timeline, weekOf, actualTotals, reconcileWeek, catValue, score, substitute, knownBefore, evaluatePickup, evaluateSuggestion, evaluateJoint, evaluateChain, lineupStats, lineupEffect, lineupExecution, tradeLedger, evaluateTrade, addDay, days, isActive, hardOut };
 if (typeof module !== 'undefined' && module.exports) module.exports = R;
 root.REPLAY = R;
 })(typeof window !== 'undefined' ? window : globalThis);

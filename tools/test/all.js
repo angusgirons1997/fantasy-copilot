@@ -25,6 +25,7 @@ const steps = [
   ['t_perf_archive', 'node', ['tools/test/t_perf_archive.js']],
   ['t_perf_journal', 'node', ['tools/test/t_perf_journal.js']],
   ['t_perf_replay', 'node', ['tools/test/t_perf_replay.js']],
+  ['t_perf_stream', 'node', ['tools/test/t_perf_stream.js']],
 ];
 let bad = 0;
 for (const [name, cmd, args] of steps) {

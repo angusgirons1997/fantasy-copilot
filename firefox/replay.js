@@ -189,13 +189,22 @@ function evaluateJoint(tl, decs, week) { const W = tl.weekDates[week]; const m =
 
 // ---- Stage 4: a streaming chain = the moves of one matchup labelled short-horizon (owner label, or the 7-day range picked when shown).
 // Acquisitions are Yahoo's actual adds; starts are credited appearances in active spots; bench appearances are factual. ----
-function evaluateChain(tl, chain, week, opt) { opt = opt || {}; const J = evaluateJoint(tl, chain, week); if (J.status === 'pending') return J;
-  const acq = chain.length; const added = J.joint.starts ? J.joint.starts.removed : null, held = J.joint.starts ? J.joint.starts.inserted + J.joint.starts.filled : null;
-  const net = added == null || held == null ? null : added - held;
+function evaluateChain(tl, chain, week, opt) { opt = opt || {}; const W = tl.weekDates[week]; const m = tl.matchups[week]; if (!W || !m || !m.complete) return { week, status: 'pending' };
+  // one baseline for the whole chain: the players held before it started, kept all matchup (a drop of a player the chain itself added
+  // is not a hold: the hold path never had him). Each acquisition counts while he is on the roster.
+  const cs = chain.filter(c => c.effectiveDate && c.effectiveDate <= W.end).slice().sort((x, y) => x.effectiveDate < y.effectiveDate ? -1 : 1);
+  const acquired = [], out = [], ins = [], notes = [];
+  cs.forEach(c => { const from = c.effectiveDate > W.start ? c.effectiveDate : W.start; const cutA = rosterChange(tl, c.add, c.effectiveDate, true);
+    out.push(Object.assign({}, c.add, { from, to: cutA && addDay(cutA, -1) < W.end ? addDay(cutA, -1) : W.end })); acquired.push(c.add);
+    if (!c.drop || acquired.some(q => same(q, c.drop))) return; const h = knownBefore(tl, c.drop, c.effectiveDate);
+    if (!h) { notes.push('dropped-player-facts-unknown:' + c.drop.name); return; } const cutH = rosterChange(tl, c.drop, c.effectiveDate, false);
+    ins.push(Object.assign({}, h, { from, to: cutH && addDay(cutH, -1) < W.end ? addDay(cutH, -1) : W.end })); });
+  const cf = substitute(tl, out, ins); const joint = scoreWeek(tl, week, cf); if (notes.length) { joint.status = 'unscoreable'; joint.reasons = (joint.reasons || []).concat(notes); }
+  const acq = cs.length; const added = cf.starts.removed, held = cf.starts.inserted + cf.starts.filled; const net = added - held;
   const allow = opt.addsMax != null ? opt.addsMax : null, usedAll = opt.addsUsed != null ? opt.addsUsed : null;
-  return Object.assign(J, { kind: 'streaming-chain', intent: chain.map(c => c.intent || 'unknown'), acquisitions: acq, activeStartsAdded: added, heldStarts: held, netStarts: net,
-    perAcquisition: acq ? (net == null ? null : net / acq) : null, benchAppearances: J.joint.bench ? J.joint.bench.removed : null,
-    unusedAcquisitions: allow != null && usedAll != null ? allow - usedAll : null, categoryEffect: J.joint.delta }); }
+  return { week, kind: 'streaming-chain', joint, additive: false, notes, intent: cs.map(c => c.intent || 'unknown'), acquisitions: acq, activeStartsAdded: added, heldStarts: held, netStarts: net,
+    perAcquisition: acq ? net / acq : null, benchAppearances: cf.bench.removed, unusedAcquisitions: allow != null && usedAll != null ? allow - usedAll : null, categoryEffect: joint.delta,
+    status: joint.status }; }
 
 // ---- Stage 6a: lineups. What a Set run changed vs the lineup Yahoo had before the press, on the days it touched ----
 function lineupStats(tl, week) { const W = tl.weekDates[week]; if (!W) return null; const out = { credited: 0, unfilled: 0, unfilledDays: [], capacity: 0, outTaggedStarters: 0, days: 0, missing: [] };

@@ -96,3 +96,8 @@ const big = blank({ periods: [1, 2, 3, 4, 5, 6, 7, 8].map(w => per(w, 1)).concat
   require('../../firefox/perfregister.js').forEach(e => assert.deepStrictEqual(P.registerProblems(e), [], e.id));
   console.log('✓ A30 impact register complete, measurement-only changes kept apart, version cohorts'); }
 console.log('\nt_perf_report: all passed');
+// the shared review dashboard's tables come straight from the report: same numbers, one row per league / period / window
+{ const X = require('../perf/review-export.js'); const rep = P.build([], { asOf: '2026-12-01', leagues: [{ lid: '1', name: 'League One' }] }); const T = X.tables(rep);
+  assert.strictEqual(T.summary.length, 1); assert.strictEqual(T.summary[0].seasonCumulative, null, 'nothing scored stays blank, never 0'); assert.strictEqual(T.summary[0].interpretation, rep.leagues[0].interpretation);
+  ['summary', 'periods', 'windows', 'decisions', 'metrics', 'diagnostics'].forEach(k => assert.ok(Array.isArray(T[k]), k));
+  console.log('✓ review dashboard tables taken from the report as given'); }

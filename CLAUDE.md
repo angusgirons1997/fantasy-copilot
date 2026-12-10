@@ -824,3 +824,9 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
   - No joint replay yet: weeks 5–6 are incomplete; week 7 (7–13 Dec) is the first one that can be.
   - Background snapshots on the real store: 300 and 360 tested pairs, no errors.
 - **Register:** IR-002.
+
+## Desktop without Liquid Glass (owner, 10 Dec 2026, released as 9.6.3)
+- The desktop window (desk.html) never shows the phone's Liquid Glass. The panel's own cards it reuses (the setup screen, Your players'
+  "Trades over" switch, How it works, Performance, Settings) take the desktop Stitch look from the block at the end of `desk.css`: flat
+  surfaces, 1px line, 14 px corners, no blur, glow or rim. Its colour tokens follow the desktop light/dark button (`html.dark`), not the
+  system setting. The phone layout (theme.css) is unchanged. The faint court lines behind the desktop page are Stitch's desktop design.

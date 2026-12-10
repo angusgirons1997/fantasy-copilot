@@ -59,3 +59,35 @@ html.dark body.desk :is([data-dsel],[data-ctk],[data-ctt],[data-dpick]):is(:hove
    cards, so they are a shade darker here. Dark mode is unchanged. */
 html:not(.dark) body.desk .text-light-link{color:#A84208}
 html:not(.dark) body.desk .text-light-good-ink{color:#0D6B3C}
+/* No Liquid Glass on the desktop (owner, 10 Dec 2026). The panel's own cards (setup, Your players, Build, How it works,
+   Performance, settings) take the desktop look: flat Stitch surfaces, a 1px line, 14px corners, no blur, glow or rim. The tokens
+   follow the desktop's light/dark button (html.dark), not the system setting the phone's theme.css uses. */
+html:not(.dark) body.desk{
+  --bg:#F5F1EA; --panel:#FFFCF6; --soft:#EFE8DC; --ink:#0E1A2B; --ink2:#2E3B4E; --mute:#5A6475; --line:#E4DCCE; --track:#E8E0D2;
+  --link:#A84208; --accent-soft:#FBE6D6; --navy:#0E1A2B; --brand-text:#C24E0C;
+  --good:#17A05D; --good-soft:#E3F5EB; --good-ink:#0D6B3C; --bad:#E5484D; --bad-soft:#FDECEC; --bad-ink:#B3302E; --warn:#C77417; --warn-soft:#FFF2E2; --warn-ink:#8A5000;
+  --hero:#0E1A2B; --inv:#0E1A2B; --inv-ink:#F5F1EA;
+  --glass:#FFFCF6; --lens:#EFE8DC; --tile:#EFE8DC; --tile-good:#E3F5EB; --tile-bad:#FDECEC; --court-o:0; --hairline:#E4DCCE;
+}
+html.dark body.desk{
+  --bg:#080E18; --panel:#111C2D; --soft:#19283F; --ink:#F5F1EA; --ink2:#D3D9E2; --mute:#9AA5B8; --line:#24354F; --track:#162338;
+  --link:#FDA73F; --accent-soft:rgba(242,100,20,.20); --navy:#F5F1EA; --brand-text:#FDA73F;
+  --good:#3DD68C; --good-soft:#0F2A1F; --good-ink:#5BE3A0; --bad:#FF6B6E; --bad-soft:#3A1518; --bad-ink:#FF8C8F; --warn:#FDA73F; --warn-soft:rgba(253,167,63,.16); --warn-ink:#FDA73F;
+  --hero:#050505; --inv:#F5F1EA; --inv-ink:#0E1A2B;
+  --glass:#111C2D; --lens:#19283F; --tile:#19283F; --tile-good:#0F2A1F; --tile-bad:#3A1518; --court-o:0; --hairline:#24354F;
+}
+body.desk{
+  --glass-glow:none; --lens-glow:none; --tile-glow:none; --tile-good-glow:none; --tile-bad-glow:none; --shadow:none; --hero-shadow:none;
+  --rim:none; --rim-lg:none; --page:none; --fade:none; --blur-g:none; --blur-l:none; --blur-t:none; --r:14px; --r-md:14px;
+}
+body.desk :is(.card,.sec,.hero){border:1px solid var(--line);border-radius:14px;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body.desk :is(.card,.sec) :is(.card,.sec){border:0}
+body.desk :is(.glass,.card,.sec,.hero,.seg,.tabs,.lnk,.lens,.tl3)::before{display:none}
+body.desk :is(.seg,.tabs){border:1px solid var(--line);border-radius:8px}
+body.desk :is(.seg,.tabs) button{border-radius:6px}
+body.desk :is(.btn.ghost,.lnk,.chip,.rchip,.fk,.pill){border-radius:8px;box-shadow:none}
+body.desk .btn.ghost,body.desk .lnk{border:1px solid var(--line)}
+body.desk .court{display:none}
+body.desk .setpane{background:var(--bg)}
+body.desk .setpane .seth{background:var(--bg);border-bottom:1px solid var(--line)}
+body.desk :is(details.rgrp.card.k-a,.bverd.warn,.tmans.warn){background:var(--warn-soft);box-shadow:none}

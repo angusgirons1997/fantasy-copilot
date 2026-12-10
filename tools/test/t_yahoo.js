@@ -92,4 +92,11 @@ assert.equal(global.SYNC.completeRosterScan(scanned.map((t, i) => i ? t : { ...t
 scanned[3].yids[scanned[3].players[0]] = '1';
 assert.equal(global.SYNC.completeRosterScan(scanned, standings, 1, 10), false);
 console.log('Yahoo pickup availability: timestamp, expiry, missing player and scan coverage checks passed');
+// Yahoo's players list, Average Stats ranks by period (10 Dec; layout as on the team page, made-up players)
+{ const list = rows => new DOMParser().parseFromString('<table><thead><tr><th></th><th colspan="2">Rankings</th></tr><tr><th>Players</th><th>Pre-Season</th><th>Current</th></tr></thead><tbody>' + rows.map(([id, n, p, c]) => `<tr><td><a href="/nba/players/${id}/news" class="playernote"></a><a class="name" href="https://sports.yahoo.com/nba/players/${id}">${n}</a></td><td>${p}</td><td>${c}</td></tr>`).join('') + '</tbody></table>', 'text/html');
+  assert.deepStrictEqual(global.SYNC.rankRows(list([['5', 'Ann One', 90, 12], ['6', 'Ben Two', 8, '-']])), [{ name: 'Ann One', yid: '5', rank: 12 }], 'Current only, by Yahoo id; no Current = no rank');
+  const by = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [i, i + 1])); assert.throws(() => global.SYNC.yrkCheck(by, by), /season ranks/); global.SYNC.yrkCheck(Object.fromEntries(Object.keys(by).map(i => [i, 60 - i])), by);
+  const now = 1e12, h = 3600e3; assert.deepStrictEqual(global.SYNC.yrkDue(null, ['14', 'season'], now).slice(0, 2).sort(), ['14', 'season'], 'the ranges on screen first');
+  assert.deepStrictEqual(global.SYNC.yrkDue({ 7: { ts: now - h }, 14: { ts: now - 9 * h }, 30: { ts: now - h }, season: { ts: now - 9 * h }, tried: { season: now - h / 2 } }, ['7'], now), ['14'], 'every 8 hours, a failed one after an hour'); }
+console.log('✓ Yahoo ranks by period: Current only, season ranks under another name refused, the picked range first');
 console.log('\nall passed');

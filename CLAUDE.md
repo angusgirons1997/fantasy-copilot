@@ -882,3 +882,27 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
 - **Settings:** Display, What gets suggested, Notifications (`uiprefs.notify`, `notifyOk`), Accounts, Help. Desktop = a dialog over the blurred page.
   `uiprefs.start` is the page the desktop opens on (default Matchup).
 - Tests: t_desk, t_offers.
+
+## Ranks beside the names (owner, 10 Dec 2026, released as 9.9.0)
+- Your players, Pickups and Who to drop show a Yahoo and a BBM rank per player, over the range picked (`ranksOf`, `rankHead` in season.js; the player
+  card uses the same function). 7/14/21 days = the LAST 7/14/21 days: Basketball Monster's Player Rankings (`bbmpast`) and Yahoo's Average Stats rank.
+  Yahoo has no 21 days: its 30 days show, headed "30 days". Playoffs and rest of season = Basketball Monster's projection and Yahoo's season average.
+- `yrk:<lid>` (`yRanks` in sync.js): Yahoo's players list, `stat1=S_AL7 / S_AL14 / S_AL30 / S_AS_<year>`, rostered players plus the top 200 free agents, every
+  8 hours, two periods a sync, the range on screen first. A page showing another period, or the season's ranks under a shorter name, is refused
+  (`yrkCheck`): the column shows "–". Not yet seen live. Display only: the trade rank filter stays on the season average.
+- Half-width windows hide Starts, Min and Value (they're in the detail). Tests: t_yahoo, t_desk.
+
+## Injury details, your roster under a punt (owner, 10 Dec 2026, released as 9.9.0)
+- **Injury tags:** every injury word carries `data-injid` (Basketball Monster id, or the name). Hover, press or keyboard focus opens `#injpop`
+  (`injInfo` in season.js): games out as Basketball Monster's Inj column gives them ("INJ 21g"), its "Est. Return" date and wording (the cell's
+  tooltip, `injd` in bbmx.js), practice status, and the games it still projects. No count but a return date: his team's games before that date,
+  counted on the schedule and worded as that. Neither: "No estimate given". Never a guess of ours. The press listeners sit on window, so the row
+  underneath never opens. New tags use `injA(id)`.
+- **`viewG`:** games projected beside `teamLeft` always come from the Remaining Season view (end of the NBA season). `ros.g` can be the projections
+  file, which stops at your league's final week (LaVine 35, not 53): the Finder and roster sheet used to mix the two.
+- **Your roster under a punt** (`puntRoster`; Roster → Build, `#pvr`): no-punt value (its LeagV), value with the punt on screen (its PuntV), change,
+  and rank among everyone with games left. The preview when one is open, else your build. PuntV = the average of the category values kept
+  (checked live 10 Dec: 525 players, both leagues' punts, within rounding), so it follows every click without touching Basketball Monster's punt
+  settings. For the punt set on Basketball Monster its own PuntV is shown as given. Not confirmed: that its category values stay the same
+  when its own punt setting changes. Rest-of-season values are read every 3 hours (were daily).
+- Test: t_injury_punt. Reader brief for outside reviews: `handoff/functionality-review/`.

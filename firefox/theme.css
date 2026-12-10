@@ -1184,3 +1184,15 @@ body.app .bnav button span:not(.ms){font-size:12px;letter-spacing:-.2px;overflow
 .setpane .kvr{flex-wrap:nowrap}.setpane .kvr>span{min-width:0}.setpane .kvr>b,.setpane .kvr>input{flex:none}
 /* five time ranges: three short ones, then the two long ones, so none is cut off (phone) */
 body:not(.desk) .hzseg{grid-template-columns:repeat(6,1fr);border-radius:24px}body:not(.desk) .hzseg button{grid-column:span 2;padding-left:4px;padding-right:4px}body:not(.desk) .hzseg button:nth-child(n+4){grid-column:span 3}
+
+/* injury details: hover or press the word (owner, 10 Dec) */
+[data-injid]{cursor:help;position:relative;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px}
+[data-injid]::before{content:"";position:absolute;inset:-10px -6px}
+#injpop{position:fixed;z-index:200;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:12px 14px;border-radius:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 32px rgba(0,0,0,.28);font:400 13px/1.4 var(--body);text-transform:none;letter-spacing:0}
+#injpop[hidden]{display:none}#injpop b{font-weight:600;font-size:14px}#injpop dl{margin:6px 0 0;display:grid;gap:4px}#injpop dl div{display:grid;grid-template-columns:112px 1fr;gap:10px}
+#injpop dt{color:var(--mute)}#injpop dd{margin:0}#injpop dl div:first-child dd{font-weight:600}
+/* your roster's value under a punt (owner, 10 Dec) */
+.pvcard .h i{font-style:normal;font-weight:400;font-size:13px;color:var(--mute);float:right}
+.pvrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--hairline,var(--line))}.pvrow:last-child{border-bottom:0}
+.pvrow b{display:block;font-weight:600}.pvrow small{font-size:13px;color:var(--ink2,var(--mute));font-variant-numeric:tabular-nums}
+.pvd{flex:none;font:600 14px/1 var(--body);font-variant-numeric:tabular-nums;padding:6px 10px;border-radius:999px;background:var(--soft);color:var(--ink)}.pvd.up{background:var(--good-soft);color:var(--good-ink)}.pvd.dn{background:var(--bad-soft);color:var(--bad-ink)}

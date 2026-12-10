@@ -102,3 +102,5 @@ body.desk .court{display:none}
 body.desk .setpane{background:var(--bg)}
 body.desk .setpane .seth{background:var(--bg);border-bottom:1px solid var(--line)}
 body.desk :is(details.rgrp.card.k-a,.bverd.warn,.tmans.warn){background:var(--warn-soft);box-shadow:none}
+/* half a screen: the top bar keeps its words and drops the icons, so Settings never runs off the edge */
+@media (max-width:1100px){.desk .dnavic{display:none}.desk #dnav button{padding-left:8px;padding-right:8px}}

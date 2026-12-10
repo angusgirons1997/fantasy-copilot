@@ -56,6 +56,21 @@ assert.ok(offerOut && offerOut.dir === 'out' && offerOut.tid === '3', JSON.strin
 assert.strictEqual(SY.parseOffer(doc('<a href="/nba/1/2">Team B</a><a href="/nba/players/1">A</a>'), '1', '1'), null, 'one player is not an offer');
 console.log('✓ offer page: players, other team, received (Accept/Reject) or sent (Cancel), expiry');
 
+// what became of an offer: only Yahoo's plain statement counts, never a button, a condition or page code
+const end = h => SY.offerEnd(doc(h));
+assert.strictEqual(end('<p>This trade has been rejected.</p>'), 'rejected'); assert.strictEqual(end('<p>This trade proposal was withdrawn.</p>'), 'withdrawn'); assert.strictEqual(end('<p>Your trade offer has expired.</p>'), 'expired'); assert.strictEqual(end('<p>The trade was vetoed.</p>'), 'vetoed');
+assert.strictEqual(end('<button>Reject Trade</button><p>If the trade is accepted it will be processed.</p><script>new Error("trade expired")</script>'), null);
+{ const L = SY.offerLog(null, { rows: [{ url: YH + '/nba/1/1/viewtrade?trid=9', dir: 'out', team: 'Team B', players: [] }], links: 1 }, [], 5); assert.ok(L.rows[0].by === true && L.seen['9'].ts === 5, 'already open when first seen: "by" that day');
+  const M = SY.offerLog(L, { rows: [{ url: YH + '/nba/1/1/viewtrade?trid=9', dir: 'out', players: [] }, { url: YH + '/nba/1/1/viewtrade?trid=10', dir: 'out', players: [], sent: 'Dec 11, 9:00 am' }], links: 2 }, [], 9); const n = M.rows.find(r => r.k === '10'); assert.ok(n.by === false && n.sent === 'Dec 11, 9:00 am', JSON.stringify(n)); }
+console.log('✓ offers: the day sent, and rejected / withdrawn / expired / vetoed only when Yahoo says so');
+
+// completed trades on Yahoo's transactions page: one row per team, the icon spanning them (layout from a real trade, 10 Dec)
+const side = (ps, tid, icon) => `<tr>${icon ? '<td rowspan="2"><span class="F-icon Fz-xl F-trade"></span></td>' : ''}<td>${ps.map(([id, n]) => `<p><a href="https://sports.yahoo.com/nba/players/${id}">${n}</a> <a href="https://sports.yahoo.com/nba/players/${id}/news"></a></p>`).join('')}</td><td>Traded to</td><td><a href="${YH}/nba/1/${tid}">Team ${tid}</a><span class="F-timestamp">Dec 10, 12:27 am</span></td></tr>`;
+const tp = SY.parseTx(doc('<table>' + side([['11', 'Ann One'], ['12', 'Ben Two']], '8', true) + side([['13', 'Cal Three']], '9') + '</table>'), '1').trades;
+assert.ok(tp.length === 1 && tp[0].tids.join() === '8,9' && tp[0].players.map(p => p.pid + '>' + p.to).join() === '11>8,12>8,13>9', JSON.stringify(tp));
+{ const a = SY.txMerge(null, [], tp), b = SY.txMerge(a.H, [], tp); assert.ok(a.fresh === 1 && b.fresh === 0 && b.overlap && b.H.trades.length === 1, 'a trade is kept once'); }
+console.log('✓ completed trades: who went to which team, each kept once for the season');
+
 // 3 the desktop: the Offers tab scores the received offer once, with the sides from the rosters; Matchup lists it as a to-do
 (async () => { const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
   const { at, store } = fakeLeague(); const sc = store['lgscan:1']; const mine = store['yr:1'].rows[0].name, theirs = sc.teams.find(t => t.tid === '2').players[0];

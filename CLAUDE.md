@@ -864,3 +864,21 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
 - **Sent trades:** `offlog:<lid>` (`offerLog` in sync.js), every offer you send, under Trades → Offers on the desktop. Accepted = the players moved;
   Yahoo doesn't say why others ended.
 - Tests: t_trade_done, t_league, t_offers.
+
+## Transactions, one free agent list, Settings (owner, 10 Dec 2026, released as 9.8.0)
+- **One decimal:** every gain goes through `sgn` (desk.js) or `of99`/`o99`. Never print a stored Win% raw.
+- **Transactions** (desktop only; the phone keeps its dock): one tab for the keys `players` and `trades` (`txHead`, `data-txsec`). Free agents =
+  Pickups / Who to drop; Trades = Your players / Build a trade / Finder / Offers. Both have the same ranges (`HZ`): `hz` for free agents, `tpz` for trades.
+- **Trade ranges:** `RANGES` (sync.js): 7, 14, 21 days and end of playoffs in `bbmtmH:<lid>[k]`, the picked range first, two a pass. Saved answers end
+  `@<range>` and need the list's exact dates (`tmxState`). Never shown in place of Rest of season.
+- **One free agent list** (`pickups`): everything follows the range. Sortable columns; a row's gain is its plain add (open spot) or best drop. The
+  player on your Yahoo add page is picked in the list; there is no separate card for him.
+- **Season's moves:** `txall:<lid>` (`txHistory`, `txMerge`) follows Yahoo's older transactions pages. Completed trades are read from the real row
+  layout (the trade icon spans one row per team, "Traded to"). The paging has not been seen live yet.
+- **Offers:** `offlog:<lid>.seen` keeps when each offer was first seen. Results come only from Yahoo's plain statement on the closed offer's page (`offerEnd`);
+  otherwise "Not accepted". Not yet seen live.
+- **League:** standings, then matchups, with League movement beside them; the league's rules (`leagueRules`) at the bottom (phone: Season → Standings).
+- **Roster:** the picked player's details under the grid are the player card's own (`bio`), plus his games this week.
+- **Settings:** Display, What gets suggested, Notifications (`uiprefs.notify`, `notifyOk`), Accounts, Help. Desktop = a dialog over the blurred page.
+  `uiprefs.start` is the page the desktop opens on (default Matchup).
+- Tests: t_desk, t_offers.

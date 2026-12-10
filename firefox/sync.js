@@ -419,17 +419,38 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         const pm = (a.getAttribute('href') || '').match(/players\/(\d+)/); if (!name) return;
         if (kind === 'traded') { let t = trades.find(x => x.row === tr); if (!t) trades.push(t = { row: tr, tids: [...new Set(teams)], players: [], date: w.date, mins: w.mins, when: ts.trim() }); t.players.push({ name, pid: pm ? pm[1] : null, how }); return; }
         rows.push({ tid, players: [name], pid: pm ? pm[1] : null, add: kind === 'added', drop: kind === 'dropped', date: w.date, mins: w.mins, when: ts.trim(), src: how }); }); });
+    // a completed trade as Yahoo really shows it (first real one read 10 Dec): the trade icon spans one row per team, each row giving the
+    // players and the team they were "Traded to"
+    d.querySelectorAll('tr .F-trade').forEach(ic => { const tr0 = ic.closest('tr'), n = +((ic.closest('td') || {}).rowSpan || (ic.closest('td') && ic.closest('td').getAttribute('rowspan')) || 1); if (!tr0 || trades.some(t => t.row === tr0)) return;
+      const t = { row: tr0, tids: [], players: [] }; let tr = tr0;
+      for (let i = 0; i < n && tr; i++, tr = tr.nextElementSibling) { if (!/Traded to/i.test(tr.textContent || '')) continue;
+        const to = [...tr.querySelectorAll('a[href]')].map(a => (a.getAttribute('href') || '').match(new RegExp('/nba/' + lid + '/(\\d+)/?$'))).filter(Boolean).map(m => m[1])[0]; const ts = ((tr.querySelector('.F-timestamp') || {}).textContent || '').replace(/\s+/g, ' ').trim(), w = txWhen(ts); if (!to || !w) continue;
+        if (!t.date) Object.assign(t, { date: w.date, mins: w.mins, when: ts }); if (!t.tids.includes(to)) t.tids.push(to);
+        tr.querySelectorAll('a[href*="/nba/players/"]').forEach(a => { const m = (a.getAttribute('href') || '').match(/players\/(\d+)\/?$/), name = (a.textContent || '').trim(); if (m && name && !t.players.some(p => p.pid === m[1])) t.players.push({ name, pid: m[1], to }); }); }
+      if (t.date && t.tids.length > 1 && t.players.length > 1) trades.push(t); });
     rows.trades = trades.map(t => { delete t.row; return t; }); return rows; }
+  // every move and trade this season (owner, 10 Dec): Yahoo's page shows the newest 25 or so, so older pages are followed by Yahoo's own
+  // "Next 25" link until it has none. Kept in txall:<lid>; after that only new moves are added (older pages again only when a whole page is new).
+  const txKeyOf = r => [r.date, r.mins, r.tid, r.pid, r.add ? 'a' : r.drop ? 'd' : 'm'].join('|'), trKeyOf = t => [t.date, t.mins, (t.players || []).map(p => p.pid).sort().join('+')].join('|');
+  function txMerge(H, rows, trades) { H = H || { rows: [], trades: [] }; const kr = new Set(H.rows.map(txKeyOf)), kt = new Set(H.trades.map(trKeyOf)); const nr = rows.filter(r => !kr.has(txKeyOf(r))), nt = trades.filter(t => !kt.has(trKeyOf(t)));
+    const by = (a, b) => b.date.localeCompare(a.date) || b.mins - a.mins; return { H: Object.assign({}, H, { rows: H.rows.concat(nr).sort(by), trades: H.trades.concat(nt).sort(by) }), fresh: nr.length + nt.length, overlap: nr.length + nt.length < rows.length + trades.length }; }
+  const txOlder = (d, at) => { const a = [...d.querySelectorAll('a[href]')].find(a => /^(next|older)\b/i.test((a.textContent || '').replace(/\s+/g, ' ').trim()) && /transactions/.test(a.getAttribute('href') || '')); if (!a) return null; try { const u = new URL(a.getAttribute('href'), at); return u.origin === new URL(YH).origin ? u.href : null; } catch (e) { return null; } };
+  async function txHistory(lid, prev, first) { let { H, overlap } = txMerge(prev, first.rows, first.trades || []); const base = `${YH}/nba/${lid}/transactions?count=`; let guess = !first.older && first.rows.length >= 20 ? 25 : 0; // no link found: Yahoo's usual paging, kept only while it brings new moves
+    let next = first.older || (guess ? base + guess : null), pages = 1, done = !!(prev && prev.done);
+    const seen = new Set();
+    while (!(done && overlap) && next && !seen.has(next) && pages < 40) { seen.add(next); await sleep(250); const d = html(await req(next, null, 'Yahoo transactions (older)')); const rows = parseTx(d, lid); if (!rows.length && !rows.trades.length) { next = null; break; }
+      const m = txMerge(H, rows, rows.trades); H = m.H; overlap = m.overlap; pages++; next = txOlder(d, next) || (guess && m.fresh ? (guess += 25, base + guess) : null); }
+    if (!next) done = true; trace('Yahoo season transactions', true, H.rows.length + ' moves, ' + H.trades.length + ' trades' + (done ? '' : ', older pages still to read')); return Object.assign(H, { ts: Date.now(), done, pages }); }
   async function yTransactions(lid) {
     try { const d = html(await req(`${YH}/nba/${lid}/transactions`, null, 'Yahoo transactions')); const rows = parseTx(d, lid);
       trace('Yahoo transactions read', rows.length > 0, rows.length + ' moves' + (rows.length ? ', newest ' + rows[0].when : ''));
       // if Yahoo changes the layout, keep a small anonymous sample of the page structure for the diagnostics report
       const sample = rows.length ? null : [...d.querySelectorAll('tr')].slice(0, 6).map(tr => tr.outerHTML.replace(/<(img|svg|script)[^>]*>/g, '').replace(/\s+/g, ' ').slice(0, 600));
       // a row that says "trade" with two or more players, which the reader above didn't take: kept for Diagnostics (no real one seen yet)
-      const unread = [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr, [title="Added Player"], [title="Dropped Player"], [title="Traded Player"]') && /\btrade/i.test(tr.outerHTML) && new Set([...tr.querySelectorAll('a[href*="/nba/players/"]')].map(a => a.getAttribute('href'))).size >= 2)
+      const unread = [...d.querySelectorAll('tr')].filter(tr => !(rows.trades || []).length && !tr.querySelector('tr, [title="Added Player"], [title="Dropped Player"], [title="Traded Player"]') && /\btrade/i.test(tr.outerHTML) && new Set([...tr.querySelectorAll('a[href*="/nba/players/"]')].map(a => a.getAttribute('href'))).size >= 2)
         .slice(0, 2).map(tr => tr.outerHTML.replace(/<(img|svg|script)[^>]*>/g, '').replace(/crumb=[^&"]*/g, 'crumb=').replace(/\s+/g, ' ').slice(0, 3000));
       if (unread.length) trace('Yahoo trades', false, unread.length + ' trade row(s) on the transactions page not read');
-      return { ts: Date.now(), rows, trades: rows.trades || [], src: rows.length ? 'page' : 'none', sample, tradeSample: unread.length ? unread : null };
+      return { ts: Date.now(), rows, trades: rows.trades || [], src: rows.length ? 'page' : 'none', sample, tradeSample: unread.length ? unread : null, older: txOlder(d, `${YH}/nba/${lid}/transactions`) };
     } catch (e) { return { ts: Date.now(), rows: [], err: e.message, src: 'none' }; }
   }
   // trade offers (owner, 8 Dec): your team page links each pending trade (sent or received) to its own page. Links are found by
@@ -460,7 +481,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const dir = /\b(Accept|Reject)\b/.test(btn) ? 'in' : /\b(Cancel|Withdraw)\b/.test(btn) ? 'out' : null;
     d.querySelectorAll('script, style, noscript').forEach(x => x.remove()); // after the buttons and links are read: scripts mention "expired" too
     const ex = (d.body ? txt(d.body) : '').match(/(?:expires?|expiration)[^.|]{0,40}/i);
-    return players.length >= 2 && teams.length ? { tid: teams[0], players, dir, expires: ex ? ex[0].trim() : null } : null; }
+    // when it was sent, if the page says so: its one timestamp, or a date after "proposed" / "sent" / "offered"
+    const stamps = [...new Set([...d.querySelectorAll('.F-timestamp')].map(txt).filter(txWhen))]; const words = (d.body ? txt(d.body) : ''); const sm = words.match(/\b(?:proposed|sent|offered|created)\b[^.|]{0,40}?([A-Z][a-z]{2} \d{1,2},? \d{1,2}:\d{2} ?[ap]m)/i);
+    const sent = stamps.length === 1 ? stamps[0] : sm ? sm[1] : null;
+    return players.length >= 2 && teams.length ? { tid: teams[0], players, dir, expires: ex ? ex[0].trim() : null, sent, words: words.slice(0, 900) } : null; }
+  // what Yahoo says became of an offer it no longer lists: only a plain statement ("has been rejected"), never a button or a condition
+  function offerEnd(d) { d.querySelectorAll('script, style, noscript').forEach(x => x.remove()); const t = (d.body ? d.body.textContent : '').replace(/\s+/g, ' ');
+    for (const s of t.split(/(?<=[.!?])\s/)) { if (/\b(if|when|once|until|unless|will|may|can)\b/i.test(s)) continue; const m = s.match(/\b(?:trade|offer|proposal)\b.{0,60}\b(?:was|is|has been|have been|been)\s+(?:already\s+)?(rejected|declined|accepted|withdrawn|cancell?ed|expired|vetoed|processed|completed)\b/i) || s.match(/\b(?:trade|offer|proposal)\b.{0,30}\b(?:has\s+)?(expired)\b/i);
+      if (m) { const w = m[1].toLowerCase(); return /reject|declin/.test(w) ? 'rejected' : /withdraw|cancel/.test(w) ? 'withdrawn' : /expire/.test(w) ? 'expired' : /veto/.test(w) ? 'vetoed' : 'accepted'; } } return null; }
   async function yOffers(y) { const seen = {};
     try { const d = html(await req(`${YH}/nba/${y.lid}/${y.tid}`, null, 'Yahoo team page (trade offers)'));
       // Pending Transactions first (its lines say who and which way), then any other offer link on the page
@@ -477,15 +505,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // every trade you've sent (owner, 10 Dec; Yahoo keeps no list): added while Yahoo shows it as pending, with the sides from your roster at the
   // time. Once Yahoo no longer lists it: accepted when a player you asked for is on your roster and one you offered isn't; otherwise "not
   // accepted", as Yahoo doesn't say whether it was declined, withdrawn or expired. A read with unread links closes nothing. Never trimmed.
-  function offerLog(log, of, rows, now) { const L = ((log || {}).rows || []).map(o => Object.assign({}, o)); if (!of || of.err) return { ts: (log || {}).ts || null, rows: L };
-    const NM = window.NAMES, have = n => (rows || []).some(r => NM.same(r.name, n)); const idOf = u => (String(u).match(/trid=([^&]+)/) || [])[1] || u; const open = new Set();
-    (of.rows || []).forEach(o => { const k = idOf(o.url); open.add(k); if (o.dir !== 'out') return; let e = L.find(x => x.k === k); if (!e) L.unshift(e = { k, first: now });
-      const t = String(o.team || '').replace(/s*View Proposed Trade/i, '').trim(); Object.assign(e, { last: now, url: o.url, state: 'open' }); if (t) e.team = t; if (o.tid) e.tid = o.tid;
+  // seen: when each offer, sent or received, first showed up, and whether an earlier read didn't have it (so it was sent in between).
+  function offerLog(log, of, rows, now) { const L = ((log || {}).rows || []).map(o => Object.assign({}, o)); if (!of || of.err) return Object.assign({ ts: (log || {}).ts || null, rows: L }, log && log.seen ? { seen: log.seen } : {});
+    const NM = window.NAMES, have = n => (rows || []).some(r => NM.same(r.name, n)); const idOf = u => (String(u).match(/trid=([^&]+)/) || [])[1] || u; const open = new Set(), seen = Object.assign({}, (log || {}).seen || {}), had = !!(log && log.ts && log.seen);
+    (of.rows || []).forEach(o => { const k = idOf(o.url); open.add(k); if (!seen[k]) seen[k] = { ts: (L.find(x => x.k === k) || {}).first || now, by: !had }; if (o.sent) seen[k].sent = o.sent; if (o.dir !== 'out') return; let e = L.find(x => x.k === k); if (!e) L.unshift(e = { k, first: now });
+      const t = String(o.team || '').replace(/s*View Proposed Trade/i, '').trim(); Object.assign(e, { last: now, url: o.url, state: 'open', by: !!seen[k].by }); if (seen[k].sent) e.sent = seen[k].sent; if (t) e.team = t; if (o.tid) e.tid = o.tid;
       if (!e.give && (o.players || []).length >= 2 && (rows || []).length) { const n = o.players.map(p => p.name); e.give = n.filter(have); e.get = n.filter(x => !have(x)); } });
-    if (!(of.links > (of.rows || []).length)) L.forEach(e => { if (e.state !== 'open' || open.has(e.k)) return; e.closed = now; e.state = (e.get || []).some(have) && (e.give || []).some(n => !have(n)) ? 'accepted' : 'closed'; });
+    if (!(of.links > (of.rows || []).length)) L.forEach(e => { if (e.state !== 'open' || open.has(e.k)) return; e.closed = now; delete e.end; delete e.endTry; e.state = (e.get || []).some(have) && (e.give || []).some(n => !have(n)) ? 'accepted' : 'closed'; });
     // Yahoo can take the offer down a sync before your roster shows the new player
     L.forEach(e => { if (e.state === 'closed' && now - e.closed < 3 * 864e5 && (e.get || []).length && e.get.every(have) && (e.give || []).every(n => !have(n))) e.state = 'accepted'; });
-    return { ts: now, rows: L }; }
+    Object.keys(seen).forEach(k => { if (!open.has(k) && now - seen[k].ts > 60 * 864e5) delete seen[k]; });
+    return { ts: now, rows: L, seen }; }
   // this week's category totals from Yahoo's matchup page (the same numbers the API scoreboard gives)
   const MKEY = { 'FG%': 'fg%', 'FT%': 'ft%', '3PTM': '3', 'PTS': 'p', 'REB': 'r', 'AST': 'a', 'ST': 's', 'STL': 's', 'BLK': 'b', 'TO': 'to', 'DD': '2d', 'FGM': 'fg', 'FTM': 'ft' };
   function parseLive(d, lid) { const tb = [...d.querySelectorAll('table')].find(t => /FG%|PTS|REB/.test((t.querySelector('thead') || {}).textContent || '') && t.querySelectorAll('tbody tr').length === 2 && !t.id); if (!tb) return null;
@@ -695,9 +725,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   }
   // pkey 'po': Find Trades over today to the end of your fantasy playoffs (owner, 9 Dec: its own period, bbmtmH:<lid>.po)
   async function bbmTrades(y0, max, previous, inputs, pkey) {
-    if (pkey !== 'po') return tradesOn(await bbmOpen(TM, y0.league, 'Trade Monster'), {}, (pg, id) => rosKept(pg, 'Trade Monster ' + id), ROS(), max, previous, inputs, 'Trade Monster');
-    const P = await poRange(y0.lid);
-    return onRange(y0, P.start, P.end, 'Find Trades to end of playoffs', (d, dates, kept) => tradesOn(d, dates, pg => kept(pg), P.period, max, previous, inputs, 'Find Trades to end of playoffs')); }
+    if (!pkey) return tradesOn(await bbmOpen(TM, y0.league, 'Trade Monster'), {}, (pg, id) => rosKept(pg, 'Trade Monster ' + id), ROS(), max, previous, inputs, 'Trade Monster');
+    const P = await rangeP(y0.lid, pkey), tag = 'Find Trades ' + rangeW(pkey);
+    return onRange(y0, P.start, P.end, tag, (d, dates, kept) => tradesOn(d, dates, pg => kept(pg), P.period, max, previous, inputs, tag)); }
   // one window per player (C03, 10 Dec): a player's list keeps the period it was read on (periodBy). A failed re-read keeps his old
   // list only when that window is the same as this read's (same mode; a date range needs both dates, equal); otherwise it is dropped.
   const samePeriod = (a, b) => !!a && !!b && a.mode === b.mode && (a.mode !== 'range' || (!!a.start && !!a.end && a.key === b.key && a.start === b.start && a.end === b.end));
@@ -762,9 +792,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // drop: one of your players you name to make room (Trade Monster's own Drop setting). pkey 'po' = asked over today to the end of your
   // fantasy playoffs (owner, 9 Dec: its own period, never in place of Rest of Season); anything else = Rest of Season.
   async function bbmAnalyze(y0, them, give, get, drop, pkey) { const ctx0 = await rosterCtx(y0.lid, them);
-    if (pkey !== 'po') return analyzeTrade(y0, them, give, get, drop, ctx0, await bbmOpen(TM, y0.league, 'Analyze Trade'), {}, rd => rosKept(rd, 'Analyze Trade'), ROS());
-    const P = await poRange(y0.lid);
-    return onRange(y0, P.start, P.end, 'Analyze Trade to end of playoffs', (d, dates, kept) => analyzeTrade(y0, them, give, get, drop, ctx0, d, dates, kept, P.period)); }
+    if (!pkey) return analyzeTrade(y0, them, give, get, drop, ctx0, await bbmOpen(TM, y0.league, 'Analyze Trade'), {}, rd => rosKept(rd, 'Analyze Trade'), ROS());
+    const P = await rangeP(y0.lid, pkey);
+    return onRange(y0, P.start, P.end, 'Analyze Trade ' + rangeW(pkey), (d, dates, kept) => analyzeTrade(y0, them, give, get, drop, ctx0, d, dates, kept, P.period)); }
   async function analyzeTrade(y0, them, give, get, drop, ctx0, d, dates, kept, period) {
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
     const o = [...d.querySelectorAll('select[name="DD2"] option')].find(o => tn(o.textContent) === tn(them)); if (!me || !o) throw new Error('Trade Monster has no team called "' + them + '"');
@@ -807,7 +837,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if ((o.getAttribute('value') || sq(o.textContent)) === over[k] || sq(o.textContent) === over[k]) seen++; else bad++; });
     return seen && bad ? false : seen === ks.length ? true : null; }
   // the key for one exact deal: your players > theirs, and your drop if you named one
-  function tmxKey(give, get, drop, pkey) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : '') + (pkey === 'po' ? '@po' : ''); }
+  function tmxKey(give, get, drop, pkey) { return give.map(String).sort().join('+') + '>' + get.map(String).sort().join('+') + (drop ? '-' + drop : '') + (RANGES.includes(pkey) ? '@' + pkey : ''); }
   // Trade Monster's "Find Free Agents" with one of your players set to Drop: its top free agents for that drop, each with your
   // projected Win% after the swap (the change in Win% points, rest of season)
   function parseFF(d) { const h = [...d.querySelectorAll('.q-heading')].find(e => /^Drop:/.test(sq(e.textContent))); const tb = h && tableAfter(d, sq(h.textContent)); if (!tb) return null;
@@ -901,6 +931,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   async function poRange(lid) { const sp = (await ST().get('ysetp:' + lid))['ysetp:' + lid]; const start = usToday(), end = poEndOf(sp, start);
     if (!end) throw new Error("Your fantasy playoffs' end date isn't known yet (Yahoo settings not read)"); if (end < start) throw new Error('Your fantasy playoffs are over');
     return { start, end, period: { mode: 'range', key: 'po', start, end, asked: start } }; }
+  // the ranges trades are read over (owner, 10 Dec: the same as free agents): the next 7, 14 or 21 days, or to the end of your playoffs
+  const RANGES = ['7', '14', '21', 'po']; const rangeW = k => k === 'po' ? 'to end of playoffs' : k + ' days';
+  async function rangeP(lid, k) { if (k === 'po') return poRange(lid); if (!RANGES.includes(String(k))) throw new Error('Unknown trade range ' + k); const start = usToday(), end = addDay(start, +k - 1); return { start, end, period: { mode: 'range', key: String(k), start, end, asked: start } }; }
   // Trade Monster on a date range (7/14/21 days, or to the end of your fantasy playoffs): untick Rest of Season, send the dates with every
   // ask, check each answer kept them (kept), and tick the box again afterwards (owner's rule: Basketball Monster's settings are put back)
   async function onRange(y0, start, end, tag, fn) { let d = await bbmOpen(TM, y0.league, tag); const rs = rosBox(d); if (!rs) throw new Error("Trade Monster's Rest of Season box wasn't found");
@@ -1131,7 +1164,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         else st.nextErr = 'next opponent not found on Yahoo';
       }
       // the league's moves first: a new one means the rosters below are out of date
-      if (old('tx:' + y.lid, 0.15)) { log('transactions'); const tx = await yTransactions(y.lid); if (tx.rows.length || !all['tx:' + y.lid] || (all['tx:' + y.lid].src !== 'page')) await put({ ['tx:' + y.lid]: tx }); }
+      if (old('tx:' + y.lid, 0.15)) { log('transactions'); const tx = await yTransactions(y.lid); if (tx.rows.length || !all['tx:' + y.lid] || (all['tx:' + y.lid].src !== 'page')) await put({ ['tx:' + y.lid]: tx });
+        // the whole season's moves and trades (League page), never stops the rest of the sync
+        if (tx.src === 'page') { try { const hk = 'txall:' + y.lid; await put({ [hk]: await txHistory(y.lid, (await ST().get(hk))[hk], tx) }); } catch (e) { if (e.auth) throw e; trace('Yahoo season transactions', false, e.message); } } }
       const mySig = rosterSig(y.rows), moveSig = txSigOf((await ST().get('tx:' + y.lid))['tx:' + y.lid]);
       // league rosters and Yahoo's Average Stats ranks: whenever your roster or the league's newest move changed (a trade, 10 Dec), hourly
       // otherwise, and on a full sync (the Sync button) once 10 minutes old; with no ranks yet, at most hourly
@@ -1161,7 +1196,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // transactions (adds this week, opponent moves), live totals, settings, the league table and trends come from Yahoo's pages
       {
         if (y.tid && old('yoffers:' + y.lid, 0.15)) { log('trade offers'); const of = await yOffers(y); if (!of.err || !all['yoffers:' + y.lid]) await put({ ['yoffers:' + y.lid]: of });
-          const K = 'offlog:' + y.lid, yn = 'yr:' + y.lid, g = await ST().get([K, yn]); await put({ [K]: offerLog(g[K], of, (g[yn] || y).rows, Date.now()) }); }
+          const K = 'offlog:' + y.lid, yn = 'yr:' + y.lid, g = await ST().get([K, yn]); const lg1 = offerLog(g[K], of, (g[yn] || y).rows, Date.now());
+          // an offer Yahoo no longer lists: its own page may say whether it was rejected, withdrawn or expired (asked up to three times)
+          for (const e of lg1.rows.filter(e => e.state === 'closed' && !e.end && (e.endTry || 0) < 3 && e.url).slice(0, 4)) { e.endTry = (e.endTry || 0) + 1; try { const r = offerEnd(html(await req(e.url, null, 'Yahoo closed offer'))); if (r) e.end = r; } catch (x) { if (x.auth) throw x; } }
+          await put({ [K]: lg1 }); }
         // every matchup's score this week (League page, owner 8 Dec): every 30 minutes from noon to 2 am New York time, when games
         // are on, every 3 hours otherwise; one Yahoo matchup page per pair
         { const lk = 'lglive:' + y.lid, L0 = all[lk]; const hr = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date());
@@ -1197,10 +1235,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         // list showed +5 for a swap Analyze Trade scored -2 (owner, 10 Dec)
         const tScan = (await ST().get('lgscan:' + y.lid))['lgscan:' + y.lid], tradesDue = (o, at) => listDue(o, mySig) || (o.moveSig !== moveSig && Date.now() - at >= 10 * 60e3) || Date.now() - at >= FA_AGE;
         if (!all['bbmtm:' + y.lid] || tradesDue(all['bbmtm:' + y.lid], all['bbmtm:' + y.lid].attempted || all['bbmtm:' + y.lid].ts || 0)) { try { log('Trade Monster'); const tm = markRoster(await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()), y, mySig, all, { prev: all['bbmtm:' + y.lid], scan: tScan, moveSig }); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
-        // Find Trades to the end of your fantasy playoffs (owner, 9 Dec: its own period beside Rest of Season), daily like Rest of Season
-        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}; const poEndT = poEndOf(all['ysetp:' + y.lid], usToday()); if (!PH.po || tradesDue(PH.po, PH.po.attempted || PH.po.ts || 0) || (PH.po.period && poEndT && PH.po.period.end !== poEndT)) {
-            try { log('Find Trades to end of playoffs'); const r = markRoster(await bbmTrades(y, undefined, PH.po, await resultInputs(), 'po'), y, mySig, all, { prev: PH.po, scan: tScan, moveSig }); await put({ [pk]: Object.assign({}, PH, { po: r }) }); }
-            catch (e) { if (e.auth) throw e; trace('Find Trades to end of playoffs', false, e.message); await put({ [pk]: Object.assign({}, PH, { po: Object.assign({}, PH.po || {}, { attempted: Date.now(), err: e.message, trySig: mySig }) }) }); } } }
+        // Find Trades over 7, 14 and 21 days and to the end of your fantasy playoffs (owner, 9 and 10 Dec: each its own list, bbmtmH:<lid>). The
+        // range picked on the Trades page is read first; two a pass, or every one after your roster changed
+        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}, poEndT = poEndOf(all['ysetp:' + y.lid], usToday()), pick = (all['sset:' + y.league] || {}).tpz;
+          const due = RANGES.filter(k => { const o = PH[k]; if (!o) return true; const at = o.attempted || o.ts || 0; if (tradesDue(o, at)) return true; const p = o.period; return !!p && ((k === 'po' ? !!poEndT && p.end !== poEndT : p.start !== usToday()) && Date.now() - at >= 600e3); })
+            .sort((a, b) => (b === pick) - (a === pick) || ((PH[a] || {}).attempted || 0) - ((PH[b] || {}).attempted || 0));
+          const moved = due.filter(k => PH[k] && listDue(PH[k], mySig));
+          for (const k of moved.length ? moved : due.slice(0, 2)) { let r; try { log('Find Trades ' + rangeW(k)); r = markRoster(await bbmTrades(y, undefined, PH[k], await resultInputs(), k), y, mySig, all, { prev: PH[k], scan: tScan, moveSig }); }
+            catch (e) { if (e.auth) throw e; trace('Find Trades ' + rangeW(k), false, e.message); r = Object.assign({}, PH[k] || {}, { attempted: Date.now(), err: e.message, trySig: mySig }); }
+            await put({ [pk]: Object.assign({}, (await ST().get(pk))[pk] || {}, { [k]: r }) }); } }
         // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed) or any
         // change to your own roster (a trade)
         { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || [], txSig = (t0[0] ? t0[0].pid + '|' + t0[0].when : '') + '#' + mySig; const fa0 = all['bbmfa:' + y.lid];
@@ -1390,5 +1433,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { offerLog, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
+  async function notifyOk(id) { const k = /^(auth-|selftest)/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
+    try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
+  root.SYNC = { notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

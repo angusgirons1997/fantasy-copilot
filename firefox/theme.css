@@ -1178,3 +1178,9 @@ details.pr:is(.fa,.dr,.ft) .l1{flex-wrap:wrap}details.pr:is(.fa,.dr,.ft) .l1>b{f
 /* Compare punts on the phone: the words take the line, the buttons sit under them; the longest dock label fits */
 .bcard .bbw small{color:var(--ink2)}.bcard .bbr{flex-wrap:wrap}.bcard .bbr .bbw{flex:1 1 calc(100% - 48px)}.bcard .bbr .bbw~.btn:nth-of-type(1){margin-left:42px}
 body.app .bnav button span:not(.ms){font-size:12px;letter-spacing:-.2px;overflow:visible}
+/* settings (owner, 10 Dec): a short note under a setting */
+.setpane .kvr small{display:block;margin-top:2px;font:400 12px/1.35 var(--body);color:var(--mute)}
+.setpane .card.sets>.sub{margin:0 0 12px}.setpane .pickseg+.slab,.setpane .kvr+.slab,.setpane .sub+.slab{margin-top:16px}
+.setpane .kvr{flex-wrap:nowrap}.setpane .kvr>span{min-width:0}.setpane .kvr>b,.setpane .kvr>input{flex:none}
+/* five time ranges: three short ones, then the two long ones, so none is cut off (phone) */
+body:not(.desk) .hzseg{grid-template-columns:repeat(6,1fr);border-radius:24px}body:not(.desk) .hzseg button{grid-column:span 2;padding-left:4px;padding-right:4px}body:not(.desk) .hzseg button:nth-child(n+4){grid-column:span 3}

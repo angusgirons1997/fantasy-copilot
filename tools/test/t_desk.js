@@ -19,15 +19,18 @@ const assert = require('assert');
     out.s0 = slate(); const nx = $('#out [data-slate]:not([disabled])[aria-label="Day after"]'); if (nx) { nx.click(); await settle(300); out.s1 = slate(); }
     const pc = $('#out [data-pc]'); if (pc) { pc.click(); await settle(200); out.tabs = $$('#dsheet [data-cw]').map(b => b.dataset.cw);
       const b = $('#dsheet [data-cw="l21"]'); if (b) { b.click(); await settle(100); out.l21 = T($('#dsheet').textContent); } $('#dsheet [data-pcclose]:not(.dback)').click(); }
-    $('#dnav [data-dtab="players"]').click(); await settle(400); out.fa = $$('#out tr[data-dsel="fa"]').length; out.more = /More free agents/.test($('#out').textContent);
+    $('#dnav [data-dtab="tx"]').click(); await settle(400); out.navs = $$('#dnav [data-dtab]').map(b => b.dataset.dtab); out.fa = $$('#out tr[data-dsel="fa"]').length; out.sorted = $$('#out [data-fasort]').map(b => b.dataset.fasort); out.lists = $$('#out table').length;
     out.gms = {}; for (const h of ['7', 'ros']) { const b = $('#out [data-hz="' + h + '"]'); if (b) { b.click(); await settle(300); } const tr = $('#out tr[data-dsel="fa"]'); out.gms[h] = tr ? +tr.children[1].textContent : null; }
     out.extra = extra.map(id => { const tr = $('#out tr[data-dsel="fa"][data-dv="' + id + '"]'); return tr ? T(tr.textContent) : null; });
-    $('#dnav [data-dtab="trades"]').click(); await settle(400); $('#out [data-stab="players"]').click(); await settle(400); out.players = T($('#out').textContent);
+    $('#out [data-txsec="trades"]').click(); await settle(400); out.ranges = $$('#out [data-tpz]').map(b => b.dataset.tpz); $('#out [data-stab="players"]').click(); await settle(400); out.players = T($('#out').textContent);
     $('#out [data-stab="finder"]').click(); await settle(400); out.finder = T($('#out').textContent);
     $('#out [data-stab="create"]').click(); await settle(400); const q = $('#ctq');
     if (q) { q.value = want.split(' ')[1].slice(0, 4); q.dispatchEvent(new w.Event('input', { bubbles: true })); await settle(50); out.hits = T($('#ctqlist').textContent);
       const o = [...$$('#ctqlist [data-ctq]')].find(x => x.dataset.ctq === ids[1]); if (o) { o.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true })); await settle(400); }
-      const tk = $('#out [data-ctid="' + ids[1] + '"]'); out.picked = tk && tk.getAttribute('aria-pressed'); } } });
+      const tk = $('#out [data-ctid="' + ids[1] + '"]'); out.picked = tk && tk.getAttribute('aria-pressed'); }
+    const all = []; for (const t of ['lgpage', 'week', 'team', 'season']) { $('#dnav [data-dtab="' + t + '"]').click(); await settle(400); all.push(T($('#out').innerHTML.replace(/<[^>]+>/g, ' '))); if (t === 'team') { out.bio = T(($('#dbio') || {}).textContent); out.bioTabs = $$('#dbio [data-cw]').length; } }
+    out.tm = all[2]; out.lg = all[0]; out.wk = all[1]; out.sea = all[3]; out.long = [out.players, out.finder].concat(all).join(' ').match(/\d+\.\d{4,}/g);
+    $('#setBtn').click(); await settle(300); out.set = T($('#setPane').textContent); } });
   assert.ok(!r.errors.length, r.errors.join('\n'));
   assert.ok(/(Tonight|Tomorrow|day)’s slate/.test(out.s0), 'slate title: ' + out.s0.slice(0, 120));
   if (out.s1) assert.ok(/’s slate/.test(out.s1) && out.s1 !== out.s0, 'the day after shows another day');
@@ -39,7 +42,14 @@ const assert = require('assert');
   assert.ok(extra.length === 2 && out.extra.every(t => t && !/Not scored/.test(t) && /\+4|−1|-1/.test(t)), 'free agents past Find Free Agents are scored: ' + JSON.stringify(out.extra));
   assert.ok(out.gms['7'] >= 0 && out.gms.ros > out.gms['7'], 'games column follows the range: ' + JSON.stringify(out.gms));
   console.log('✓ Pickups: the games column counts the range picked (' + out.gms['7'] + ' in 7 days, ' + out.gms.ros + ' rest of season)');
-  console.log('✓ Pickups: free agents past Find Free Agents’ lists carry Analyze Add/Drop’s number, not "Not scored"'); console.log('✓ Pickups: ' + out.fa + ' free agents' + (out.more ? ', with more after Find Free Agents’ list' : ''));
+  console.log('✓ Pickups: free agents past Find Free Agents’ lists carry Analyze Add/Drop’s number, not "Not scored"'); console.log('✓ Pickups: ' + out.fa + ' free agents');
+  assert.ok(out.navs.join() === 'lgpage,week,team,tx,season' && out.lists === 1 && out.sorted.length === 5, 'Transactions in the bar, one free agent list: ' + JSON.stringify([out.navs, out.lists, out.sorted]));
+  assert.deepStrictEqual(out.ranges, ['7', '14', '21', 'po', 'ros'], 'trades have the free agent ranges'); console.log('✓ Transactions: one section, one free agent list, the same time ranges for trades');
+  const near = [out.players, out.finder, out.lg, out.wk, out.tm, out.sea].map(x => (x.match(/.{0,90}\d+\.\d{4,}.{0,30}/) || [])[0]).filter(Boolean);
+  assert.deepStrictEqual(near, [], 'no raw decimals'); console.log('✓ no raw decimals on any page');
+  assert.ok(/Standings.*matchups.*League movement.*League settings/.test(out.lg) && !/League pulse/.test(out.wk) && !/League activity/.test(out.sea), 'League, Matchup and Season sections');
+  assert.ok(out.bioTabs === 5 && /Games this week/.test(out.bio) && /BBM rank/.test(out.bio), 'Roster player details: ' + out.bio.slice(0, 200)); console.log('✓ League, Matchup and Season sections; Roster shows the player card’s details');
+  assert.ok(/Display.*What gets suggested.*Notifications.*Accounts.*Help/.test(out.set) && !/Your build/.test(out.set), 'Settings: ' + out.set.slice(0, 300)); console.log('✓ Settings: display, suggestions, notifications, accounts, help');
   assert.ok(/Your players · Trade & waiver scan/.test(out.players) && /Best swap/.test(out.players) && /Free agents better than him/.test(out.players), 'Your players: ' + out.players.slice(0, 300));
   console.log('✓ Your players: the list, reads and best swaps, and the picked player’s panel');
   assert.ok(/Trade Finder ·/.test(out.finder) && /Passes filters/.test(out.finder), 'Finder: ' + out.finder.slice(0, 300)); console.log('✓ Finder: tiers and the picked deal');

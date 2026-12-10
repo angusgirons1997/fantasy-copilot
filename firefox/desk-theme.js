@@ -2,5 +2,5 @@
 (function () { const get = () => { try { return localStorage.getItem('deskTheme'); } catch (e) { return null; } };
   const pick = () => get() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const apply = () => document.documentElement.classList.toggle('dark', pick() === 'dark');
-  const set = t => { try { localStorage.setItem('deskTheme', t); } catch (e) {} apply(); };
-  apply(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply); window.DESKTHEME = { pick, apply, set }; })();
+  const set = t => { try { t === 'auto' ? localStorage.removeItem('deskTheme') : localStorage.setItem('deskTheme', t); } catch (e) {} apply(); };
+  apply(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply); window.DESKTHEME = { pick, apply, set, mode: () => get() || 'auto' }; })();

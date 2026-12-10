@@ -569,18 +569,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const factsLine = (f, o) => !f ? '' : [!(o && o.noGames) && f.games != null ? f.games + ' game' + (f.games === 1 ? '' : 's') : '', startsTxt(f), minTxt(f)].filter(Boolean).join(' · ');
   // trades over (owner, 9 Dec): Rest of season (Find Trades, bbmtm:) or to the end of your fantasy playoffs (bbmtmH:<lid>.po), its own
   // list; asks from the deal builder and Create a trade go to Trade Monster on the period picked. Yahoo's own trade page stays on Rest of season.
-  const TPZ = [['ros', 'Rest of season'], ['po', 'To end of playoffs']];
-  const tpzOf = lg => S(lg).tpz === 'po' ? 'po' : 'ros';
+  const TPZ = HZ; // the same ranges as free agents (owner, 10 Dec)
+  const tpzOf = lg => { const z = S(lg).tpz; return TPZ.some(x => x[0] === z) ? z : 'ros'; };
   function tmFor(lg, M) { const pz = tpzOf(lg); if (pz === 'ros') return { tm: M && M.tm, pz };
-    const l0 = leaguesKnown().find(x => x.league === lg); const H = l0 && (ST['bbmtmH:' + l0.lid] || {}).po;
+    const l0 = leaguesKnown().find(x => x.league === lg); const H = l0 && (ST['bbmtmH:' + l0.lid] || {})[pz];
     if (!(H && H.by && Object.keys(H.by).length)) return { tm: null, pz, missing: H && H.err ? 'not read: ' + H.err : 'not read yet' };
     // 9.6.1 review: only while its dates still match: started yesterday or today, ending on Yahoo's current playoff end
-    const pe = seasonState(lg).poEnd, p = H.period || {};
-    if (!pe || p.key !== 'po' || p.end !== pe || !(p.start >= addDayS(usTodayS(), -1))) return { tm: null, pz, missing: !pe ? 'waiting for your Yahoo playoff dates' : p.end !== pe ? 'read for playoffs ending ' + p.end + ', Yahoo now says ' + pe : 'not read yet today' };
+    const pe = seasonState(lg).poEnd, p = H.period || {}; const days = pz !== 'po';
+    if (days) { if (p.key !== pz || !p.end || !(p.start >= addDayS(usTodayS(), -1))) return { tm: null, pz, missing: 'not read yet today' }; }
+    else if (!pe || p.key !== 'po' || p.end !== pe || !(p.start >= addDayS(usTodayS(), -1))) return { tm: null, pz, missing: !pe ? 'waiting for your Yahoo playoff dates' : p.end !== pe ? 'read for playoffs ending ' + p.end + ', Yahoo now says ' + pe : 'not read yet today' };
     return { tm: M ? window.CTX.tradeListNow(M, yrFor(lg), H, M.sigs) : H, pz }; }
   const TM_STALE = 'A roster changed since these swaps were read, so the old numbers are hidden. Trade Monster is asked again on the next sync.';
   function tpzSwitch(lg, M) { const f = tmFor(lg, M), p = f.tm && f.tm.period;
-    return `<div class="card hzc"><div class="hzh"><b>Trades over</b>${f.missing ? `<span class="sub">To end of playoffs ${esc(f.missing)}: no swaps shown for it until it is</span>` : f.pz === 'po' && p ? `<span class="sub">${esc(fmtD(p.start))} to ${esc(fmtD(p.end))}</span>` : ''}</div><div class="seg pickseg hzseg">${TPZ.map(([k, t]) => `<button data-tpz="${k}" class="${f.pz === k ? 'on' : ''}" aria-pressed="${f.pz === k}">${t}</button>`).join('')}</div></div>`; }
+    return `<div class="card hzc"><div class="hzh"><b>Trades over</b>${f.missing ? `<span class="sub">${esc((TPZ.find(x => x[0] === f.pz) || [])[1])} ${esc(f.missing)}: no swaps shown for it until it is</span>` : f.pz !== 'ros' && p ? `<span class="sub">${esc(fmtD(p.start))} to ${esc(fmtD(p.end))}</span>` : ''}</div><div class="seg pickseg hzseg">${TPZ.map(([k, t]) => `<button data-tpz="${k}" class="${f.pz === k ? 'on' : ''}" aria-pressed="${f.pz === k}">${t}</button>`).join('')}</div></div>`; }
   // projection revisions (owner, 9 Dec, decision E: a time reference is fine): Basketball Monster's rest-of-season numbers today against
   // its oldest daily copy (up to a week back, bx rev). Games left are Basketball Monster's raw numbers, with his team's scheduled games since
   // beside them (games left fall as his team plays). Shown as Basketball Monster's two numbers; never used in advice. null = nothing changed or one copy.
@@ -669,7 +670,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const of99 = v => { const r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1); }; // Win% points, one decimal (display only)
   // One reading per swap (owner, 1 Dec): Find Trades' daily list, unless Trade Monster's Analyze Trade has scored that exact
   // one-for-one more recently (tmx:, saved by every ask on the PC or from the phone); then that newer answer, everywhere.
-    function tmDeals(lg, M) { const TF = tmFor(lg, M), tm = TF.tm, pz = TF.pz, sfx = pz === 'po' ? '@po' : ''; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
+    function tmDeals(lg, M) { const TF = tmFor(lg, M), tm = TF.tm, pz = TF.pz, sfx = pz !== 'ros' ? '@' + pz : ''; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
     const l0 = leaguesKnown().find(x => x.league === lg); const TX = (l0 && ST['tmx:' + l0.lid]) || {}; const txTs = Object.values(TX).reduce((a, x) => Math.max(a, x.ts || 0), 0);
     return memo('tm|' + lg + '|' + pz + '|' + tm.ts + '|' + (tm.stale ? 'stale' : '') + '|' + ((M.sigs && yrFor(lg)) || {}).ts + '|' + txTs + '|' + ((l0 && ST['lgscan:' + l0.lid]) || {}).ts + '|' + bar + '|' + tmin + '|' + fm, () => {
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const mine = new Set((M.L.teams.find(t => t.tid === M.L.me) || {}).ids || []);
@@ -677,7 +678,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
         // C03 (10 Dec): on a date-range list his own list must be on the list's window (his own dates); another window or none recorded =
         // not shown, and no exact answer stands in for it. The Rest of Season list (bbmtm:) only ever holds Rest of Season reads.
-        const per = pz === 'po' ? window.SYNC.periodOf(tm, give) : (tm.period || {}); if (pz === 'po' && !window.SYNC.samePeriod(per, tm.period)) return;
+        const per = pz !== 'ros' ? window.SYNC.periodOf(tm, give) : (tm.period || {}); if (pz !== 'ros' && !window.SYNC.samePeriod(per, tm.period)) return;
         const listTs = (tm.read || {})[give] || (tm.batchRead || {})[give] || tm.ts;
         const deals = rows.filter(r => Number.isFinite(r.t1) && Number.isFinite(r.t2)).map(r => { const x = TX[give + '>' + r.id + sfx], xs = x ? window.CTX.tmxState(x, { listTs, tid: own[r.id] ? String(own[r.id]) : null, sigs: M.sigs, period: pz, start: per.start, end: per.end }) : null, ex = xs && xs.use ? x : null;
           const pts = side => ex && ex.outlook && ex.outlook[side] ? Math.round((ex.outlook[side].after - ex.outlook[side].before) * 1000) / 10 : null;
@@ -697,7 +698,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { ts: tm.ts, stale: !!tm.stale, pz, period: tm.period || null, by, tgt, tgtSmall, bar, tmin }; }); }
   // Keep the rounded display used by the trade bar and show the source changes to explain close calls.
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
-    const points = v => (v > 0 ? '+' : '') + v;
+    const points = v => of99(v);
     void points; const good = d.you > 0 && d.them >= 0;
     return `<div class="mvl tmd"><div class="tmh"><span class="tmn">${esc(p.n || d.id)}${o.team ? ` · ${o.team}` : ''}</span>${injT ? injT(d.id) : ''}${o.chip ? `<span class="fk g">${esc(o.chip)}</span>` : ''}</div><div class="tmv ${good ? 'plus' : d.you > 0 ? 'mixed' : 'minus'}">You ${of99(d.you)} · <span class="${d.them >= 0 ? '' : 'minus'}">them ${of99(d.them)}</span> Win%</div>${d.ra || d.rb ? `<div class="sub">Ranks: yours Yahoo ${d.ra || '–'} · BBM ${(M.brank && M.brank(d.give)) || '–'}; his Yahoo ${d.rb || '–'} · BBM ${(M.brank && M.brank(d.id)) || '–'}</div>` : ''}${d.rank && d.rank.none ? `<div class="sub">No Yahoo rank for one of them: your rank filter wasn't applied</div>` : ''}${d.why.length ? `<div class="sub">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}${o.warn ? `<div class="sub minus">Warning: ${esc(o.warn)}</div>` : ''}</div>`; }
   // The board selects a long-term pickup. The planner handles lineup fit and timing.
@@ -747,7 +748,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const by = {}; B.mine.forEach(x => { const il = M.ilIds.has(x.id); let best = null;
         (F[x.id] || []).forEach(r => { if (pool.has(r.id) && (!best || r.d > best.d)) best = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100;
         const fa = best && !x.keep && best.you >= pbar ? best : null; const sell = !il && TD && TD.by[x.id] ? TD.by[x.id].ok : [];
-        const mixed = faFor(lg, M).used !== (TD && TD.pz === 'po' ? 'po' : 'ros'); const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
+        const mixed = faFor(lg, M).used !== (TD ? TD.pz : 'ros'); const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
         const kind = fa && (!sell.length || mixed || fa.you >= sell[0].you) ? 'costs' : sell.length ? 'sell' : unread ? 'unread' : 'keep';
         by[x.id] = { cats: x.cats, best, fa, sell, il, held: !!x.keep, kind, pbar, mixed: mixed && !!fa && sell.length > 0, faRead: !!(F[x.id] || []).length, tmRead: !!(TD && TD.by[x.id]) }; });
       return { by, league: {}, pbar, weeks: B.weeks, B }; }); }
@@ -901,7 +902,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Trade Monster's Analyze Trade, asked live for one exact deal: the deal ticked on Yahoo's trade page, or one you build on the Trade block
   // fixed: 'ros' for Yahoo's own pages and offers (always Rest of season); otherwise the Trades period picked
   function anaOn(M, l, fixed) { M.bar99 = bar99(l.league); M.themMin = themMin(l.league); M.fairMin = fairMin(l.league);
-    M.ana = (them, give, get, drop) => { const pkey = (fixed || tpzOf(l.league)) === 'po' ? 'po' : null;
+    M.ana = (them, give, get, drop) => { const z = fixed || tpzOf(l.league), pkey = z === 'ros' ? null : z;
       const k = JSON.stringify([l.lid, them, give.slice().sort(), get.slice().sort()].concat(drop ? [drop] : pkey ? [null] : []).concat(pkey ? [pkey] : []));
       const one = window.PHONE_V ? () => phoneAsk({ lid: String(l.lid), league: l.league, them: M.teamName(them), give, get, drop: drop || null, pkey })
         : window.SYNC && window.SYNC.bbmAnalyze ? () => window.SYNC.bbmAnalyze({ lid: l.lid, league: l.league }, M.teamName(them), give, get, drop, pkey) : null;
@@ -947,7 +948,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const TABS = [['week', 'Matchup', 'calendar_today'], ['team', 'Roster', 'groups'], ['players', 'Free agents', 'search'], ['trades', 'Trades', 'swap_horiz'], ['season', 'Season', 'emoji_events']];
   const TABPARTS = { week: ['brief', 'live', 'hero', 'next'], team: ['strategy', 'ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['strategy'], lgpage: [] }; // lgpage: the desktop's League page (desk.js), never on the phone
   const OLDTAB = { strategy: 'trades', league: 'season' }; // pages before 7.46.0
-  let uiTab = 'week'; // owner (30 Nov): the panel always opens on Matchup
+  let uiTab = 'week', started = false; // owner (30 Nov): opens on Matchup, unless Settings picks another page (desktop, 10 Dec)
   const curTab = () => { const t = OLDTAB[uiTab] || uiTab; return TABS.some(x => x[0] === t) || (DESK && t === 'lgpage') ? t : 'week'; };
   // the Yahoo screen you're on (only while it's recent): which league, which page of the co-pilot it belongs to, what to call it
   function yahooOn() { const yp = ST.ypage; if (!yp || Date.now() - yp.ts > 30 * 60e3) return null; const l = leaguesKnown().find(x => x.lid === yp.lid); if (!l) return null;
@@ -1156,7 +1157,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-stntab]').forEach(b => b.onclick = () => { s.stnTab = b.dataset.stntab; saveS(lg); render(); });
     o.querySelectorAll('[data-patab]').forEach(b => b.onclick = () => { paTab = b.dataset.patab; render(); });
     o.querySelectorAll('[data-hz]').forEach(b => b.onclick = () => { s.hz = b.dataset.hz === 'ros' ? null : b.dataset.hz; saveS(lg); soon(); });
-    o.querySelectorAll('[data-tpz]').forEach(b => b.onclick = () => { s.tpz = b.dataset.tpz === 'po' ? 'po' : null; saveS(lg); soon(); });
+    o.querySelectorAll('[data-tpz]').forEach(b => b.onclick = () => { s.tpz = b.dataset.tpz === 'ros' ? null : b.dataset.tpz; saveS(lg); soon(); });
     o.querySelectorAll('[data-plain-add]').forEach(b => b.onclick = () => checkPlainAdd(lg, b.dataset.plainAdd));
     o.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { s.pickAdds = { 0: b.dataset.plan }; s.forceDrop = b.dataset.pdrop ? { [K(b.dataset.plan)]: K(b.dataset.pdrop) } : {}; saveS(lg); toast('Planning ' + b.dataset.plan, 'ok'); soon(30); });
     o.querySelectorAll('[data-unplan]').forEach(b => b.onclick = () => { s.pickAdds = {}; s.forceDrop = {}; saveS(lg); toast('Back to the top pickup', 'ok'); soon(30); });
@@ -1192,58 +1193,58 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     std: { min: 0.03, swap: 0.05, b99: 2, t: 'Standard', w: 'A pickup has to add at least +2 Win% points over the rest of the season in Basketball Monster\'s Find Free Agents.' },
     more: { min: 0.015, swap: 0.03, b99: 1, t: 'More moves', w: 'A pickup has to add at least +1 Win% points over the rest of the season in Basketball Monster\'s Find Free Agents.' } };
   const showTags = lg => S(lg).showTags !== false;
-  function settingsBody(lg, m, A, p) { const s = S(lg); const y = yrFor(lg); const sp = (y && ST['ysetp:' + y.lid]) || null; const STR = window.STRAT; const NM = c => STR ? STR.name(c) : c;
-    const cats = m.cats.filter(c => E.LBL[c]); const row = (k, v) => `<div class="kvr"><span>${k}</span><b>${v}</b></div>`;
-    const miss = '<i class="muted">not found on Yahoo</i>';
-    // Stitch settings sheet: League and Advice fold on their headings, Your build and Display are plain cards, sign-ins fold away
-    const fold = (id, title, open) => `<details class="card sets sfold" id="set-${id}" data-k="set-${id}"${open ? ' open' : ''}><summary class="h"><span>${title}</span><i class="ms garr" aria-hidden="true">expand_more</i></summary>`;
-    // 1. the league, from Yahoo
-    let h = fold('league', 'League', true);
-    if (!sp) h += `<div class="sub">Yahoo's league settings haven't been read yet. They load with the next sync.</div>`;
-    else { const po = sp.poWeeks && sp.poWeeks.length ? `${sp.poTeams || '?'} teams · Weeks ${sp.poWeeks[0]}–${sp.poWeeks[sp.poWeeks.length - 1]}` : miss;
-      h += row('Scoring', (sp.scoringText ? esc(sp.scoringText.replace(/ - Categories$/, '')) : sp.scoring === 'cats' ? 'Each category counts' : sp.scoring === 'win' ? 'Most categories wins the week' : miss) + ` · ${cats.length}-Cat`)
-        + row('Roster', sp.slots && sp.slots.length ? `${sp.slots.length} active · ${sp.bench} bench · ${sp.ilSlots} IL` : miss)
-        + row('Weekly adds', sp.addLimit ? String(sp.addLimit) : miss)
-        + row('Waivers', sp.waiverDays == null ? miss : sp.waiverDays ? `${sp.waiverDays} day${sp.waiverDays > 1 ? 's' : ''} after a drop` : 'No waivers')
-        + row('Playoffs', po) + (sp.tradeEnd ? row('Trade deadline', esc(sp.tradeEnd)) : '');
-      h += `<div class="setft"><button class="btn ghost" id="yReload">Reload from Yahoo</button></div>`; }
-    // overrides are gone from the sheet (owner, 7 Dec); one saved earlier still shows, with the way back to Yahoo's
-    if (s.addLimit != null || s.scoring) h += `<div class="sub">You changed Yahoo's ${s.addLimit != null ? 'weekly adds (' + s.addLimit + ')' : ''}${s.addLimit != null && s.scoring ? ' and ' : ''}${s.scoring ? 'scoring' : ''}. <button class="lnk" id="ovClear">Use Yahoo's</button></div>`;
-    h += '</details>';
-    // 2. your build
-    const cur = puntFor(lg) || []; const MM = modelFor(lg); const bb = MM && MM.ctx.puntBbm || [];
-    h += `<div class="card sets" id="set-build"><div class="h"><span>Your build</span></div><div class="sub">Tap categories to punt</div>
-      <div class="trypick">${cats.map(c => `<button class="pchip${cur.includes(c) ? ' on' : ''}" data-punt="${c}">${esc(NM(c).replace(/^./, x => x.toUpperCase()))}</button>`).join('')}</div>
-      ${bb.length && bb.slice().sort().join() !== cur.slice().sort().join() ? `<div class="sub"><button class="lnk" id="puntCopy">Copy Basketball Monster's punt (${esc(bb.map(NM).join(', '))})</button></div>` : ''}</div>`;
-    // 3. the bars, numbers next to the words
-    const pk = s.pick && PICK[s.pick] ? s.pick : 'std';
-    h += `${fold('advice', 'Advice', true)}
-      <div class="slab">Pickups tempo</div><div class="seg pickseg">${Object.entries(PICK).map(([k, v]) => `<button data-pick="${k}" class="${pk === k ? 'on' : ''}">${v.t.replace(' moves', '')}</button>`).join('')}</div>
-      <div class="sub">Pickup bar ${of99(PICK[pk].b99)} Win%</div>
-      <label class="kvr ck"><span>Keep 1 add spare until Saturday</span><input type="checkbox" id="spare" ${s.spare !== false ? 'checked' : ''}></label>
-      <div class="kvr"><span>Trade bar</span><b><input class="thin" id="bar99" type="number" step="0.5" min="0.5" value="${bar99(lg)}"> Win%</b></div>
-      <div class="kvr"><span>They lose at most</span><b><input class="thin" id="themMin" type="number" step="0.5" min="0" value="${-themMin(lg)}"> Win%</b></div>
-      <div class="kvr"><span>Yahoo rank share</span><b><input class="thin" id="fairMin" type="number" step="5" min="50" max="100" value="${Math.round(fairMin(lg) * 100)}"> %</b></div>
-      <div class="setft"><button class="btn ghost wide" id="setReset">Reset advice to defaults</button></div></details>`;
-    // 4. display, then sign-ins and diagnostics
-    h += `<div class="card sets" id="set-display"><label class="kvr ck"><span>Show analyst tags</span><input type="checkbox" id="showTags" ${showTags(lg) ? 'checked' : ''}></label>
-      <details class="sfold sfin" id="set-conn" data-k="set-conn"><summary class="h"><span>Sign-ins, track record &amp; diagnostics</span><i class="ms garr" aria-hidden="true">expand_more</i></summary>
-      <label class="kvr ck"><span>I'm Team 2 on Matchup Monster</span><input type="checkbox" id="swap" ${s.swap ? 'checked' : ''}></label>${bbmAuthHtml()}${yapiHtml()}${trackHtml(lg)}${diagHtml(lg, p)}</details></div>`;
+  function settingsBody(lg, m, A, p) { const s = S(lg);
+    const card = (id, title, body) => `<section class="card sets" id="set-${id}"><div class="h"><span>${title}</span></div>${body}</section>`;
+    const fold = (id, title, body) => `<details class="card sets sfold" id="set-${id}" data-k="set-${id}"><summary class="h"><span>${title}</span><i class="ms garr" aria-hidden="true">expand_more</i></summary>${body}</details>`;
+    const segm = (attr, on, items) => `<div class="seg pickseg" style="grid-template-columns:repeat(${items.length},1fr)">${items.map(([k, t]) => `<button type="button" ${attr}="${k}" class="${on === k ? 'on' : ''}" aria-pressed="${on === k}">${t}</button>`).join('')}</div>`;
+    const tick = (id, label, on, note) => `<label class="kvr ck"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" id="${id}" ${on ? 'checked' : ''}></label>`;
+    const U = uiPrefs();
+    // 1. how it looks and opens (owner, 10 Dec: Settings is for customising the app; the league's rules moved to the League page, the build to Roster)
+    let h = card('display', 'Display', (DESK ? `<div class="slab">Theme</div>${segm('data-uitheme', window.DESKTHEME.mode(), [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match Firefox']])}
+      <div class="slab">Open Sixth Man on</div>${segm('data-uistart', U.start || 'week', [['lgpage', 'League'], ['week', 'Matchup'], ['team', 'Roster'], ['players', 'Transactions']])}` : '')
+      + tick('showTags', 'Show analyst tags', showTags(lg), 'Buy Low, Sell High and the like beside player names'));
+    // 2. what gets suggested: each limit in one plain sentence, with how many make the cut right now
+    const pk = s.pick && PICK[s.pick] ? s.pick : 'std'; const fm = fairMin(lg), fk = fm <= 0 ? 'off' : fm < 0.7 ? 'loose' : fm <= 0.85 ? 'std' : 'strict';
+    const M = modelFor(lg), B = M && boardFor(lg), TD = M && tmDeals(lg, M); const nF = B && B.candidates ? B.candidates.filter(x => x.you != null && x.you >= pick99(lg)).length : null, nT = TD && !TD.stale ? Object.values(TD.by).reduce((a, x) => a + x.ok.length, 0) : null;
+    const nw = [nF == null ? '' : `${nF} free agent${nF === 1 ? '' : 's'}`, nT == null ? '' : `${nT} trade${nT === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+    h += card('advice', 'What gets suggested', `<div class="sub">For ${esc(lg)}. Every gain is the change in your win rate on Basketball Monster.${nw ? ` Right now ${nw} make the cut.` : ''}</div>
+      <div class="slab">Suggest a free agent when he adds at least</div>${segm('data-pick', pk, [['more', '+1.0%'], ['std', '+2.0%'], ['fewer', '+3.0%']])}
+      <label class="kvr"><span>Suggest a trade when I gain at least</span><b><input class="thin" id="bar99" type="number" step="0.5" min="0.5" value="${bar99(lg)}"> %</b></label>
+      <label class="kvr"><span>Skip trades where they lose more than<small>They would probably say no</small></span><b><input class="thin" id="themMin" type="number" step="0.5" min="0" value="${-themMin(lg)}"> %</b></label>
+      <div class="slab">Skip trades that look lopsided on Yahoo’s ranks</div>${segm('data-fair', fk, [['off', 'Off'], ['loose', 'Loose'], ['std', 'Standard'], ['strict', 'Strict']])}
+      <div class="sub">${{ off: 'Yahoo’s ranks are ignored.', loose: 'Your player ranked 100 can bring back someone ranked 60 or lower.', std: 'Your player ranked 100 can bring back someone ranked 80 or lower.', strict: 'Your player ranked 100 can bring back someone ranked 90 or lower.' }[fk]}</div>
+      ${tick('spare', 'Keep one add spare until Saturday', s.spare !== false, 'So an injury late in the week can still be covered')}
+      ${s.addLimit != null || s.scoring ? `<div class="sub">You changed Yahoo's ${s.addLimit != null ? 'weekly adds (' + s.addLimit + ')' : ''}${s.addLimit != null && s.scoring ? ' and ' : ''}${s.scoring ? 'scoring' : ''}. <button class="lnk" id="ovClear">Use Yahoo's</button></div>` : ''}
+      <div class="setft"><button class="btn ghost wide" id="setReset">Back to the defaults</button></div>`);
+    // 3. which Firefox notifications this computer shows (sign-in and failed-read ones always do)
+    if (!window.PHONE_V || DESK) h += card('notify', 'Notifications', tick('nt-lineup', 'A starter is ruled out', U.notify.lineup !== false, 'With a bench player who can take his spot') + tick('nt-opp', 'My opponent adds a player', U.notify.opp !== false) + tick('nt-pick', 'Monday reminder to log my own pick', U.notify.pick !== false, 'For the Performance page') + '<div class="sub">You are always told when Yahoo or Basketball Monster signs you out.</div>');
+    h += card('conn', 'Accounts', bbmAuthHtml() + yapiHtml());
+    h += fold('help', 'Help and diagnostics', `${tick('swap', "I'm Team 2 on Matchup Monster", !!s.swap, 'Only if your side and your opponent’s are the wrong way round')}${trackHtml(lg)}${diagHtml(lg, p)}`);
     return h; }
+  // app-wide choices on this computer (uiprefs): the opening page and the notifications
+  const uiPrefs = () => { const u = ST.uiprefs || {}; return { start: u.start || null, notify: u.notify || {} }; };
+  const savePrefs = o => { ST.uiprefs = Object.assign(uiPrefs(), o); browser.storage.local.set({ uiprefs: ST.uiprefs }); };
+  // the league's rules as Yahoo states them: [label, value or null]; null = not read yet. On the League page (desktop) and Season → Standings (phone)
+  function leagueRules(lg) { const y = yrFor(lg), sp = y && ST['ysetp:' + y.lid]; if (!sp) return null; const M = modelFor(lg), nc = M ? M.ctx.cats.length : 0, po = sp.poWeeks && sp.poWeeks.length;
+    return [['Scoring', (sp.scoringText ? sp.scoringText.replace(/ - Categories$/, '') : sp.scoring === 'cats' ? 'Each category counts' : sp.scoring === 'win' ? 'Most categories wins the week' : 'Head to head') + (nc ? ` · ${nc}-Cat` : '')],
+      ['Roster', sp.slots && sp.slots.length ? `${sp.slots.length} active · ${sp.bench} bench · ${sp.ilSlots} IL` : null], ['Weekly adds', sp.addLimit ? String(sp.addLimit) : null],
+      ['Waivers', sp.waiverDays == null ? null : sp.waiverDays ? `${sp.waiverDays} day${sp.waiverDays > 1 ? 's' : ''} after a drop` : 'No waivers'],
+      ['Playoffs', po ? `${sp.poTeams || '?'} teams · Weeks ${sp.poWeeks[0]}–${sp.poWeeks[sp.poWeeks.length - 1]}` : null], ['Trade deadline', sp.tradeEnd || null]]; }
+  function rulesPhone(lg) { const R = leagueRules(lg); return `<div class="card"><div class="stt">League settings</div>${R ? R.map(([k, v]) => `<div class="kvr"><span>${k}</span><b>${v ? esc(v) : 'Not found on Yahoo'}</b></div>`).join('') + '<button class="btn ghost" id="yReload" style="margin-top:12px">Reload from Yahoo</button>' : '<div class="sub">Yahoo\'s league settings come with the next sync.</div>'}</div>`; }
   function wireSettings(lg) { const s = S(lg); const set = (f) => { f(); saveS(lg); render(); };
     const ad = $('adds'); if (ad) ad.onchange = e => set(() => { const v = String(e.target.value).trim(); s.addLimit = v === '' ? null : Math.max(0, +v || 0); });
     const sc = $('scoring'); if (sc) sc.onchange = e => set(() => { s.scoring = e.target.value === 'auto' ? null : e.target.value; });
     const sp = $('spare'); if (sp) sp.onchange = e => set(() => { s.spare = e.target.checked; });
     const sw = $('swap'); if (sw) sw.onchange = e => set(() => { s.swap = e.target.checked; });
     const tg = $('showTags'); if (tg) tg.onchange = e => set(() => { s.showTags = e.target.checked; });
-    document.querySelectorAll('#setPane [data-punt]').forEach(b => b.onclick = () => { const cur = (puntFor(lg) || []).slice(); const c = b.dataset.punt; const on = cur.includes(c); set(() => { s.punt = on ? cur.filter(x => x !== c) : cur.concat([c]); }); render(); toast(`${window.STRAT ? window.STRAT.Name(c) : c} ${on ? 'back in play' : 'punted'}`, 'ok'); });
-    const pc = $('puntCopy'); if (pc) pc.onclick = () => set(() => { const MM = modelFor(lg); s.punt = ((MM && MM.ctx.puntBbm) || []).slice(); });
-    document.querySelectorAll('#setPane [data-pick]').forEach(b => b.onclick = () => { set(() => { s.pick = b.dataset.pick === 'std' ? null : b.dataset.pick; }); toast('Pickups: ' + PICK[b.dataset.pick].t, 'ok'); });
+    document.querySelectorAll('#setPane [data-uitheme]').forEach(b => b.onclick = () => { window.DESKTHEME.set(b.dataset.uitheme); render(); });
+    document.querySelectorAll('#setPane [data-uistart]').forEach(b => b.onclick = () => { savePrefs({ start: b.dataset.uistart }); render(); });
+    document.querySelectorAll('#setPane [data-fair]').forEach(b => b.onclick = () => set(() => { s.fairMin = { off: 0, loose: 0.6, std: null, strict: 0.9 }[b.dataset.fair]; }));
+    ['lineup', 'opp', 'pick'].forEach(k => { const c = $('nt-' + k); if (c) c.onchange = () => savePrefs({ notify: Object.assign({}, uiPrefs().notify, { [k]: c.checked }) }); });
+    document.querySelectorAll('#setPane [data-pick]').forEach(b => b.onclick = () => { set(() => { s.pick = b.dataset.pick === 'std' ? null : b.dataset.pick; });  });
     const b9 = $('bar99'); if (b9) b9.onchange = e => set(() => { const v = Math.round(+e.target.value * 10) / 10; s.bar99 = v > 0 ? v : null; });
     const tmn = $('themMin'); if (tmn) tmn.onchange = e => set(() => { const v = Math.round(Math.abs(+e.target.value) * 10) / 10; s.themMin = isNaN(v) ? null : -v; });
-    
-    const fm = $('fairMin'); if (fm) fm.onchange = e => set(() => { const v = Math.round(+e.target.value); s.fairMin = v >= 50 && v <= 100 ? v / 100 : null; });
-    const rs = $('setReset'); if (rs) rs.onclick = () => { set(() => { delete s.pick; delete s.fit; delete s.th; delete s.tradeBar; delete s.bar99; delete s.themMin; delete s.rankGap; delete s.fairMin; }); toast('Advice and bands back to the defaults', 'ok'); };
+    const rs = $('setReset'); if (rs) rs.onclick = () => { set(() => { delete s.pick; delete s.fit; delete s.th; delete s.tradeBar; delete s.bar99; delete s.themMin; delete s.rankGap; delete s.fairMin; }); toast('Back to the defaults', 'ok'); };
     const ovc = $('ovClear'); if (ovc) ovc.onclick = () => set(() => { s.addLimit = null; s.scoring = null; });
     const yr = $('yReload'); if (yr) yr.onclick = async () => { const y = yrFor(lg); if (!y) return; const k = 'ysetp:' + y.lid; const cur = Object.assign({}, ST[k] || {}, { ts: 0 }); ST[k] = cur; await browser.storage.local.set({ [k]: cur }); yr.textContent = 'Reloading…'; yr.disabled = true; runSync(true); }; }
   // ---- the settings pane: everything you can change, in one place, opened from the gear at the top right ----
@@ -1564,7 +1565,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function standingsPage(lg, M, V) { const tab = S(lg).stnTab || 'now'; let h = standingsCard(lg);
     if (tab === 'now') h += catGrid(lg, M, V) + leagueCard(lg, M, 'results');
     if (tab === 'final') h += leagueCard(lg, M, 'schedule');
-    return h; }
+    return h + rulesPhone(lg); }
   // your categories (Analysis Monster, today): teams you're projected to beat in each, most first; punted ones marked
   function catGrid(lg, M, V) { const W = V.winNow; if (!W) return ''; const nOpp = Math.max(1, V.rows.length - 1); const pu = V.punt;
     const cs = V.cats.slice().sort((a, b) => pu.includes(a) - pu.includes(b) || (W[b] || 0) - (W[a] || 0));
@@ -1808,7 +1809,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       <div class="card how"><div class="stt">Where the numbers come from</div><p>Basketball Monster's rest-of-season projections and team projections, and Yahoo's rosters, injury statuses and league settings.</p>
       <div class="hsep"></div><div class="hh">Pickups &amp; trades</div>
       <div class="htile"><b>Pickups (${of99(pick99(lg))} Win% bar)</b><span>Find Free Agents with each of your players as the drop. Each free agent shows with the drop that leaves you best off, never an injured-list player or a keep.</span></div>
-      <div class="htile"><b>Trades (${of99(bar99(lg))} Win% bar)</b><span>Find Trades for each of your players every few hours, and after any roster move in the league. A swap is realistic when they lose no more than ${Math.abs(themMin(lg)).toFixed(1)} Win% and your player's Yahoo rank is within ${Math.round(fairMin(lg) * 100)}% of theirs.</span></div>
+      <div class="htile"><b>Trades (${of99(bar99(lg))} Win% bar)</b><span>Find Trades for each of your players every few hours, and after any roster move in the league. A swap is realistic when they lose no more than ${Math.abs(themMin(lg)).toFixed(1)} Win%${fairMin(lg) > 0 ? ` and your player's Yahoo rank is within ${Math.round(fairMin(lg) * 100)}% of theirs` : ''}.</span></div>
       <div class="hsep"></div><div class="hh">Reading your players</div>
       <div class="hpill k-r"><b>${FIT.costs[1]}</b><span>Drop candidate</span></div>
       <div class="hpill"><b>${FIT.sell[1]}</b><span>Clears your trade bar</span></div>
@@ -2109,6 +2110,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     syncing = false; ST = await browser.storage.local.get(null); DV++; render(); if (force) { toast('Synced with Yahoo and Basketball Monster', 'ok'); syncTick(); }
   }
   function render() {
+    if (!started && Object.keys(ST).length) { started = true; const p0 = uiPrefs().start; if (DESK && uiTab === 'week' && ['lgpage', 'team', 'players'].includes(p0)) uiTab = p0; }
     const ls = leaguesKnown(); const lg = league();
     const yoL = yahooOn(); // the other league gets a dot when it's the one on your Yahoo screen (the panel doesn't switch by itself)
     // league menu (owner, 7 Dec): the button reads "Select league"; the list ticks the one you're on
@@ -2129,13 +2131,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
     yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };
   $('setBtn').onclick = () => { if (!$('setPane')) { setOpen = true; render(); showSettings(true); return; } showSettings(!setOpen); };
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#setClose')) showSettings(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && setOpen) showSettings(false); });
+  if (DESK) document.addEventListener('mousedown', e => { if (setOpen && e.target.closest && !e.target.closest('#setPane, #setBtn, #toast')) showSettings(false); });
   // trade finder buttons can live in any card (including the live page card)
   // player list: tap a row to show or hide its category pills
   $('out').addEventListener('click', e => { const r = e.target.closest && e.target.closest('tr[data-plr]'); if (!r) return; const id = r.dataset.plr; const S = globalThis.__plOpen || (globalThis.__plOpen = new Set());
@@ -2148,7 +2151,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   setInterval(() => runSync(false), 5 * 60e3);
   setInterval(() => { if (window.__pendR && !(ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3)) { window.__pendR = false; render(); } }, 20e3);
   // the panel also checks injury news while it's open (the background does it when it's closed)
-  if (browser.notifications && browser.notifications.create) window.NOTIFY = (id, title, message) => browser.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title, message });
+  if (browser.notifications && browser.notifications.create) window.NOTIFY = async (id, title, message) => (window.SYNC && !await window.SYNC.notifyOk(id)) ? null : browser.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title, message });
   setInterval(() => { if (window.SYNC && window.SYNC.newsCheck) window.SYNC.newsCheck().catch(() => {}); }, 15 * 60e3);
   browser.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return; let re = false;

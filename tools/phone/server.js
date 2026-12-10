@@ -21,7 +21,7 @@ const sameSite = q => { const o = q.headers.origin; if (!o) return false; try { 
 const fromAddon = q => /^moz-extension:\/\//.test(q.headers.origin || '');
 function readJson(q, done) { const parts = []; let n = 0; q.on('data', c => { n += c.length; if (n < 2e7) parts.push(c); }); q.on('end', () => { try { done(JSON.parse(Buffer.concat(parts).toString('utf8'))); } catch (e) { done(null); } }); }
 function validAsk(j) { return !!j && typeof j.lid === 'string' && j.lid.length < 20 && typeof j.league === 'string' && j.league.length < 120 && typeof j.them === 'string' && j.them.length < 120 &&
-  [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 3 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)) && (j.pkey == null || j.pkey === 'po'); }
+  [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 3 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)) && (j.pkey == null || ['7', '14', '21', 'po'].includes(j.pkey)); }
 function handle(q, r) {
   // the add-on has no host permission for this server, so Firefox lets it read a reply only when the reply allows its origin
   const send = (code, body, type) => { r.writeHead(code, Object.assign({ 'content-type': type || 'text/plain', 'cache-control': 'no-store' }, fromAddon(q) ? { 'access-control-allow-origin': q.headers.origin } : {})); r.end(body); };
@@ -53,7 +53,7 @@ function handle(q, r) {
     if (!sameSite(q)) return send(403, 'no');
     return readJson(q, j => { if (!validAsk(j)) return send(400, 'bad ask'); if (now - polled > 30e3) return send(503, 'Firefox on the PC is not collecting asks'); if ([...ASKS.values()].filter(v => !v.answer).length >= 10) return send(429, 'busy');
       const id = now.toString(36) + Math.random().toString(36).slice(2, 8);
-      ASKS.set(id, { ts: now, ask: { lid: j.lid, league: j.league, them: j.them, give: j.give, get: j.get, drop: j.drop || null, pkey: j.pkey === 'po' ? 'po' : null }, answer: null });
+      ASKS.set(id, { ts: now, ask: { lid: j.lid, league: j.league, them: j.them, give: j.give, get: j.get, drop: j.drop || null, pkey: j.pkey || null }, answer: null });
       send(200, JSON.stringify({ id }), TYPE.json); });
   }
   if (q.method === 'POST' && url === '/answer') { // the add-on only

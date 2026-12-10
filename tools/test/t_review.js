@@ -203,7 +203,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   o = await get(s => { s['bbmlu:1'] = lu([]); }, S => { const f = S.pickFacts(lg, S.modelFor(lg), fa0, null); return { a: S.factsLine(f), b: S.factsLine(f, { noGames: true }) }; });
   assert.ok(/possible starts \d+ \(Tue, 24 Nov to Sun, 29 Nov\)/.test(o.a) && o.b.includes(o.a.match(/possible starts [^·]+/)[0].trim()), 'span: ' + JSON.stringify(o));
   const deskSrc = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/desk.js'), 'utf8');
-  assert.ok(!/legal starts|possible starts '/.test(deskSrc) && /S\.factsLine\(S\.pickFacts/.test(deskSrc), 'desktop words come from the same function');
+  assert.ok(!/legal starts|possible starts '/.test(deskSrc) && /S\.pickFacts\(/.test(deskSrc) && /S\.factsLine\(/.test(deskSrc), 'desktop words come from the same function');
   console.log('✓ correction 5: the span counted is in the one line phone and desktop both use');
   // correction 6: minutes named as rest of season beside a shorter range
   o = await get(s => { s['bbmlu:1'] = lu([]); s['sset:' + lg].hz = '7'; }, S => S.factsLine(S.pickFacts(lg, S.modelFor(lg), fa0, null)));

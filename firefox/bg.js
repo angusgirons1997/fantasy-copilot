@@ -34,7 +34,7 @@
   async function watch() { const o = await L.get(['nextDue', 'syncLock']); if (o.syncLock && Date.now() - o.syncLock.ts < 4 * 60e3) return; if (!o.nextDue || Date.now() >= o.nextDue) run(false); }
   browser.alarms.create('copilot-sync', { periodInMinutes: 5, delayInMinutes: 1 });
   browser.alarms.create('copilot-news', { periodInMinutes: 15, delayInMinutes: 2 });
-  window.NOTIFY = (id, title, message) => browser.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title, message });
+  window.NOTIFY = async (id, title, message) => !await window.SYNC.notifyOk(id) ? null : browser.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title, message });
   const SIGNIN = { 'auth-bbm': 'https://basketballmonster.com/Login.aspx', 'auth-yahoo': 'https://login.yahoo.com/?done=' + encodeURIComponent('https://basketball.fantasysports.yahoo.com/nba') };
   browser.notifications.onClicked.addListener(id => { if (SIGNIN[id]) browser.tabs.create({ url: SIGNIN[id] }); });
   // phone page (tools/phone/server.js on this PC): a copy without sign-in data every 5 minutes; nothing listening, nothing happens
@@ -45,7 +45,7 @@
   let asking = false;
   setInterval(async () => { if (asking || !window.SYNC || !window.SYNC.bbmAnalyze) return; asking = true;
     try { const list = await fetch('http://127.0.0.1:8770/asks').then(r => r.ok ? r.json() : []);
-      for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop, a.pkey === 'po' ? 'po' : null); } catch (e) { answer = { err: e.message || String(e) }; }
+      for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop, window.SYNC.RANGES.includes(a.pkey) ? a.pkey : null); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
   browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });

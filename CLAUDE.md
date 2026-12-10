@@ -830,3 +830,8 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
   "Trades over" switch, How it works, Performance, Settings) take the desktop Stitch look from the block at the end of `desk.css`: flat
   surfaces, 1px line, 14 px corners, no blur, glow or rim. Its colour tokens follow the desktop light/dark button (`html.dark`), not the
   system setting. The phone layout (theme.css) is unchanged. The faint court lines behind the desktop page are Stitch's desktop design.
+
+## Finding every league on a fresh install (10 Dec 2026, released as 9.6.4)
+- `leagues()` in sync.js re-reads Yahoo's fantasy home page (`findLeagues`) every 6 hours, or on Sync at most every 10 minutes, even
+  when some leagues are already known. Before, one league seen first (from its Yahoo page) stopped the search, so a fresh install (the
+  owner's Mac) never found the other league. bg.js syncs at once when `ymine` gains a league, not only when it first appears. Test: t_leagues.

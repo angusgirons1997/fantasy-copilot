@@ -58,7 +58,7 @@
   // if the add-on's storage was emptied, put back your leagues and settings from the safety copy and sync straight away
   if (window.KEEP) window.KEEP.restore().then(r => { if (r) setTimeout(() => run(false, { now: true }), 3000); else window.KEEP.backup(); });
   // you just opened a signed-in Yahoo or BBM page while a sign-in was needed: carry on now
-  browser.storage.onChanged.addListener((ch, area) => { if (area !== 'local') return; if (ch.ymine && !ch.ymine.oldValue) { run(false, { now: true }); return; } if (!(ch.ypage || ch.bbmSeen)) return;
+  browser.storage.onChanged.addListener((ch, area) => { if (area !== 'local') return; if (ch.ymine && Object.keys(ch.ymine.newValue || {}).some(k => !(ch.ymine.oldValue || {})[k])) { run(false, { now: true }); return; } if (!(ch.ypage || ch.bbmSeen)) return;
     L.get('health').then(o => { const a = (o.health || {}).auth || {}; if ((ch.ypage && a.yahoo) || (ch.bbmSeen && a.bbm)) run(false, { now: true }); }); });
   browser.runtime.onMessage.addListener(m => {
     if (!m) return;

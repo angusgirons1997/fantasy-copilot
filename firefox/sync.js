@@ -1272,7 +1272,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const seen = {}; const add = (lid, tid, league) => { if (lid && tid && !seen[lid]) seen[lid] = { lid: String(lid), tid: String(tid), league: league || '' }; };
     Object.keys(all).filter(k => k.startsWith('yr:') && all[k] && all[k].lid).map(k => all[k]).forEach(y => { add(y.lid, y.tid, y.league); });
     (all.leagueList || []).forEach(l => add(l.lid, l.tid, l.league)); Object.entries(all.ymine || {}).forEach(([lid, tid]) => add(lid, tid, ''));
-    if (!Object.keys(seen).length && (force || !all.yFindTs || Date.now() - all.yFindTs > 10 * 60e3)) { const f = await findLeagues(); f.forEach(l => add(l.lid, l.tid, '')); }
+    // Yahoo's fantasy home page is also re-read every 6 hours (or on Sync, at most every 10 minutes) when some leagues are already
+    // known: a fresh install that first saw one league's page found only that one, and never looked for the other (10 Dec 2026)
+    const fage = Date.now() - (all.yFindTs || 0);
+    if (Object.keys(seen).length ? (fage > 6 * 36e5 || (force && fage > 10 * 60e3)) : (force || !all.yFindTs || fage > 10 * 60e3)) { const f = await findLeagues(); f.forEach(l => add(l.lid, l.tid, '')); }
     return Object.values(seen).sort((a, b) => (a.league || a.lid) < (b.league || b.lid) ? -1 : 1);
   }
   async function findLeagues() {
@@ -1337,5 +1340,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null }); }
   }
-  root.SYNC = { samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { leagues, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

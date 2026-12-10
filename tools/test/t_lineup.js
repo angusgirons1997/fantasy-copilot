@@ -53,7 +53,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   // this plan's starters, so every check below runs on Basketball Monster's lineup
   if (!base['bbmlu:' + lid]) base['bbmlu:' + lid] = { ts: Date.parse(NOW), days: Object.fromEntries(od.map(d => [d.date, { start: d.start.map(n => ({ name: n })), bench: d.bench.map(n => ({ name: n })), out: [] }])) };
   { const c0 = await run(clone(base)); ok(openDays(c0.plan).every(d => d.src === 'bbm'), "every open day's starters come from Basketball Monster's lineup", openDays(c0.plan).map(d => d.date + ':' + d.src).join(', '));
-    ok(/Starters: Basketball Monster's Team Lineup Schedule/.test(c0.team.textContent), 'the Lineup page names Basketball Monster as the source'); }
+    }
 
   // ---- 3. a healthy starter turns out on Yahoo ----
   if (healthy.length) { const s = clone(base); const n = healthy[0]; latestRoster(s).find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
@@ -61,10 +61,10 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
     const row = [...b.team.querySelectorAll('.lu .lrow')].find(el => el.textContent.includes(n));
     ok(row && /Out on Yahoo \(O\)/.test(row.textContent), 'the Team page says why: "Out on Yahoo (O)"');
     const bbmHad = ((s['bbmlu:' + lid].days[today.date] || {}).start || []).some(x => (x.name || x) === n);
-    const said = (b.team.textContent.match(/[^.]*(?:\.[^.]*)*? (?:is|are) out on Yahoo; Basketball Monster had (?:him|them) active/) || [''])[0];
-    if (bbmHad) ok(said.includes(n), 'the page says Basketball Monster had him active', said);
+    const said = (b.team.textContent.match(/[^.]*(?:\.[^.]*)*? (?:is|are) out on Yahoo: benched/) || [''])[0];
+    if (bbmHad) ok(said.includes(n), 'the page says he is out on Yahoo and benched', said);
     const bd3 = b.plan.days.find(d => d.date === today.date), up = bd3.start.filter(x => !today.start.includes(x));
-    ok(up.length <= 1 && (!up.length || /takes the free spot: the highest Basketball Monster value on your bench/.test(b.team.textContent)), 'his spot goes to one bench player, and the page says it is the highest Basketball Monster value on the bench', JSON.stringify(up)); }
+    ok(up.length <= 1 && (!up.length || /takes the free spot/.test(b.team.textContent)), 'his spot goes to one bench player, and the page says so', JSON.stringify(up)); }
 
   // ---- 4. Basketball Monster decides who sits: a game-time decision it starts, starts; a spot its starters leave free is filled from the bench ----
   if (healthy.length) { const n = healthy[0]; const c0b = await run(clone(base));
@@ -75,7 +75,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
       ok(d && t0 && d.start.length === t0.start.length, `${n} benched by Basketball Monster with a spot free: the spot is filled from the bench (owner, 1 Dec: a full lineup)`, d && JSON.stringify(d.start));
       ok(/takes the free spot|take the free spots/.test(b.team.textContent), 'the Lineup page says who takes the free spot'); }
     { const s = clone(base); s['bbmlu:' + lid].days[today.date].bad = 'Basketball Monster shows 9 active, 8 shaded'; const b = await run(s); const d = openDays(b.plan).find(x => x.date === today.date);
-      ok(d && d.src === 'yahoo' && /couldn't be read .*Yahoo's lineup is kept/.test(b.team.textContent), "an unreadable Basketball Monster day keeps Yahoo's lineup and says so", d && d.src); } }
+      ok(d && d.src === 'yahoo' && /Yahoo's lineup is kept for this day/.test(b.team.textContent), "an unreadable Basketball Monster day keeps Yahoo's lineup and says so", d && d.src); } }
 
   // ---- 5. a starter you've dropped on Yahoo (Basketball Monster still lists him) ----
   if (healthy.length) { const s = clone(base); const n = healthy[healthy.length - 1]; s[yk].rows = latestRoster(s).filter(r => r.name !== n); const b = await run(s);

@@ -60,6 +60,10 @@
   // you just opened a signed-in Yahoo or BBM page while a sign-in was needed: carry on now
   browser.storage.onChanged.addListener((ch, area) => { if (area !== 'local') return; if (ch.ymine && Object.keys(ch.ymine.newValue || {}).some(k => !(ch.ymine.oldValue || {})[k])) { run(false, { now: true }); return; } if (!(ch.ypage || ch.bbmSeen)) return;
     L.get('health').then(o => { const a = (o.health || {}).auth || {}; if ((ch.ypage && a.yahoo) || (ch.bbmSeen && a.bbm)) run(false, { now: true }); }); });
+  // your Yahoo roster changed outside a sync (a trade, an add): sync at once, so swaps and free agents are asked again on the new one (10 Dec)
+  browser.storage.onChanged.addListener((ch, area) => { if (area !== 'local' || !window.SYNC) return; const sg = v => v && v.rows ? window.SYNC.rosterSig(v.rows) : null;
+    if (!Object.keys(ch).some(k => k.startsWith('yr:') && sg(ch[k].oldValue) && sg(ch[k].newValue) && sg(ch[k].oldValue) !== sg(ch[k].newValue))) return;
+    L.get('syncLock').then(o => { if (!(o.syncLock && Date.now() - o.syncLock.ts < 4 * 60e3)) run(false, { now: true }); }); });
   browser.runtime.onMessage.addListener(m => {
     if (!m) return;
     if (m.cmd === 'syncNow') return run(true).then(() => ({ ok: true }));

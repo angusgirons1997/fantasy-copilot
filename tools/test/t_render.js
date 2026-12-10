@@ -23,7 +23,7 @@ let bad = 0; const ok = (c, m, more) => { console.log((c ? '✓ ' : '✗ ') + m 
 const frag = html => JSDOM.fragment('<div>' + (html || '') + '</div>').firstChild; const tx = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
 const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, '').trim();
 const has = (t, name) => nk(t).includes(nk(name));
-const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does more', 'Keep'].concat(SELL);
+const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does more'].concat(SELL);
 
 (async () => { for (const v of ['normal', 'il', 'injured', 'recent']) { console.log(`\n=== ${v}`);
   const r = await render(variant(base, v), { now: rep.at }); const P = r.pages;

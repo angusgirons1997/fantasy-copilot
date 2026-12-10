@@ -48,8 +48,13 @@
     const ofYid = (yid, info) => { if (yidmap[yid] && P[yidmap[yid]]) return yidmap[yid]; const id = info ? find(info.n, info.t) : null; if (id) yidmap[yid] = id; return id; };
     const y = o.yr; const lg = ST['lgscan:' + lid];
     const teams = (lg && lg.teams || []).map(t => ({ tid: String(t.tid), name: t.name, ids: t.players.map(n => find(n)).filter(Boolean) })).filter(t => t.ids.length >= 5);
-    if (y && y.rows && y.rows.length) { const mine = y.rows.map(r => find(r.name, r.team)).filter(Boolean); const t = teams.find(t => t.tid === String(y.tid)); if (t) t.ids = mine; else teams.push({ tid: String(y.tid), name: y.teamName, ids: mine }); }
+    if (y && y.rows && y.rows.length) { const mine = y.rows.map(r => find(r.name, r.team)).filter(Boolean); const t = teams.find(t => t.tid === String(y.tid)); if (t) t.ids = mine; else teams.push({ tid: String(y.tid), name: y.teamName, ids: mine });
+      // your own roster is read on every sync, the league's less often: a player you now have is on no other team (a trade, 10 Dec)
+      const own = new Set(mine); teams.forEach(t => { if (t.tid !== String(y.tid)) t.ids = t.ids.filter(id => !own.has(id)); }); }
     const taken = new Set(); teams.forEach(t => t.ids.forEach(id => taken.add(id)));
+    // and one who left your roster without a drop on Yahoo's transactions page went to another team: not a free agent
+    if (lg && y && y.rows && y.rows.length && (y.ts || 0) > (lg.ts || 0)) { const t0 = (lg.teams || []).find(t => String(t.tid) === String(y.tid)), tx = (ST['tx:' + lid] || {}).rows || [];
+      ((t0 && t0.players) || []).forEach(n => { if (!y.rows.some(r => NM.same(r.name, n)) && !tx.some(r => r.drop && String(r.tid) === String(y.tid) && (r.players || []).some(p => NM.same(p, n)))) { const id = find(n); if (id) taken.add(id); } }); }
     // your players in injured-list spots: dropping one frees no roster spot, so they're never offered as a pickup's drop
     const ilIds = new Set(y && y.rows ? y.rows.filter(r => /^IL/.test(r.slot || '')).map(r => find(r.name, r.team)).filter(Boolean) : []);
     const fas = Object.keys(P).filter(id => !taken.has(id) && P[id].ros && P[id].ros.g > 0 && !/out for season/i.test(P[id].inj || ''));
@@ -169,6 +174,15 @@
   // Basketball Monster's own settings can't be read from the page, so they are recorded as unknown and never assumed. ----
   function rosterSigs(ST, lid) { const sc = ST && ST['lgscan:' + lid]; if (!sc || !sc.teams) return null; const key = (window.NAMES || {}).key || (s => String(s).toLowerCase());
     const by = {}; sc.teams.forEach(t => { if (t.players && t.players.length) by[String(t.tid)] = t.players.map(key).sort().join('|'); }); return { mine: by[String(sc.myTid)] || null, by }; }
+  // Find Trades' list as it may be shown now (owner, 10 Dec: green swaps that Trade Monster then scored negative). Your roster changed since
+  // it was read, or Basketball Monster still had the old one: nothing from it is shown (stale). The other team's roster changed since: no
+  // swap with that team. Lists saved before 9.6.5 carry no rosters: stale when they hold a player you no longer have.
+  function tradeListNow(M, y, tm, sigs) { if (!tm || !tm.by || !y || !y.rows || !y.rows.length) return tm; const cur = y.rows.map(r => nk(r.name)).sort().join('|');
+    const gone = () => Object.keys(tm.by).some(id => M.P[id] && !y.rows.some(r => NM.same(r.name, M.P[id].n)));
+    if (tm.behind || (tm.sig != null ? tm.sig !== cur : gone())) return Object.assign({}, tm, { by: {}, stale: true });
+    const was = tm.teamSigs, now = sigs && sigs.by; if (!was || !now) return tm; const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid));
+    const ok = r => { const t = own[r.id]; return !t || !was[t] || !now[t] || was[t] === now[t]; };
+    return Object.assign({}, tm, { by: Object.fromEntries(Object.entries(tm.by).map(([g, rows]) => [g, rows.filter(ok)])) }); }
   function tmxState(x, o) { o = o || {};
     if (!x || x.u !== 'pp' || !Number.isFinite(x.you) || !Number.isFinite(x.them)) return { use: false, why: 'saved before the Win% points change' };
     if (!(Date.now() - x.ts < 3 * 864e5)) return { use: false, why: 'over 3 days old' };
@@ -313,7 +327,7 @@
     else { const ga = gl(add), gd = ask ? gl(ask) : null;
       h += `<div class="vd ${A.you >= bar ? 'good' : A.you < 0 ? 'bad' : ''}">${A.you >= bar ? 'Clears your pickup bar' : 'Below your pickup bar'}</div>`
         + `<div class="sub hls"><b class="${A.you >= 0 ? 'plus' : 'minus'}">${o99(A.you)}</b> Win% over the rest of the season${ask ? `, dropping ${nm(ask)}` : ', into your empty roster spot'} · your bar is ${o99(bar)}${ga != null && gd != null ? ` · Games left this week: ${esc(sur(p.n))} ${ga}, ${nm(ask)} ${gd}` : ''}</div>`
-        + '<div class="sub">See Pickups for timing and lineup fit.</div>' + tradeDetails(A, M.ctx.cats, 'Pickup impact'); }
+        + '<div class="sub">See Free agents for timing and lineup fit.</div>' + tradeDetails(A, M.ctx.cats, 'Pickup impact'); }
     if (A && A.freshness) h += A.freshness;
     h += rkL;
     if (ds.length) h += `<div class="label" style="margin-top:4px">Drops, from Find Free Agents</div>` + ds.slice(0, 3).map((d, i) => `<div class="drow${i ? '' : ' best'}"><div class="who"><b>${esc(M.P[d.drop].n)}</b><div class="when">${gw(gl(d.drop))}</div></div><div class="nums"><span class="gnum ${d.you >= 0 ? 'plus' : 'minus'}">${o99(d.you)} Win%</span></div></div>`).join('');
@@ -438,5 +452,5 @@
       h += `<div class="sub" style="margin-top:8px">Their Yahoo results so far (${pf.weeks} week${one ? '' : 's'}, ${pf.w}-${pf.l}-${pf.t}):${won.length ? ` ${one ? 'won' : 'won most weeks in'} <b>${esc(won.join(', '))}</b>` : ''}${won.length && lost.length ? ';' : ''}${lost.length ? ` ${one ? 'lost' : 'lost most weeks in'} <b>${esc(lost.join(', '))}</b>` : ''}${!won.length && !lost.length ? ' even across categories' : ''}.</div>`; }
     return h + '</div>';
   }
-  root.CTX = { tmxState, rosterSigs, tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, liveData, nextCard };
+  root.CTX = { tradeListNow, tmxState, rosterSigs, tmVerdict, periodEvidence, tradeDetails, tradeRankScreen, playoffSchedule, projScore, fillRows, profiles, schedOf, curWeek, weekModel, model, freshness, tradeCard, addCard, listCard, liveCard, liveData, nextCard };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -835,3 +835,32 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
 - `leagues()` in sync.js re-reads Yahoo's fantasy home page (`findLeagues`) every 6 hours, or on Sync at most every 10 minutes, even
   when some leagues are already known. Before, one league seen first (from its Yahoo page) stopped the search, so a fresh install (the
   owner's Mac) never found the other league. bg.js syncs at once when `ymine` gains a league, not only when it first appears. Test: t_leagues.
+
+## Approved trades show at once (owner, 10 Dec 2026, released as 9.7.0)
+- Found when a Boomers vs Brits trade showed on his own roster only: the league rosters were re-read only when 6 hours old (Sync included),
+  Find Trades daily, and the transactions page read listed no trade.
+- `scanDue` (sync.js): the league rosters are re-read when your own roster or the league's newest move changes (`mySig`, `moveSig` on
+  `lgscan:`), hourly otherwise, and on Sync once 10 minutes old. The transactions page is read before them.
+- `listDue` / `markRoster`: Find Trades, Find Free Agents and every range are re-read when your roster changes (`sig`); asked again after an
+  hour when Basketball Monster still had the old roster (`behind`) or the read failed (`trySig`).
+- context.js, until the league is re-read: a player on your Yahoo roster is on no other team; one who left it without a drop on the
+  transactions page is never a free agent.
+- Yahoo's trade row has never been seen: `tx:<lid>.tradeSample` keeps up to two unread rows so the reader can be fixed from a real one
+  (League page's trades depend on it). Test: t_trade_done.
+
+## Out-of-date swaps, Roster page, sent trades (owner, 10 Dec 2026, released as 9.7.0)
+- **Out-of-date swaps:** Find Trades was read daily, so Your players showed green swaps that Analyze Trade scored negative. Now:
+  - both lists are re-read every 2.5 hours and after any league move (`tradesDue` in sync.js);
+  - `CTX.tradeListNow` hides a list read before your roster changed (`stale`, `TM_STALE`) and swaps with a team whose roster changed (`teamSigs`);
+  - a swap you asked about that turned out 0 or less is named with both numbers (`off` in `tmDeals`);
+  - `postAt` refuses an answer for another league; bg.js syncs at once when `yr:` changes.
+- **Roster** (was Lineup, key still `team`): sub-tabs This week's lineup and Build (moved from Season). Pickups is labelled **Free agents** (key `players`).
+- **Build:** `catBoard` (season.js) = every team's win-loss in every category on Analysis Monster's totals; `catTable` shows it, sorted by the
+  category tapped. `bestBuilds` ranks punts on the share of matchups won in the categories kept, with what each gives up. The old sum of
+  values and "on kept categories" are gone.
+- **Win% and punts:** Basketball Monster's Win% counts every category, punted or not (Analysis Monster 0.687 = all 11 categories; Trade Monster's
+  "before" matches it). `lv` in the app is the no-punt value. Its own Value and Rank columns follow its site's punts.
+- **Your players:** no Keep tag, "Trade Monster has a swap" is neutral, injury beside team and position, "On the block" orange.
+- **Sent trades:** `offlog:<lid>` (`offerLog` in sync.js), every offer you send, under Trades → Offers on the desktop. Accepted = the players moved;
+  Yahoo doesn't say why others ended.
+- Tests: t_trade_done, t_league, t_offers.

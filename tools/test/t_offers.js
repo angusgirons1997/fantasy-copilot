@@ -36,6 +36,15 @@ assert.strictEqual(txd.length, 1, 'only the add is a row: ' + JSON.stringify(txd
 assert.ok(txd.trades.length === 1 && txd.trades[0].players.map(p => p.name).join() === 'Player One,Player Two' && txd.trades[0].tids.join() === '1,2', JSON.stringify(txd.trades));
 console.log('✓ transactions: a trade is its own entry (both players, both teams), not an add or a drop');
 
+// 1d the log of every trade you've sent: sides kept from your roster at the time; accepted only when the players really moved
+{ const R = (...n) => n.map(name => ({ name })), of = (rows, links) => ({ ts: 1, rows, links: links == null ? rows.length : links }); const u = YH + '/nba/1/1/viewtrade?trid=7';
+  const o7 = { url: u, dir: 'out', tid: '2', team: 'Team B View Proposed Trade', players: [{ name: 'My Guy' }, { name: 'Their Guy' }] }, oin = { url: YH + '/nba/1/1/viewtrade?trid=8', dir: 'in', players: [{ name: 'A B' }, { name: 'C D' }] };
+  const a = SY.offerLog(null, of([o7, oin]), R('My Guy', 'Other'), 10); assert.deepStrictEqual(a.rows.map(r => [r.k, r.team, r.give, r.get, r.state, r.first]), [['7', 'Team B', ['My Guy'], ['Their Guy'], 'open', 10]]);
+  assert.strictEqual(SY.offerLog(a, of([], 1), R('My Guy'), 20).rows[0].state, 'open', 'an unread link closes nothing'); assert.strictEqual(SY.offerLog(a, { err: 'x', rows: [] }, R('My Guy'), 20).rows[0].state, 'open');
+  const no = SY.offerLog(a, of([]), R('My Guy', 'Other'), 20); assert.ok(no.rows[0].state === 'closed' && no.rows[0].closed === 20);
+  assert.strictEqual(SY.offerLog(a, of([]), R('Their Guy', 'Other'), 20).rows[0].state, 'accepted'); assert.strictEqual(SY.offerLog(no, of([]), R('Their Guy', 'Other'), 30).rows[0].state, 'accepted', 'the roster caught up a sync later');
+  console.log('✓ sent trades are logged with both sides, and marked accepted only when the players moved'); }
+
 // 2 an offer page: players, the other team (not yours), direction from the buttons
 const offerIn = doc(`<h1><a href="/nba/1/1">Team A</a> and <a href="/nba/1/2">Team B</a></h1>
   <table><tr><td><a href="https://sports.yahoo.com/nba/players/1000">Avery Ashby</a></td><td><a href="/nba/players/1001">Blake Ashby</a></td></tr></table>

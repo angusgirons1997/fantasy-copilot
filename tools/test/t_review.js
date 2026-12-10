@@ -82,7 +82,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   o = await get(s => { s['sset:' + lg].hz = '14'; }, S => S.dropOrder(lg, S.modelFor(lg)).filter(d => d.typ != null).length);
   assert.strictEqual(o, 0, 'Who to drop on an unread range'); console.log('✓ N01: Who to drop has no rest-of-season fallback');
   // N09: a missing category value is never counted as 0 in Compare punts
-  o = await get(s => { const t = s['bbmstand:1'].teams.find(x => x.me) || s['bbmstand:1'].teams[0]; t.val = Object.assign({}, t.val); delete t.val.b; },
+  o = await get(s => { const t = s['bbmstand:1'].teams.find(x => x.me) || s['bbmstand:1'].teams[0]; t.tot = Object.assign({}, t.tot); delete t.tot.b; },
     (S) => { const M = S.modelFor(lg); const V = S.strategyState(lg, M); const BB = V && S.bestBuilds(lg, M, V); if (!BB) return null; const keepB = BB.list.find(b => !b.P.length), puntB = BB.list.find(b => b.P.length === 1 && b.P[0] === 'b'); return { keep: keepB.rank, punt: puntB.rank, gaps: BB.gaps }; });
   if (o) { assert.ok(o.keep == null && o.punt != null && o.gaps.includes('b'), 'punts with a missing value: ' + JSON.stringify(o)); console.log('✓ N09: a build keeping a category with no value is not ranked; punting it is'); }
   else console.log('  - N09 skipped: the made-up league has no Analysis Monster team values');

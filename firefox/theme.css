@@ -1163,3 +1163,18 @@ details.pr:is(.fa,.dr,.ft) .l1{flex-wrap:wrap}details.pr:is(.fa,.dr,.ft) .l1>b{f
 .ctc .xpr0[disabled]{opacity:.45;cursor:default}
 .tpr .ctfrom{display:block;width:100%;margin:0 0 8px}
 .ctpick{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding:10px 14px;border-radius:var(--r-md);background:var(--tile)}
+
+/* Roster → Build: every category, every team (owner, 10 Dec); shared by the phone and the desktop */
+.ctbw{overflow-x:auto;margin-top:10px;-webkit-overflow-scrolling:touch}.ctb{border-collapse:separate;border-spacing:2px;width:100%;font:400 12px/1.3 var(--body);font-variant-numeric:tabular-nums}
+.ctb th,.ctb td{padding:6px 5px;text-align:center;white-space:nowrap;border-radius:6px}.ctb b{display:block;font-weight:600;color:var(--ink)}.ctb i{display:block;font-style:normal;font-size:11px;color:var(--ink2)}
+.ctb thead th{padding:0;font-weight:600}.ctb thead th:first-child{padding:6px 8px;text-align:left;color:var(--ink2)}
+.ctb thead button{width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--ink2);font:600 12px/1.2 var(--body);cursor:pointer}.ctb thead button:hover{background:var(--soft)}
+.ctb thead button.on{background:var(--soft);color:var(--ink);box-shadow:inset 0 -2px 0 #F26414}.ctb thead button:focus-visible{outline:2px solid #F26414;outline-offset:-2px}
+.ctb tbody th{position:sticky;left:0;z-index:1;background:var(--panel);text-align:left;font-weight:500;color:var(--ink);max-width:150px;overflow:hidden;text-overflow:ellipsis}.ctb tbody th span{display:inline-block;width:24px;color:var(--ink2)}
+.ctb tr.me th{font-weight:700;box-shadow:inset 3px 0 0 #F26414}
+/* Your players: team, position and injury on their own line under the name; On the block is orange */
+.tpr .l1>.tpm{order:5;flex-basis:100%;font-size:12px;color:var(--mute)}.tpr .tpm em{font-style:normal;font-weight:600;color:var(--bad-ink)}
+.pr .fk.onbp{background:#F26414;color:#0E1A2B}.fk.tfit.n{background:var(--track);color:var(--ink2)}
+/* Compare punts on the phone: the words take the line, the buttons sit under them; the longest dock label fits */
+.bcard .bbw small{color:var(--ink2)}.bcard .bbr{flex-wrap:wrap}.bcard .bbr .bbw{flex:1 1 calc(100% - 48px)}.bcard .bbr .bbw~.btn:nth-of-type(1){margin-left:42px}
+body.app .bnav button span:not(.ms){font-size:12px;letter-spacing:-.2px;overflow:visible}

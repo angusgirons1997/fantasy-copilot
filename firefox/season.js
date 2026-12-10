@@ -445,7 +445,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // the model also carries what the trade tools need: regular-season weeks left, the bar a deal must clear, Trade Monster's results
   function modelFor(lg) { return memo('model|' + lg, () => { const M = modelForRaw(lg); if (!M) return M; const l = leaguesKnown().find(x => x.league === lg), y = yrFor(lg);
     const sp = (l && ST['ysetp:' + l.lid]) || {}; const po = (sp.poWeeks || [])[0] || null; const cw = l && window.CTX.curWeek(ST, l.lid, y);
-    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tm = l ? ST['bbmtm:' + l.lid] || null : null; M.tmx = l ? ST['tmx:' + l.lid] || {} : {}; M.sigs = l ? window.CTX.rosterSigs(ST, l.lid) : null; M.fa = l ? faMore(ST['bbmfa:' + l.lid] || null, ST['bbmfaX:' + l.lid]) : null; M.finish = null; return M; }); }
+    M.weeksLeft = cw && po ? Math.max(1, po - cw) : null; M.tmx = l ? ST['tmx:' + l.lid] || {} : {}; M.sigs = l ? window.CTX.rosterSigs(ST, l.lid) : null; M.tm = l ? window.CTX.tradeListNow(M, y, ST['bbmtm:' + l.lid] || null, M.sigs) : null; M.fa = l ? faMore(ST['bbmfa:' + l.lid] || null, ST['bbmfaX:' + l.lid]) : null; M.finish = null; return M; }); }
   function modelForRaw(lg) { const l = leaguesKnown().find(x => x.league === lg); if (!l || !window.CTX) return null; const y = yrFor(lg); const m = mm(); const same = m && m.league === lg;
     try { return window.CTX.model(ST, l.lid, { punt: puntFor(lg), yr: y, obj: scoringOf(lg).mode, today: usToday(), rules: rulesFor(lg, y), cats: same ? m.cats.filter(c => E.LBL[c]) : null, weekEnd: same ? m.end : null }); } catch (e) { console.error(e); return null; } }
   // ---- the one measure (every page reads it): expected categories won a week over the rest of the season, against every other
@@ -577,7 +577,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // 9.6.1 review: only while its dates still match: started yesterday or today, ending on Yahoo's current playoff end
     const pe = seasonState(lg).poEnd, p = H.period || {};
     if (!pe || p.key !== 'po' || p.end !== pe || !(p.start >= addDayS(usTodayS(), -1))) return { tm: null, pz, missing: !pe ? 'waiting for your Yahoo playoff dates' : p.end !== pe ? 'read for playoffs ending ' + p.end + ', Yahoo now says ' + pe : 'not read yet today' };
-    return { tm: H, pz }; }
+    return { tm: M ? window.CTX.tradeListNow(M, yrFor(lg), H, M.sigs) : H, pz }; }
+  const TM_STALE = 'A roster changed since these swaps were read, so the old numbers are hidden. Trade Monster is asked again on the next sync.';
   function tpzSwitch(lg, M) { const f = tmFor(lg, M), p = f.tm && f.tm.period;
     return `<div class="card hzc"><div class="hzh"><b>Trades over</b>${f.missing ? `<span class="sub">To end of playoffs ${esc(f.missing)}: no swaps shown for it until it is</span>` : f.pz === 'po' && p ? `<span class="sub">${esc(fmtD(p.start))} to ${esc(fmtD(p.end))}</span>` : ''}</div><div class="seg pickseg hzseg">${TPZ.map(([k, t]) => `<button data-tpz="${k}" class="${f.pz === k ? 'on' : ''}" aria-pressed="${f.pz === k}">${t}</button>`).join('')}</div></div>`; }
   // projection revisions (owner, 9 Dec, decision E: a time reference is fine): Basketball Monster's rest-of-season numbers today against
@@ -670,7 +671,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // one-for-one more recently (tmx:, saved by every ask on the PC or from the phone); then that newer answer, everywhere.
     function tmDeals(lg, M) { const TF = tmFor(lg, M), tm = TF.tm, pz = TF.pz, sfx = pz === 'po' ? '@po' : ''; if (!tm || !tm.by) return null; const bar = bar99(lg), tmin = themMin(lg), fm = fairMin(lg);
     const l0 = leaguesKnown().find(x => x.league === lg); const TX = (l0 && ST['tmx:' + l0.lid]) || {}; const txTs = Object.values(TX).reduce((a, x) => Math.max(a, x.ts || 0), 0);
-    return memo('tm|' + lg + '|' + pz + '|' + tm.ts + '|' + txTs + '|' + ((l0 && ST['lgscan:' + l0.lid]) || {}).ts + '|' + bar + '|' + tmin + '|' + fm, () => {
+    return memo('tm|' + lg + '|' + pz + '|' + tm.ts + '|' + (tm.stale ? 'stale' : '') + '|' + ((M.sigs && yrFor(lg)) || {}).ts + '|' + txTs + '|' + ((l0 && ST['lgscan:' + l0.lid]) || {}).ts + '|' + bar + '|' + tmin + '|' + fm, () => {
       const own = {}; M.L.teams.forEach(t => t.ids.forEach(id => own[id] = t.tid)); const mine = new Set((M.L.teams.find(t => t.tid === M.L.me) || {}).ids || []);
       const yr = id => (M.yrank && M.yrank(id)) || null; const by = {};
       Object.entries(tm.by).forEach(([give, rows]) => { if (!mine.has(give)) return; // traded away since Trade Monster was read
@@ -684,14 +685,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (!tid) why.push('not on another team any more'); if (them < tmin) why.push('they lose ' + Math.abs(them).toFixed(1) + ' Win%');
           const rank = window.CTX.tradeRankScreen(ra, rb, fm);
           if (!rank.pass) why.push(rank.note);
-          return { id: r.id, give, you, them, exact: xs, rawYou: ex ? pts('you') ?? r.t1 : r.t1, rawThem: ex ? pts('them') ?? r.t2 : r.t2, at, how, tid, ra, rb, rank, why }; });
+          return { id: r.id, give, you, them, was: r.t1, exact: xs, rawYou: ex ? pts('you') ?? r.t1 : r.t1, rawThem: ex ? pts('them') ?? r.t2 : r.t2, at, how, tid, ra, rb, rank, why }; });
         const clear = deals.filter(d => d.you >= bar);
         by[give] = { ok: clear.filter(d => !d.why.length).sort((a, b) => b.you - a.you || b.them - a.them), no: clear.filter(d => d.why.length).sort((a, b) => b.you - a.you),
           // small gains (owner, 7 Dec: shown, never hidden): +1 up to the bar, no flags; display only, never a verdict or a label
-          small: deals.filter(d => d.you > 0 && d.you < bar).sort((a, b) => b.you - a.you || b.them - a.them), all: deals, n: rows.length }; });
+          small: deals.filter(d => d.you > 0 && d.you < bar).sort((a, b) => b.you - a.you || b.them - a.them), all: deals, n: rows.length,
+          // you asked Trade Monster about this exact swap and it no longer helps you: named with both numbers, so it doesn't just vanish (10 Dec)
+          off: deals.filter(d => d.how === 'Analyze Trade' && d.you <= 0 && d.was > 0).sort((a, b) => b.at - a.at) }; });
       const tgt = {}, k = d => (d.why.length ? 0 : 1000) + d.you; Object.values(by).forEach(x => x.ok.concat(x.no).forEach(d => { if (!tgt[d.id] || k(d) > k(tgt[d.id])) tgt[d.id] = d; }));
       const tgtSmall = {}; Object.values(by).forEach(x => x.small.filter(d => !d.why.length).forEach(d => { if (!tgt[d.id] && (!tgtSmall[d.id] || d.you > tgtSmall[d.id].you)) tgtSmall[d.id] = d; }));
-      return { ts: tm.ts, pz, period: tm.period || null, by, tgt, tgtSmall, bar, tmin }; }); }
+      return { ts: tm.ts, stale: !!tm.stale, pz, period: tm.period || null, by, tgt, tgtSmall, bar, tmin }; }); }
   // Keep the rounded display used by the trade bar and show the source changes to explain close calls.
   function tmLine(M, d, injT, o) { o = o || {}; const p = M.P[d.id] || {};
     const points = v => (v > 0 ? '+' : '') + v;
@@ -941,8 +944,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   }
   // ---- one-page app: five pages on a bottom bar. The panel never jumps by itself: the page matching the Yahoo screen
   // you're on just gets a dot, and that page shows what the co-pilot reads from it at the top ----
-  const TABS = [['week', 'Matchup', 'calendar_today'], ['team', 'Lineup', 'groups'], ['players', 'Pickups', 'search'], ['trades', 'Trades', 'swap_horiz'], ['season', 'Season', 'emoji_events']];
-  const TABPARTS = { week: ['brief', 'live', 'hero', 'next'], team: ['ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['strategy'], lgpage: [] }; // lgpage: the desktop's League page (desk.js), never on the phone
+  const TABS = [['week', 'Matchup', 'calendar_today'], ['team', 'Roster', 'groups'], ['players', 'Free agents', 'search'], ['trades', 'Trades', 'swap_horiz'], ['season', 'Season', 'emoji_events']];
+  const TABPARTS = { week: ['brief', 'live', 'hero', 'next'], team: ['strategy', 'ilback', 'week'], players: ['ctx', 'board'], trades: ['ctx', 'strategy'], season: ['strategy'], lgpage: [] }; // lgpage: the desktop's League page (desk.js), never on the phone
   const OLDTAB = { strategy: 'trades', league: 'season' }; // pages before 7.46.0
   let uiTab = 'week'; // owner (30 Nov): the panel always opens on Matchup
   const curTab = () => { const t = OLDTAB[uiTab] || uiTab; return TABS.some(x => x[0] === t) || (DESK && t === 'lgpage') ? t : 'week'; };
@@ -1114,12 +1117,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (pNext) { const nw = x => x.replace(/(\d+) games? this week/g, (a, n) => n + (n === '1' ? ' game' : ' games') + ' next week').replace(/adds used this week/g, 'adds used next week').replace(/>This week</g, '>Next week<').replace(/>Each week after</g, '>Each week after that<');
       ['hero', 'pick', 'week'].forEach(k => part[k] = nw(part[k])); }
     const TAB = curTab(); const yo = yahooOn(); let show = TABPARTS[TAB];
+    // Roster (owner, 10 Dec): this week's lineup and the build (punts) on one page
+    const bld = TAB === 'team' && (window.STAB === 'build' || (window.STAB !== 'lineup' && (window.STABS || {}).team === 'build')); if (bld) show = ['strategy'];
     // late season: no week to plan once your matchups are over (out of the playoffs, or the season ended), no trades after the deadline
     const ss = seasonState(lg); const noWeek = ss.over || m.end < usToday(); let shut = '';
     if (noWeek && ['week', 'team', 'players'].includes(TAB)) shut = ss.over ? `The season is over: Yahoo's playoffs ended ${esc(fmtD(ss.poEnd))}. There's nothing left to set or pick up. The final standings are under Season.`
       : `You have no matchup on Yahoo this week (your last one ended ${esc(fmtD(m.end))}). If you're out of the playoffs, there's nothing left to set or pick up. Standings are under Season.`;
     else if (ss.tradesShut && TAB === 'trades') shut = `Trades closed on ${esc(ss.tradeEnd)} (Yahoo's trade deadline). Trade Monster's swaps come back next season.`;
-    if (shut) show = [];
+    if (shut) show = TAB === 'team' ? ['strategy'] : [];
     const yL = yrFor(lg); const yLn = yL ? Object.assign({}, yL, { next: ynextOf(yL) }) : null; const onLg = yo && yo.league === lg;
     const lazy = { ilback: () => ilBackCard(p, lg), brief: () => briefHtml(pThis, lg, M), live: () => M && yL && !pNext ? window.CTX.liveCard(M, ST, yL.lid, yL, bbmView(m, pThis)) : '', next: () => { if (!M || !yLn || pNext) return ''; return window.CTX.nextCard(M, yLn, bbmView(nextOf(m), pThis)); }, league: () => leagueCard(lg, M, true), standings: () => standingsCard(lg, true), board: () => pickupTile(p, lg, M),
       strategy: () => { if (!M) return `<div class="card">This page needs the first full sync from Basketball Monster.</div>`; const c = strategyCard(lg, M, { page: TAB, tid: onLg && yo.kind === 'trade' && ST.ypage && ST.ypage.mid2 ? ST.ypage.mid2 : null });
@@ -1128,12 +1133,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // what the co-pilot reads from the Yahoo screen you're on, shown on the page it belongs to
       ctx: () => onLg && yo.tab === TAB && ['players', 'add', 'trade'].includes(yo.kind) ? `<div id="ctxBox">${ctxBlock()}</div>` : '' };
     const liveH = show.includes('live') ? lazy.live() : ''; lazy.live = () => liveH; // the live card replaces the pre-week forecast once games have been played
-    const wbar = nxOK && !shut && ['week', 'team', 'players'].includes(TAB) ? weekBar(wsel, m, nextModel(m)) : '';
+    const wbar = nxOK && !shut && !bld && ['week', 'team', 'players'].includes(TAB) ? weekBar(wsel, m, nextModel(m)) : '';
     planFrom[lg] = m.from;
-    const body = show.filter(k => !(k === 'hero' && liveH)).map(k => lazy[k] ? (() => { try { return lazy[k](); } catch (e) { console.error(k, e); return ''; } })() : part[k]).join('');
+    const body = show.filter(k => !(k === 'hero' && liveH)).map(k => lazy[k] ? (() => { try { return lazy[k]() + (k === 'strategy' && TAB === 'team' ? wbar : ''); } catch (e) { console.error(k, e); return ''; } })() : part[k]).join('');
     // alerts on the bottom bar: something on another page needs you
     navAlert = {}; try { if (ilBackCard(p, lg) || ilBlocked(yL)) navAlert.team = 'Roster needs a fix'; } catch (e) {}
-    h = yahooLine(yo, TAB, lg) + wbar + healthHtml(lg) + part.note + (shut ? `<div class="card">${shut}</div>` : body || `<div class="strnone">Nothing to show here yet.</div>`) + part.settings;
+    h = yahooLine(yo, TAB, lg) + (TAB === 'team' ? '' : wbar) + healthHtml(lg) + part.note + (shut ? `<div class="card">${shut}</div>` : body || `<div class="strnone">Nothing to show here yet.</div>`) + part.settings;
     setNav(lg);
     if (DESK && window.DESKUI) { try { h = window.DESKUI.page(TAB, { lg, m, p, pThis, pNext, q, M, y: yL, s, wsel, nxOK, shut, ss, settings: part.settings, health: healthHtml(lg), ctx: lazy.ctx(), phone: body, wbar }); } catch (e) { console.error(e); h = `<div class="card">Something went wrong: ${esc(e.message)}</div>` + part.settings; } }
     paint(o, h); wireHealth(); if (M) { wireTrades(lg, M); wireStrategy(lg, M); }
@@ -1424,7 +1429,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const rc = rosterCheck(y); const over = !!rc && rc.drops > 0; const bd = p.bd; const pair = bd && !bd.over && bd.worth && bd.dropName;
     const T = (faFor(lg, M).F || {}).ts;
     const row = (d, i) => { const r = y && y.rows ? y.rows.find(z => NAMES.same(z.name, d.name)) : null; const inj = r && r.inj; const nb = d.best && M.P[d.best.id] ? M.P[d.best.id].n : null;
-      const tags = []; if (pair && NAMES.same(bd.dropName, d.name)) tags.push(['g', 'Pickups pairs him with ' + bd.add]); if (d.held) tags.push(['n', 'Protected']); if (d.recent) tags.push(['n', 'Recent add']); if (d.il) tags.push(['n', 'Injured list']);
+      const tags = []; if (pair && NAMES.same(bd.dropName, d.name)) tags.push(['g', 'The free agent list pairs him with ' + bd.add]); if (d.held) tags.push(['n', 'Protected']); if (d.recent) tags.push(['n', 'Recent add']); if (d.il) tags.push(['n', 'Injured list']);
       const v = d.typ;
       return `<details class="pr dr drw" data-k="dr${esc(d.id)}"><summary><div class="l1"><span class="frk">${i + 1}</span><b>${esc(d.name)}</b>${inj ? `<span class="chip lost">${esc(injChip(inj))}</span>` : ''}<span class="fv${v != null && v >= 0 ? ' plus' : ''}">${v != null ? of99(v) : '–'}</span></div>
         <div class="l2">${tags.length ? `<div class="ftags">${tags.map(t => `<span class="fk ${t[0]}">${esc(t[1])}</span>`).join('')}</div>` : ''}<div class="ln">${v != null ? `Best free agent in his place${nb ? ', ' + esc(nb) : ''}: ${of99(v)} Win%` : "Not read yet in Find Free Agents: listed by Basketball Monster's rank"}</div></div></summary>
@@ -1573,7 +1578,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   //  · A player of yours: a free agent does more (Find Free Agents beats your pickup bar), Trade Monster has a swap that clears your
   //    trade bar, or keep. Analyst tags are shown as grey labels and never change a read.
   window.STAB = window.STAB || 'standings';
-  const FIT = { costs: ['r', 'A free agent does more'], sell: ['a', 'Trade Monster has a swap'], keep: ['g', 'Keep'], unread: ['n', 'Not read yet'] };
+  const FIT = { costs: ['r', 'A free agent does more'], sell: ['n', 'Trade Monster has a swap'], keep: ['n', ''], unread: ['n', 'Not read yet'] };
   function strategyState(lg, M) { const STR = window.STRAT; const l = leaguesKnown().find(x => x.league === lg); if (!STR || !l || !M) return null;
     return memo('strat|' + lg, () => { const cats = M.ctx.cats; const punt = M.ctx.punt || [];
       const winNow = STR.catWin(ST['bbmstand:' + l.lid], cats);
@@ -1621,12 +1626,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return `<table class="stt2"><thead><tr><th></th>${cols.map(c => `<th>${c[0]}${c[1].g ? `<i>${c[1].g} g</i>` : ''}</th>`).join('')}</tr></thead><tbody>${cats.map(c => `<tr><td>${esc(window.STRAT.Name(c))}</td>${cols.map(x => `<td>${v(x[1].st, c)}${vol(x[1].st, c)}</td>`).join('')}</tr>`).join('')}${cols[0] && cols[0][1].m ? `<tr><td>Minutes</td>${cols.map(x => `<td>${x[1].m ? (+x[1].m).toFixed(1) : '–'}</td>`).join('')}</tr>` : ''}</tbody></table>`; }
   function strategyCard(lg, M, opt) { const V = strategyState(lg, M); if (!V) return '';
     // Trades holds the trade sub-pages; Season the occasional ones (7.46.0). Each page remembers its own sub-page.
-    const season = opt.page === 'season'; const sub = season ? [['standings', 'Standings'], ['build', 'Build'], ['how', 'How it works'], ['perf', 'Performance']] : [['players', 'Your players'], ['create', 'Create a trade'], ['finder', 'Finder']];
+    const season = opt.page === 'season', team = opt.page === 'team'; const sub = team ? [['lineup', "This week's lineup"], ['build', 'Build']] : season ? [['standings', 'Standings'], ['how', 'How it works'], ['perf', 'Performance']] : [['players', 'Your players'], ['create', 'Create a trade'], ['finder', 'Finder']];
     // the old Roster and Trade block pages are one list now (owner, 7 Dec); a link to the block opens it filtered
-    if (!season && (window.STAB === 'roster' || window.STAB === 'block')) { if (window.STAB === 'block') S(lg).trf = 'block'; window.STAB = 'players'; }
+    if (!season && !team && (window.STAB === 'roster' || window.STAB === 'block')) { if (window.STAB === 'block') S(lg).trf = 'block'; window.STAB = 'players'; }
     if ((window.STABS || {})[opt.page] === 'roster' || (window.STABS || {})[opt.page] === 'block') window.STABS[opt.page] = 'players';
     const SB = window.STABS = window.STABS || {}; if (sub.some(x => x[0] === window.STAB)) SB[opt.page] = window.STAB; else window.STAB = SB[opt.page] || sub[0][0];
-    const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>` + (season ? '' : tpzSwitch(lg, M)); let h = '';
+    const tabs = `<div class="seg trtabs stabs">${sub.map(([k, t]) => `<button data-stab="${k}" class="${window.STAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>` + (season || team ? '' : tpzSwitch(lg, M)); let h = '';
+    if (team && window.STAB === 'lineup') return tabs;
     if (season && window.STAB === 'standings') return tabs + standingsPage(lg, M, V);
     if (season && window.STAB === 'how') return tabs + howItWorks(lg);
     if (season && window.STAB === 'perf') return tabs + (window.PERFUI ? window.PERFUI.html(ST.perfrep, (yrFor(lg) || {}).lid, { st: ST }) : ''); // display only (perfui.js)
@@ -1641,20 +1647,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // verdict of our own; every category with Basketball Monster's numbers, and every punt ranked on them for you to pick.
       const BB = bestBuilds(lg, M, V); const ordN = n => nth(n); const cur = BB && BB.current;
       { const pu = V.cats.filter(c => B[c] === 'punt');
-        h += `<div class="card bcard"><div class="bch"><div><div class="stt">${pu.length ? 'Punting ' + andL(pu.map(N)) : 'No punt'}</div><div class="sub">Tap a category to punt it or bring it back</div></div>${cur && cur.rank != null ? `<span class="fk g">${ordN(cur.rank)} of ${cur.of}</span>` : ''}</div>
+        h += `<div class="card bcard"><div class="bch"><div><div class="stt">${pu.length ? 'Punting ' + andL(pu.map(N)) : 'No punt'}</div><div class="sub">Tap a category to punt it or bring it back</div></div>${cur && cur.rate != null ? `<span class="fk">${Math.round(cur.rate * 100)}% · ${ordN(cur.rank)}</span>` : ''}</div>
           <div class="onoff">${V.cats.map(c => `<button class="oo ${B[c] === 'punt' ? 'off' : 'on'}" data-setp="${esc(c)}" aria-pressed="${B[c] === 'punt' ? 'false' : 'true'}" title="${B[c] === 'punt' ? 'Punted: tap to play for it again' : 'Playing for it: tap to punt'}"><i></i>${N1(c)}</button>`).join('')}</div>
-          <button class="cta" data-findmoves>See your roster for this build</button></div>`; }
+          </div><div class="card bcard"><div class="h"><span>Every category, every team</span></div><div class="sub">Win-loss against the rest of the league, and the projected total. Tap a category for its leaderboard.</div>${catTable(lg, M, V)}</div>`; }
       void W; void rk; void beat;
       // every punt of none, one or two categories, ranked on Basketball Monster's team values summed over the categories kept
       const tryP = (S(lg).tryPunt || []).filter(c => V.cats.includes(c));
       if (BB && BB.list.length) { const curK = cur ? cur.P.join() : null;
-        const brow = (b, i) => `<div class="bbr${b.P.join() === curK ? ' cur' : ''}"><span class="bbn">${i + 1}</span><div class="bbw"><b>${b.P.length ? 'Punt ' + esc(andL(b.P.map(NN))) : 'No punt'}</b><small>${b.rank == null ? 'Not ranked: a value is missing for a category kept' : ordN(b.rank) + ' of ' + b.of + ' on kept categories' + (b.incomplete ? ' (teams with a missing value left out)' : '')}${b.P.join() === curK ? ' · your build' : ''}</small></div>${b.P.join() === curK ? '' : `${b.P.length ? `<button class="btn ghost small" data-tryset="${esc(b.P.join(','))}">Preview</button>` : ''}<button class="btn small" data-usebuild="${esc(b.P.join(','))}">Use</button>`}</div>`;
-        const BL = S(lg).bsort ? BB.byRank : BB.list; const nOpen = S(lg).bsort ? 3 : 1 + V.cats.length;
-        h += `<div class="card bcard"><div class="h"><span>Compare punts</span><button class="lnk" data-bsort>${S(lg).bsort ? 'Order by build' : 'Sort by your rank'}</button></div><div class="bbl">${BL.slice(0, nOpen).map(brow).join('')}</div>${BL.length > nOpen ? `<details class="more"><summary>Show all ${BL.length} punts</summary><div class="bbl">${BL.slice(nOpen).map((b, i) => brow(b, i + nOpen)).join('')}</div></details>` : ''}
-          <div class="sfoot">Basketball Monster's Analysis Monster team values added up over the categories kept, and your rank on that sum. A description, not a recommendation: a sum can't tell close wins from blowouts.${BB.gaps.length ? ' No value for ' + esc(andL(BB.gaps.map(N))) + ' for some teams: those teams are left out of builds that keep it, never counted as 0.' : ''}</div></div>`; }
+        const brow = (b, i) => `<div class="bbr${b.P.join() === curK ? ' cur' : ''}"><span class="bbn">${i + 1}</span><div class="bbw"><b>${b.P.length ? 'Punt ' + esc(andL(b.P.map(NN))) : 'No punt'}</b><small>${esc(buildLine(b, BB.n))}${b.P.join() === curK ? ' · your build' : ''}</small>${b.P.length ? `<small>Gives up ${esc(buildCost(b, BB.n))}</small>` : ''}</div>${b.P.join() === curK ? '' : `${b.P.length ? `<button class="btn ghost small" data-tryset="${esc(b.P.join(','))}">Preview</button>` : ''}<button class="btn small" data-usebuild="${esc(b.P.join(','))}">Use</button>`}</div>`;
+        const BL = BB.list; const nOpen = 1 + V.cats.length;
+        h += `<div class="card bcard"><div class="h"><span>Compare punts</span></div><div class="bbl">${BL.slice(0, nOpen).map(brow).join('')}</div>${BL.length > nOpen ? `<details class="more"><summary>Show all ${BL.length} punts</summary><div class="bbl">${BL.slice(nOpen).map((b, i) => brow(b, i + nOpen)).join('')}</div></details>` : ''}
+          <div class="sfoot">${BUILD_NOTE}${BB.gaps.length ? ' No total for ' + esc(andL(BB.gaps.map(N))) + ' for some teams: builds that keep it aren\'t ranked.' : ''}</div></div>`; }
       h += `<div class="card bcard"><div class="h"><span>Try a different build</span></div><div class="sub">Tap categories to preview a punt. Nothing changes until you press Use.</div><div class="trypick">${V.cats.map(c => `<button class="pchip${tryP.includes(c) ? ' on' : ''}" data-tryp="${esc(c)}">${N1(c)}</button>`).join('')}</div>`;
       if (tryP.length) { const rk2 = BB && BB.rankOf(tryP);
-        h += `<div class="tryres"><div><b>Punting ${andL(tryP.map(N))}</b>${rk2 && rk2.rank != null ? `: ${ordN(rk2.rank)} of ${rk2.of} on the categories kept${cur && cur.rank != null ? ` (now ${ordN(cur.rank)})` : ''}` : rk2 ? ': not ranked (a value is missing for a category kept)' : ''}</div>
+        h += `<div class="tryres"><div><b>Punting ${andL(tryP.map(N))}</b>${rk2 ? `<div class="sub">${esc(buildLine(rk2, BB.n))}${cur && cur.rate != null ? ` (now ${Math.round(cur.rate * 100)}%, ${ordN(cur.rank)})` : ''}<br>Gives up ${esc(buildCost(rk2, BB.n))}</div>` : ''}</div>
           <div class="row"><button class="btn small" data-usebuild="${esc(tryP.slice().sort().join(','))}">Use this build</button><button class="btn ghost small" data-tryclear>Clear</button></div></div>`; }
       if (V.miss.length) h += `<div class="sfoot">Not in Basketball Monster's projections: ${esc(V.miss.slice(0, 10).join(', '))}${V.miss.length > 10 ? ' and others' : ''}.</div>`;
       h += '</div>';
@@ -1666,7 +1672,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const injT = id => { const st = LV[id] && LV[id].inj; return st ? `<span class="fk r">${esc(injWord(st))}</span>` : ''; };
       const lose = r => r.read && r.read.best ? r.read.best.you : -99;
       const cnt = k => V.mine.filter(r => r.kind === k).length;
-      h += `<div class="card rsum"><div class="h"><span>Your players</span><span class="sub">Tap a player for his trades</span></div><div class="rchips">${ORD.filter(k => cnt(k)).map(k => `<span class="rchip k-${FIT[k][0]}"><i></i>${FIT[k][1]} · ${cnt(k)}</span>`).join('')}</div>
+      h += `<div class="card rsum"><div class="h"><span>Your players</span><span class="sub">Tap a player for his trades</span></div><div class="rchips">${ORD.filter(k => cnt(k) && FIT[k][1]).map(k => `<span class="rchip k-${FIT[k][0]}"><i></i>${FIT[k][1]} · ${cnt(k)}</span>`).join('')}</div>
         <div class="seg trf">${[['all', 'All · ' + V.mine.length], ['block', 'On the block · ' + block.length]].map(([k, t]) => `<button data-trf="${k}" class="${(onlyB ? 'block' : 'all') === k ? 'on' : ''}" aria-pressed="${(onlyB ? 'block' : 'all') === k}">${t}</button>`).join('')}</div></div>`;
       // his best swap: one that clears your bar (green), else his best small gain (grey); none read, no number
       const best = r => { const X = TD && TD.by[r.id]; const d = X && (X.ok[0] || X.small[0]); return d ? `<span class="fv ${X.ok[0] ? 'plus' : 'tsm'}" title="Best swap on Trade Monster's Find Trades, Win% points">Swap ${of99(d.you)}</span>` : ''; };
@@ -1680,7 +1686,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
             <div class="l2">${words.map(w => `<div class="ln">${w[0] ? `<span>${esc(w[0])}</span> ` : ''}${esc(w[1])}</div>`).join('')}${r.tg ? `<div class="ln${r.g < 0.6 * r.tg ? ' warnl' : ''}"><span>Plays</span> ${Math.min(r.g, r.tg)} of ${r.tg} games left${r.g < 0.6 * r.tg ? ` (projected to miss ${r.tg - r.g})` : ''}</div>` : ''}</div>
             ${blockVerdict(lg, M, r, str)}${tmBlock(lg, M, r, injT)}
             <details class="more" data-k="tpst${esc(r.id)}"><summary>Projections</summary>${statsTable(r.p, V.cats)}<div class="sub">${r.g} games left</div>${(() => { const t = revText(revOf(lg, M, r.id)); return t ? `<div class="sub">${esc(t)}.</div>` : ''; })()}${r.notes.map(n => `<div class="sub">${esc(n.by)} (${esc(n.tag)}${n.tagNote ? ' ' + esc(n.tagNote) : ''}): “${esc(n.text)}”</div>`).join('')}</details>`; }
-        return `<details class="pr tpr${dd ? ' blkmini' : ''}" data-k="tp${esc(r.id)}"${open}><summary><div class="l1"><b>${esc(r.n)}</b>${best(r)}<span class="fk tfit ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>${injT(r.id)}${tagChip(r.tag)}${on ? '<span class="chip plain">On the block</span>' : ''}</div></summary><div class="blkc">${body}</div></details>`; };
+        return `<details class="pr tpr${dd ? ' blkmini' : ''}" data-k="tp${esc(r.id)}"${open}><summary><div class="l1"><b>${esc(r.n)}</b>${best(r)}<span class="tpm">${esc([r.t, String((r.p || {}).pos || '').replace(/[\s,\/]+/g, ', ')].filter(Boolean).join(' · '))}${r.inj ? ` · <em>${esc(injWord(r.inj))}</em>` : ''}</span>${on ? '<span class="fk onbp">On the block</span>' : ''}${FIT[r.kind][1] ? `<span class="fk tfit ${FIT[r.kind][0]}">${FIT[r.kind][1]}</span>` : ''}${tagChip(r.tag)}</div></summary><div class="blkc">${body}</div></details>`; };
       const R = V.mine.filter(r => !onlyB || block.includes(r.id)).sort((a, b) => ORD.indexOf(a.kind) - ORD.indexOf(b.kind) || (a.kind === 'keep' ? lose(a) - lose(b) : b.lv - a.lv));
       h += `<div class="card tlist">${R.map(row).join('')}</div>`; window.TROPEN = null;
     } else if (window.STAB === 'create') {
@@ -1696,7 +1702,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const kept = V.cats.filter(c => !V.punt.includes(c));
       const frow = x => { const d = x.small ? TD.tgtSmall[x.id] : TD.tgt[x.id]; const good = d.you > 0 && d.them >= 0; const best = valW(x.cv || {}, kept);
         return `<details class="pr frow" data-k="pr${esc(x.id)}"><summary><div class="frh"><b>${esc(x.n)}</b>${x.inj ? `<span class="chip lost">${esc(injChip(x.inj))}</span>` : ''}<span class="fnum ${good ? 'g' : 'a'}">You ${of99(d.you)} · them ${of99(d.them)}</span></div><div class="frt">${x.own ? esc(M.teamName(x.own)) + ' · ' : ''}For ${esc((M.P[d.give] || {}).n || d.give)}</div>${best ? `<div class="frb">Best: ${esc(best)}</div>` : ''}${x.tg ? `<div class="frg">${Math.min(x.g, x.tg)} of ${x.tg} games left</div>` : ''}${d.why.length ? `<div class="frg">Trade flags: ${esc(d.why.join('; '))}</div>` : ''}</summary><div class="ld">${statsTable(x.p, V.cats)}<div class="sub">${x.brank ? 'Basketball Monster rank ' + x.brank : ''}${x.yrank ? ' · Yahoo rank ' + x.yrank : ''}</div></div></details>`; };
-      h += !TD ? `<div class="card"><div class="strnone">No swaps read for this league yet. They're read once a day with the full sync.</div></div>` : TIER.map(([a, b, name]) => { const T0 = L0.filter(x => (x.brank || 9999) >= a && (x.brank || 9999) <= b); return T0.length ? `<details class="card ftier rfold" data-k="ft${esc(name)}" open><summary><b>${name}</b><span class="cnt">${T0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="frl">${T0.slice(0, 12).map(frow).join('')}</div></details>` : ''; }).join('') || `<div class="card"><div class="strnone">No swap clears your ${of99(bar99(lg))} bar${TD && Object.keys(TD.tgtSmall).length ? ': smaller gains are below' : ''}. For a bigger or uneven deal, open one of your players under Your players and use Expand this deal.</div></div>`;
+      h += !TD || TD.stale ? `<div class="card"><div class="strnone">${TD ? TM_STALE : "No swaps read for this league yet. They're read every few hours."}</div></div>` : TIER.map(([a, b, name]) => { const T0 = L0.filter(x => (x.brank || 9999) >= a && (x.brank || 9999) <= b); return T0.length ? `<details class="card ftier rfold" data-k="ft${esc(name)}" open><summary><b>${name}</b><span class="cnt">${T0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="frl">${T0.slice(0, 12).map(frow).join('')}</div></details>` : ''; }).join('') || `<div class="card"><div class="strnone">No swap clears your ${of99(bar99(lg))} bar${TD && Object.keys(TD.tgtSmall).length ? ': smaller gains are below' : ''}. For a bigger or uneven deal, open one of your players under Your players and use Expand this deal.</div></div>`;
       { const S0 = TD ? V.league.filter(x => TD.tgtSmall[x.id]).map(x => Object.assign({}, x)).sort((a, b) => TD.tgtSmall[b.id].you - TD.tgtSmall[a.id].you || TD.tgtSmall[b.id].them - TD.tgtSmall[a.id].them) : [];
         const srow = x => frow(Object.assign({}, x, { small: 1 }));
         if (S0.length) h += `<details class="card ftier rfold" data-k="ftsmall"><summary><b>Small gains · under your bar</b><span class="cnt">${S0.length}</span><i class="garr ms" aria-hidden="true">expand_more</i></summary><div class="sub">Within normal noise.</div><div class="frl">${S0.slice(0, 12).map(srow).join('')}</div></details>`; }
@@ -1718,7 +1724,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ask) return `<div class="bverd warn"><div class="bvh"><span>Worth asking</span><b>${of99(ask.you)} Win%</b></div><div class="bvl"><b>${esc(nm(ask.id))}</b> · you ${of99(ask.you)}, them ${of99(ask.them)} Win% (passes the rank filter)</div>${bestIn}</div>`;
     const fa = r.read && r.read.best; const pb = pick99(lg);
     const faW = fa && fa.you != null ? ` His best free agent, ${esc(nm(fa.id))}: ${of99(fa.you)} Win% (your pickup bar ${of99(pb)})${r.kind === 'costs' ? '. A free agent does more: see Who to drop on Pickups.' : '.'}` : '';
-    return `<div class="bverd"><div class="bvl">${!TD || !X ? 'No swaps read for him yet.' : 'No deal that helps you was found.'}${faW}</div>${bestIn}</div>`; }
+    return `<div class="bverd"><div class="bvl">${TD && TD.stale ? TM_STALE : !TD || !X ? 'No swaps read for him yet.' : 'No deal that helps you was found.'}${faW}</div>${bestIn}</div>`; }
   // worth asking (owner, 25 Nov): Yahoo's ranks make it look fair to them (often all they look at), though Basketball Monster
   // says they lose more than your limit
   const askable = d => d.tid && d.why.length === 1 && /^they lose/.test(d.why[0]);
@@ -1781,13 +1787,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const shape = give2.length + '-for-' + get2.length; const same = xp.ask && xp.ask.give.join() === give2.join() && xp.ask.get.join() === get2.join() && (xp.ask.drop || null) === (needDrop ? xp.drop : null);
     return h + `<button class="cta xask" data-xpask="1"${needDrop && !xp.drop ? ' disabled' : ''}>${same ? 'Asked' : 'Ask Trade Monster'} · ${shape}</button></div>`; }
   function tmBlock(lg, M, r, injT) { const TD = tmDeals(lg, M), bar = bar99(lg); const X = TD && TD.by[r.id];
-    if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read once a day with the full sync.</div>`;
+    if (!TD) return `<div class="strnone">Trade Monster hasn't been read for this league yet. It's read every few hours.</div>`;
     const tn = tid => esc(((M.L.teams.find(t => t.tid === tid) || {}).name) || 'another team'); let nX = 0; const nm = id => esc((M.P[id] || {}).n || id);
     const dealRow = d => `<div class="swp">${tmLine(M, d, injT, { team: tn(d.tid), chip: d.why.length ? null : d.you >= bar ? 'Passes filters' : null })}${xpHtml(lg, M, r.id, d, nX++ === 0)}</div>`;
     // trade bar as tiers (owner, 7 Dec): five a list, then "Show N more"
     const five = (L, k) => L.slice(0, 5).map(dealRow).join('') + (L.length > 5 ? `<details class="more" data-k="${k}${esc(r.id)}"><summary>Show ${L.length - 5} more</summary>${L.slice(5).map(dealRow).join('')}</details>` : '');
     let h = `<div class="card swaps"><div class="h"><span>Suggested swaps</span></div><div class="sub swsub">Win% change · your bar ${of99(bar)}</div>`;
-    if (!X) return h + `<div class="strnone">His swaps haven't been read yet. Every player of yours is read once a day with the full sync.</div></div>`;
+    if (!X) return h + `<div class="strnone">${TD.stale ? TM_STALE : "His swaps haven't been read yet. Every player of yours is read every few hours."}</div></div>`;
+    if (X.off.length) h += `<div class="sub" style="margin-bottom:8px">${X.off.slice(0, 3).map(d => `${nm(d.id)}: you asked Trade Monster, now you ${of99(d.you)} · them ${of99(d.them)} (was ${of99(d.was)})`).join('<br>')}</div>`;
     if (X.ok.length) h += five(X.ok, 'tmok');
     else { const top = X.small[0] || X.no[0]; const wp = ((((ST['bbmstand:' + (leaguesKnown().find(x => x.league === lg) || {}).lid] || {}).teams) || []).find(t => t.me) || {}).winPct;
       h += `<div class="strnone">No swap for him clears your ${of99(bar)} bar${top ? `. Best found: ${nm(top.id)} (${tn(top.tid)}), you ${of99(top.you)} · them ${of99(top.them)}` : ''}. Find Trades only pairs players of about equal Basketball Monster value${wp ? `, and Analysis Monster already has you winning ${Math.round(wp * 100)}% of matchups` : ''}. ${top ? 'For a bigger or uneven deal, use Expand this deal on a swap below.' : "For a bigger or uneven deal, tick it on Yahoo's trade page: Sixth Man asks Trade Monster there."}</div>`; }
@@ -1797,28 +1804,49 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // the rules behind every read, in plain words (the same thresholds the code uses)
   // How it works (owner: the current text, in the new style, not overly long)
   function howItWorks(lg) {
-    return `<div class="card how"><div class="stt">One measure, every page</div><p>Every page reads Basketball Monster's numbers for your league as they stand: Matchup Monster for the week, Find Free Agents for pickups, Trade Monster for trades, Analysis Monster for the season. Punted categories count as a usual loss. Nothing is forecast by Sixth Man itself.</p></div>
+    return `<div class="card how"><div class="stt">One measure, every page</div><p>Every page reads Basketball Monster's numbers for your league as they stand: Matchup Monster for the week, Find Free Agents for free agents, Trade Monster for trades, Analysis Monster for the season. Win% counts every category, punted or not. Nothing is forecast by Sixth Man itself.</p></div>
       <div class="card how"><div class="stt">Where the numbers come from</div><p>Basketball Monster's rest-of-season projections and team projections, and Yahoo's rosters, injury statuses and league settings.</p>
       <div class="hsep"></div><div class="hh">Pickups &amp; trades</div>
       <div class="htile"><b>Pickups (${of99(pick99(lg))} Win% bar)</b><span>Find Free Agents with each of your players as the drop. Each free agent shows with the drop that leaves you best off, never an injured-list player or a keep.</span></div>
-      <div class="htile"><b>Trades (${of99(bar99(lg))} Win% bar)</b><span>Find Trades for each of your players once a day. A swap is realistic when they lose no more than ${Math.abs(themMin(lg)).toFixed(1)} Win% and your player's Yahoo rank is within ${Math.round(fairMin(lg) * 100)}% of theirs.</span></div>
+      <div class="htile"><b>Trades (${of99(bar99(lg))} Win% bar)</b><span>Find Trades for each of your players every few hours, and after any roster move in the league. A swap is realistic when they lose no more than ${Math.abs(themMin(lg)).toFixed(1)} Win% and your player's Yahoo rank is within ${Math.round(fairMin(lg) * 100)}% of theirs.</span></div>
       <div class="hsep"></div><div class="hh">Reading your players</div>
       <div class="hpill k-r"><b>${FIT.costs[1]}</b><span>Drop candidate</span></div>
-      <div class="hpill k-a"><b>${FIT.sell[1]}</b><span>Clears your trade bar</span></div>
-      <div class="hpill k-g"><b>${FIT.keep[1]}</b><span>Neither beats your bars</span></div>
+      <div class="hpill"><b>${FIT.sell[1]}</b><span>Clears your trade bar</span></div>
       <p class="hn">Analyst tags (Sell High, Buy Low…) are Basketball Monster's general view, shown in grey; they never change a read.</p>
       <div class="hsep"></div><div class="hset"><span>Adjust bars &amp; filters</span><button class="btn ghost" data-openset="advice">Open Settings</button></div></div>`; }
-  // ---- the best available punt (agreed with the owner, 7.39.0): for each build (no punt, any one category, or any two), Basketball Monster's Analysis Monster team values summed over the categories kept, for every team; your
-  // rank against the league on that sum. Best = highest rank, then fewer punts, then the widest margin. Not the one measure: on
-  // the roster as it stands, punting can only lower expected categories won, so builds are compared on team strength instead. ----
-  function bestBuilds(lg, M, V) { return memo('builds|' + lg, () => { const rows = (V.rows || []).filter(r => r.val && Object.keys(r.val).length); const me = rows.find(r => r.tid === M.L.me);
-    if (!me || rows.length < 4) return null; const cats = V.cats; const others = rows.filter(r => r !== me);
-    const sum = (r, P) => cats.reduce((a, c) => a == null ? null : P.includes(c) ? a : Number.isFinite(+r.val[c]) && r.val[c] !== '' && r.val[c] != null ? a + +r.val[c] : null, 0);
-    const rankOf = P => { P = P.slice().sort(); const mine = sum(me, P); const os = others.map(r => sum(r, P)).filter(x => x != null).sort((a, b) => b - a); if (mine == null) return { P, rank: null, of: os.length + 1, mine: null, incomplete: true }; const rank = 1 + os.filter(x => x > mine).length;
-      const above = os.filter(x => x > mine).pop(), below = os.find(x => x <= mine); return { P, rank, of: os.length + 1, incomplete: os.length < others.length, margin: rank === 1 ? mine - (os[0] == null ? mine : os[0]) : mine - above, mine, next: below }; };
-    const cand = [[]].concat(cats.map(c => [c])); cats.forEach((a, i) => cats.slice(i + 1).forEach(b => cand.push([a, b])));
-    const list = cand.map(rankOf); const miss = c => rows.filter(r => r.val[c] == null).length; const gaps = cats.filter(c => miss(c));
-    const cur = (M.ctx.punt || []).filter(c => cats.includes(c)); return { list, byRank: list.slice().sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)), gaps, current: rankOf(cur), rankOf, n: rows.length }; }); }
+  // ---- Build (owner, 10 Dec): who beats whom in every category, on Basketball Monster's projected rest-of-season totals for today's rosters
+  // (Analysis Monster). A team's share won over every
+  // category is Basketball Monster's Win% (checked 10 Dec: 0.687 both ways in one league, 0.591 and 0.586 in the other, where a tie is a rounded percentage), and that Win% counts punted categories too. ----
+  function catBoard(lg, M, V) { return memo('catb|' + lg, () => { const l = leaguesKnown().find(x => x.league === lg); if (!l || !V) return null; const cats = V.cats;
+    const T = Object.entries(amMatch(l.lid, M.L.me)).map(([tid, t]) => ({ tid, me: tid === M.L.me, name: tid === M.L.me ? 'You' : M.teamName(tid), win: t.winPct, tot: t.tot || {}, c: {} }));
+    const me = T.find(t => t.me); if (!me || T.length < 4) return null; const has = (t, c) => t.tot[c] != null && t.tot[c] !== '' && Number.isFinite(+t.tot[c]);
+    const sg = (a, b, c) => { const d = +a.tot[c] - +b.tot[c]; return Math.sign(c === 'to' ? -d : d); };
+    const gaps = cats.filter(c => T.some(t => !has(t, c)));
+    cats.forEach(c => { if (gaps.includes(c)) return; T.forEach(a => { const r = { w: 0, l: 0, t: 0 }; T.forEach(b => { if (b !== a) r[['l', 't', 'w'][sg(a, b, c) + 1]]++; }); r.pts = r.w + r.t / 2; a.c[c] = r; });
+      T.forEach(a => a.c[c].rank = 1 + T.filter(b => b.c[c].pts > a.c[c].pts).length); });
+    const rate = (t, P) => { const k = cats.filter(c => !P.includes(c)); return !k.length || k.some(c => !t.c[c]) ? null : k.reduce((a, c) => a + t.c[c].pts, 0) / (k.length * (T.length - 1)); };
+    return { T, me, cats, gaps, n: T.length - 1, rate }; }); }
+  const wlt = r => r ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') : '–';
+  // every punt of none, one or two categories: the share of matchups you'd win in the categories left, where that puts you in the league,
+  // and what you give up (the teams you beat in the punted ones). No punt first, then one category, then two, each by that share.
+  function bestBuilds(lg, M, V) { return memo('builds|' + lg, () => { const B = catBoard(lg, M, V); if (!B) return null; const cats = B.cats;
+    const rankOf = P => { P = P.slice().sort(); const r = B.rate(B.me, P); return { P, rate: r, rank: r == null ? null : 1 + B.T.filter(t => !t.me && B.rate(t, P) > r + 1e-9).length, of: B.T.length, left: cats.length - P.length, gives: P.map(c => [c, B.me.c[c] ? B.me.c[c].pts : null]) }; };
+    const by = L => L.map(rankOf).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1)); const two = []; cats.forEach((a, i) => cats.slice(i + 1).forEach(b => two.push([a, b])));
+    const cur = (M.ctx.punt || []).filter(c => cats.includes(c)); return { list: [rankOf([])].concat(by(cats.map(c => [c])), by(two)), gaps: B.gaps, current: rankOf(cur), rankOf, n: B.n }; }); }
+  // one build in words: "Wins 71% of the other 9 categories" and what it costs
+  const halfN = x => String(x).replace('.5', '½').replace(/^0½/, '½');
+  const buildLine = (b, n) => b.rate == null ? 'Not ranked: a total is missing for a category kept' : `Win ${Math.round(b.rate * 100)}% of matchups in ${b.P.length ? 'the other ' + b.left : 'all ' + b.left} categories · ${nth(b.rank)} of ${b.of}`;
+  const buildCost = (b, n) => b.gives.filter(g => g[1] != null).map(([c, w]) => `${NN(c)}: you beat ${halfN(w)} of ${n}`).join(' · ');
+  const BUILD_NOTE = 'The share of weekly category matchups you would win against every other team, on Basketball Monster\'s projected totals for today\'s rosters. Giving up a category you already lose costs little; giving up one you win costs those wins. Basketball Monster\'s own Win% counts every category, punted or not.';
+  const CTAB = { p: 'PTS', 3: '3PM', r: 'REB', a: 'AST', s: 'STL', b: 'BLK', 'fg%': 'FG%', 'ft%': 'FT%', to: 'TO', '2d': 'DD', fg: 'FGM', ft: 'FTM' };
+  // the league table behind it: every team's win-loss and projected total in every category. Tap a heading to sort by it.
+  function catTable(lg, M, V) { const B = catBoard(lg, M, V); if (!B) return ''; const s = S(lg); const key = B.cats.includes(s.catSort) && !B.gaps.includes(s.catSort) ? s.catSort : 'all';
+    const R = B.T.slice().sort((a, b) => key === 'all' ? (b.win || 0) - (a.win || 0) : b.c[key].pts - a.c[key].pts || (key === 'to' ? a.tot[key] - b.tot[key] : b.tot[key] - a.tot[key]));
+    const tot = (t, c) => t.tot[c] == null ? '–' : /%/.test(c) ? (t.tot[c] * 100).toFixed(1) + '%' : Math.round(t.tot[c]).toLocaleString('en-US');
+    const sh = r => { const d = r.pts / B.n - 0.5; return Math.abs(d) < 0.01 ? '' : ` style="background:rgba(${d > 0 ? '23,160,93' : '229,72,77'},${(Math.abs(d) * 0.5).toFixed(2)})"`; };
+    const th = (k, t, sub, full) => `<th scope="col"${full ? ` title="${full}"` : ''} aria-sort="${key === k ? 'descending' : 'none'}"><button type="button" data-catsort="${esc(k)}" class="${key === k ? 'on' : ''}">${t}${sub ? `<i>${sub}</i>` : ''}</button></th>`;
+    return `<div class="ctbw"><table class="ctb"><thead><tr><th scope="col">Team</th>${th('all', 'Win%', 'all')}${B.cats.map(c => th(c, esc(CTAB[c] || window.STRAT.Name(c)), V.punt.includes(c) ? 'punt' : '', esc(window.STRAT.Name(c)))).join('')}</tr></thead><tbody>${R.map((t, i) =>
+      `<tr${t.me ? ' class="me"' : ''}><th scope="row"><span>${i + 1}</span>${esc(t.name)}</th><td><b>${t.win == null ? '–' : Math.round(t.win * 100) + '%'}</b></td>${B.cats.map(c => t.c[c] ? `<td${sh(t.c[c])}><b>${wlt(t.c[c])}</b><i>${tot(t, c)}</i></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table></div>`; }
   // your punt, changed from the Build page: every page re-reads with it, and the bands are set again from today's numbers for it
   function setPunt(lg, P, quiet) { const s = S(lg); const prev = (puntFor(lg) || []).slice(); s.punt = P.slice().sort(); saveS(lg); render();
     if (!quiet) toast(P.length ? 'Punting ' + andL(P.map(NN)) : 'No punt: playing every category', 'ok', { label: 'Undo', fn: () => setPunt(lg, prev, true) }); }
@@ -1837,7 +1865,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-findmoves]').forEach(b => b.onclick = () => { b.classList.add('busy'); b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Reading your roster against Analysis Monster…'; setTimeout(() => goSub('trades:players'), REDUCED ? 0 : 650); });
     o.querySelectorAll('[data-openset]').forEach(b => b.onclick = () => showSettings(true, b.dataset.openset));
     o.querySelectorAll('[data-setp]').forEach(b => b.onclick = () => { const c = b.dataset.setp; const cur = (puntFor(lg) || []).slice(); setPunt(lg, cur.includes(c) ? cur.filter(x => x !== c) : cur.concat([c])); });
-    o.querySelectorAll('[data-bsort]').forEach(b => b.onclick = () => { s0.bsort = !s0.bsort; saveS(lg); render(); });
+    o.querySelectorAll('[data-catsort]').forEach(b => b.onclick = () => { s0.catSort = b.dataset.catsort; saveS(lg); const x = (o.querySelector('.ctbw') || {}).scrollLeft || 0; render(); const c = o.querySelector('.ctbw'); if (c) c.scrollLeft = x; const n = o.querySelector('[data-catsort="' + CSS.escape(s0.catSort) + '"]'); if (n) n.focus({ preventScroll: true }); });
     o.querySelectorAll('[data-usebuild]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); setPunt(lg, b.dataset.usebuild ? b.dataset.usebuild.split(',') : []); window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' }); });
     o.querySelectorAll('[data-tryset]').forEach(b => b.onclick = () => { s0.tryPunt = b.dataset.tryset ? b.dataset.tryset.split(',') : []; saveS(lg); render(); });
     o.querySelectorAll('[data-tryclear]').forEach(b => b.onclick = () => { s0.tryPunt = []; saveS(lg); render(); });
@@ -1956,7 +1984,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const d = days.find(x => x.date === selDay) || days[0]; const c = chk[d.date]; const act = lid ? actualFor(lid, d.date) : null; const G = groups(d, c);
     const games = G.playing; const crowded = games > slots;
     // Stitch 2.1.0: the day at a glance, the day chips, the Set button on its own, then who starts and who sits
-    const wkName = p.nowDays ? 'This week' : 'Next week'; const must = Math.max(0, games - slots); void act;
+    const wkName = days[0] && days[0].date > t ? 'Next week' : 'This week'; const must = Math.max(0, games - slots); void act;
     const vdTxt = !d.open ? 'This day is done' : !games ? 'Nobody on your roster plays' : ilBlocked(y) ? ['bad', 'Yahoo is blocking lineup changes until your roster is legal'] : extraOpen(d, G).length ? ['warn', `Check ${extraOpen(d, G).map(x => sur(x.name)).join(', ')}: Yahoo shows a game the plan doesn't have`] : c.known ? (c.changes ? ['warn', `${c.changes} change${c.changes > 1 ? 's' : ''} to make on Yahoo`] : ['good', 'Lineup is set correctly']) : 'Checking your Yahoo lineup…';
     const vdA = Array.isArray(vdTxt) ? vdTxt : ['', vdTxt];
     const top = `<div class="card lusum"><div class="lsh"><b>${esc(fmtD(d.date))}</b><span>${wkName} · vs ${esc(p.opp || '')}</span></div><div class="lst"><div><b>${games}</b><span>${d.date === t ? 'Playing today' : 'Playing'}</span></div><div><b class="g">${slots}</b><span>Active spots</span></div><div><b class="${must ? 'r' : ''}">${must}</b><span>Must sit</span></div></div>${d.open && games ? `<div class="lvd ${vdA[0]}">${esc(vdA[1])}</div>` : ''}</div>`;
@@ -2101,7 +2129,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
     yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };

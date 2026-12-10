@@ -10,7 +10,9 @@
 
   // your projected share of teams beaten in each category (BBM's "You vs Team" colours: win 1, tie ½, loss 0)
   function catWin(bs, cats) { if (!bs || !bs.teams) return null; const opp = bs.teams.filter(t => !t.me && t.vcat && Object.keys(t.vcat).length); if (opp.length < 3) return null;
-    const out = {}; cats.forEach(c => { const v = opp.map(t => t.vcat[c]).filter(x => x != null); if (v.length) out[c] = v.reduce((a, x) => a + (x > 0 ? 1 : x === 0 ? 0.5 : 0), 0) / v.length; }); return out; }
+    // on the projected totals, as its own Win% is (its colours call close ones even, so they undercount: 10 Dec); the colours only without totals
+    const me = bs.teams.find(t => t.me), n = t => t && t.tot && t.tot[c0] != null ? +t.tot[c0] : null; let c0 = null;
+    const out = {}; cats.forEach(c => { c0 = c; const a = n(me); const v = opp.map(t => { const b = n(t); return a != null && b != null ? (c === 'to' ? b - a : a - b) : t.vcat[c]; }).filter(x => x != null); if (v.length) out[c] = v.reduce((a, x) => a + (x > 0 ? 1 : x === 0 ? 0.5 : 0), 0) / v.length; }); return out; }
 
   // the latest analyst tag on a player, word for word (e.g. "Droppable 12 teams"), ignoring ones over a month old. Display only.
   function tagOf(p, maxH) { maxH = maxH || 30 * 24; const n = ((p && p.notes) || []).filter(x => x && x.tag && (x.age == null || x.age <= maxH)).sort((a, b) => (a.age || 0) - (b.age || 0))[0];

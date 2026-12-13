@@ -1196,3 +1196,78 @@ body:not(.desk) .hzseg{grid-template-columns:repeat(6,1fr);border-radius:24px}bo
 .pvrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--hairline,var(--line))}.pvrow:last-child{border-bottom:0}
 .pvrow b{display:block;font-weight:600}.pvrow small{font-size:13px;color:var(--ink2,var(--mute));font-variant-numeric:tabular-nums}
 .pvd{flex:none;font:600 14px/1 var(--body);font-variant-numeric:tabular-nums;padding:6px 10px;border-radius:999px;background:var(--soft);color:var(--ink)}.pvd.up{background:var(--good-soft);color:var(--good-ink)}.pvd.dn{background:var(--bad-soft);color:var(--bad-ink)}
+
+/* ==== Editorial (owner's Stitch mobile export, 13 Dec 2026; `stitch/mobile`): the phone takes the desktop's flat look. Solid
+   cream / navy surfaces, a 1px line, 24px cards, 14px tiles, no blur, glow or rim. Replaces Liquid Glass on the phone only: the
+   tokens are redefined on body:not(.desk), so every glass, lens and tile rule above draws flat. Layout and where things live are
+   unchanged (owner: the screens teach the design language, never the page layout). ==== */
+body:not(.desk){
+  --glass:var(--panel); --glass-glow:none; --lens:var(--panel); --lens-glow:none;
+  --tile:var(--soft); --tile-glow:none; --tile-good:var(--good-soft); --tile-good-glow:none; --tile-bad:var(--bad-soft); --tile-bad-glow:none;
+  --rim:none; --rim-lg:none; --page:none; --fade:rgba(245,241,234,.90);
+  --blur-g:none; --blur-l:none; --blur-t:none;
+  --court:#0E1A2B; --court-o:.07; --hairline:var(--line); --neutral-seg:var(--track);
+  --good-line:rgba(23,160,93,.30); --bad-line:rgba(229,72,77,.30); --warn-line:rgba(199,116,23,.35);
+  --dock-shadow:0 8px 24px rgba(14,26,43,.10);
+}
+@media (prefers-color-scheme:dark){body:not(.desk){
+  --fade:rgba(8,14,24,.90); --court:#F5F1EA; --court-o:.06;
+  --good-line:rgba(61,214,140,.30); --bad-line:rgba(255,107,110,.30); --warn-line:rgba(253,167,63,.35);
+  --dock-shadow:0 8px 24px rgba(5,5,5,.40);
+}}
+body.app:not(.desk),body:not(.desk){background-image:none}
+body:not(.desk) .glass::before,body:not(.desk) .card::before,body:not(.desk) .sec::before,body:not(.desk) .hero::before,body:not(.desk) .bnav::before,
+body:not(.desk) .seg::before,body:not(.desk) .tabs::before,body:not(.desk) .lnk::before,body:not(.desk) .lens::before,body:not(.desk) .tl3::before{display:none}
+/* surfaces: one line round every card, pill and orb */
+body:not(.desk) .glass,body:not(.desk) .card,body:not(.desk) .sec,body:not(.desk) .hero,body:not(.desk) .lens,body:not(.desk) .lnk,body:not(.desk) .orb,body:not(.desk) .lgbtn{
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;border:1px solid var(--line)}
+body:not(.desk) .card .card,body:not(.desk) .card .sec{border:0}
+/* header: page colour at 90%, a line under it */
+body:not(.desk) .top .topfade{background:var(--fade);-webkit-mask-image:none;mask-image:none;height:100%;border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+body:not(.desk) .top{padding-bottom:10px}
+body:not(.desk) .top .brand{background:#0E1A2B;border:1px solid #0E1A2B;box-shadow:none}
+@media (prefers-color-scheme:dark){body:not(.desk) .top .brand{background:#050505;border-color:var(--line)}}
+/* segmented controls: soft track with a line, the picked one a surface pill with a line */
+body:not(.desk) .seg,body:not(.desk) .tabs,body:not(.desk) .fapills{background:var(--soft);border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body:not(.desk) .fapills{background:none;border:0}
+body:not(.desk) .seg button,body:not(.desk) .tabs button{color:var(--mute);border:1px solid transparent}
+body:not(.desk) .seg button.on,body:not(.desk) .tabs button.on,body:not(.desk) .seg.wkbar button.on,body:not(.desk) .seg.luv button.on,body:not(.desk) .seg.trtabs button.on{
+  background:var(--panel);border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--ink)}
+body:not(.desk) .fapills button{background:var(--panel);border:1px solid var(--line)}
+body:not(.desk) .fapills button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:none}
+/* dock: solid, a line and a soft shadow; the picked tab a soft pill with an orange icon */
+body:not(.desk) .bnav{background:var(--panel);border:1px solid var(--line);box-shadow:var(--dock-shadow);-webkit-backdrop-filter:none;backdrop-filter:none}
+body:not(.desk) .bnav button{color:var(--mute);border:1px solid transparent}
+body:not(.desk) .bnav button.on{background:var(--soft);border-color:var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--ink)}
+body:not(.desk) .bnav button.on .ms{color:var(--accent)}
+/* buttons: orange pill, no glow; quiet buttons a soft pill with a line */
+body:not(.desk) .btn,body:not(.desk) .cta,body:not(.desk) .today .go,body:not(.desk) .dchip.sel{box-shadow:none}
+body:not(.desk) .btn.ghost,body:not(.desk) .luact .btn.quiet{background:var(--soft);border:1px solid var(--line);box-shadow:none}
+/* tiles: soft fill and a line; green and red tiles carry their own line */
+body:not(.desk) .cgrid .tile,body:not(.desk) details.pr.ft,body:not(.desk) .dchip{border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body:not(.desk) .cgrid .tile.cs-a,body:not(.desk) details.pr.ft.best{border-color:var(--good-line)}
+body:not(.desk) .cgrid .tile.cs-b{border-color:var(--bad-line)}
+body:not(.desk) .dchip{background:var(--panel)}body:not(.desk) .dchip.sel{border-color:var(--accent)}
+/* pills: soft fill with a line; coloured pills keep their soft colour */
+body:not(.desk) .chip,body:not(.desk) .today .pill,body:not(.desk) .hero .fk,body:not(.desk) details.pr.ft .l1 .fk,body:not(.desk) .rchip{background:var(--soft);border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body:not(.desk) .chip.safe,body:not(.desk) .chip.lean,body:not(.desk) .rchip.k-g{background:var(--good-soft);border-color:var(--good-line)}
+body:not(.desk) .chip.lost,body:not(.desk) .rchip.k-r{background:var(--bad-soft);border-color:var(--bad-line)}
+body:not(.desk) .chip.toss-up,body:not(.desk) .rchip.k-a,body:not(.desk) .hero .fk.even,body:not(.desk) .hero .fk.warn,body:not(.desk) .hero .fk.a{background:var(--warn-soft);border-color:transparent}
+/* roster groups: flat soft colour with its own line */
+body:not(.desk) details.rgrp.card.k-r{background:var(--bad-soft);border-color:var(--bad-line)}
+body:not(.desk) details.rgrp.card.k-a{background:var(--warn-soft);border-color:var(--warn-line);box-shadow:none}
+body:not(.desk) details.rgrp.card.k-g{background:var(--good-soft);border-color:var(--good-line)}
+/* player names in the lead lines and lists are links: orange */
+body:not(.desk) .today .lead .ad,body:not(.desk) .today .lead .dp,body:not(.desk) .pbest .pbl .ad,body:not(.desk) .pbest .pbl .dp{color:var(--link)}
+body:not(.desk) details.pr.ft .l1 b,body:not(.desk) .lrow .nm b{color:var(--link)}
+body:not(.desk) .lrow.dim .nm b{color:var(--ink2)}
+body:not(.desk) details.pr.ft{border-radius:var(--r-sm)}
+body:not(.desk) .pbest .pbh{flex-wrap:wrap}body:not(.desk) .pbest .pbh .fk{min-width:0;white-space:normal}
+/* landing (home.html): flat status card, logo, Let's play and draft link; faint court */
+body:not(.desk) .lstat{border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body:not(.desk) .ballw{background:var(--panel);border:1px solid var(--line);box-shadow:none}
+body:not(.desk) .go{box-shadow:none}
+body:not(.desk) .draft{background:var(--panel);border:1px solid var(--line);box-shadow:none}
+body:not(.desk) .lcourt path,body:not(.desk) .lcourt circle,body:not(.desk) .lcourt line,body:not(.desk) .lcourt rect{stroke-opacity:.07}
+body:not(.desk) .dchip.sel{background:var(--accent)}
+body:not(.desk) .step{border:1px solid var(--warn-line)}body:not(.desk) .step.two{border-color:var(--line)}

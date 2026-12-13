@@ -906,3 +906,14 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
   settings. For the punt set on Basketball Monster its own PuntV is shown as given. Not confirmed: that its category values stay the same
   when its own punt setting changes. Rest-of-season values are read every 3 hours (were daily).
 - Test: t_injury_punt. Reader brief for outside reviews: `handoff/functionality-review/`.
+
+## Phone in the editorial look (owner's Stitch mobile export, 13 Dec 2026, released as 9.10.0)
+- The phone drops Liquid Glass for the flat "editorial" look of `stitch/mobile` (light and dark), the same language as the desktop:
+  solid cream / navy surfaces, a 1px line round cards, tiles, pills, orbs and the dock, 24 px cards, 14 px tiles, no blur, glow or rim,
+  the header the page colour at 90% with a line under it, segmented controls a soft track with the picked one a surface pill, orange
+  buttons without glow, player names in the lead lines and lists in link orange. Landing (home.html) the same: flat status card, faint court.
+- Owner's rule: the screens teach the design language only. Where things live and the page layouts stay as they are (Roster = lineup and
+  Build, Free agents, Trades = Your players / Create a trade / Finder, Season = Standings / How it works / Performance); nothing moved to
+  match the screens. The screens' light/dark button and trophy button were not added (the phone follows the system setting).
+- Done in CSS only: the "Editorial" block at the end of `theme.css`, scoped to `body:not(.desk)` (redefines the glass, lens and tile tokens,
+  then adds the lines). The desktop window is unchanged.

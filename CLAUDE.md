@@ -917,3 +917,6 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
   match the screens. The screens' light/dark button and trophy button were not added (the phone follows the system setting).
 - Done in CSS only: the "Editorial" block at the end of `theme.css`, scoped to `body:not(.desk)` (redefines the glass, lens and tile tokens,
   then adds the lines). The desktop window is unchanged.
+- Player photos on the phone (owner, 13 Dec, released as 9.10.1): `face(name)` in season.js, the desktop's source (Yahoo's picture by Yahoo id via
+  `yidOf`: `yidmap`, league rosters, trends), initials without one; a broken picture is removed by one capture-phase error listener. On the lineup
+  rows (`lnm`), Free agents, Who to drop, Your players and Finder. Full-length phone screens for the outside UI review: `handoff/mobile-ui-review/`.

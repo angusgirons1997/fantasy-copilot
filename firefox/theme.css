@@ -1271,3 +1271,9 @@ body:not(.desk) .draft{background:var(--panel);border:1px solid var(--line);box-
 body:not(.desk) .lcourt path,body:not(.desk) .lcourt circle,body:not(.desk) .lcourt line,body:not(.desk) .lcourt rect{stroke-opacity:.07}
 body:not(.desk) .dchip.sel{background:var(--accent)}
 body:not(.desk) .step{border:1px solid var(--warn-line)}body:not(.desk) .step.two{border-color:var(--line)}
+/* player photos on the phone (owner, 13 Dec): Yahoo's picture in a round frame, initials underneath until it loads or when there is none */
+.pface{position:relative;flex:none;width:var(--s);height:var(--s);border-radius:999px;overflow:hidden;background:var(--soft);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font:600 calc(var(--s)*.36)/1 var(--body);color:var(--mute);align-self:center}
+.pface i{font-style:normal}
+.pface img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.55) translateY(4%);transform-origin:50% 55%}
+.lnmw{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.l1>.pface,.frh>.pface{margin-right:10px}

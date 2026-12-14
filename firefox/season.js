@@ -81,7 +81,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const key = [lg, t, start, y.ts, y.oppTid, JSON.stringify(bx.ts || {}), (ST['lgscan:' + l.lid] || {}).ts].join('|'); if (synMemo && synMemo.key === key) return synMemo.m;
       const cats = m && m.cats ? m.cats.filter(c => E.LBL[c]) : null; const M = window.CTX.model(ST, l.lid, { yr: y, obj: scoringOf(lg).mode, today: t, rules: rulesFor(lg, y), cats, weekEnd: end });
       const syn = M && window.CTX.weekModel(M, ST, y, { league: lg, me: y.teamName || (m && m.me) || 'You', cats: cats || M.ctx.cats }, { start, end, oppTid: y.oppTid, view: 'rest', today: t });
-      if (syn) { syn.stale = m ? { start: m.start, ts: m.ts } : null; synMemo = { key, m: syn }; return syn; } } catch (e) { console.error(e); }
+      // never a blank week (owner, 14 Dec): Matchup Monster's last good read of this same week stays the hero's source when the newest read failed
+      if (syn) { syn.stale = m ? { start: m.start, ts: m.ts } : null; if (m && !m.synthetic && m.start <= t && m.end >= t && m.bbmWin && Object.keys(m.bbmWin).length) syn.lastGood = m; synMemo = { key, m: syn }; return syn; } } catch (e) { console.error(e); }
     return m; }
   function nextOf(m) { if (!m || !m.end) return null; const n = weeks(m.league).find(w => w.start === addDay(m.end, 1)); return n && n.players ? n : null; }
   function yrFor(lgName) { return Object.keys(ST).filter(k => k.startsWith('yr:')).map(k => ST[k]).filter(y => y && y.league && lgName && lgName.indexOf(y.league) === 0).sort((a, b) => b.ts - a.ts)[0]; }
@@ -661,7 +662,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // ---- the Matchup page starts from Basketball Monster (7.53.0): Matchup Monster's Win Probability per category and its totals
   // (games already played included; your games ticked to the planned lineup by the sync, theirs as imported from Yahoo). Expected
   // categories = the sum of its category chances, compared with an even split. No week odds of our own (retired 29 Nov). ----
-  function bbmView(m, p) { if (!m || m.synthetic || !m.bbmWin || !m.totals) return null; const W = m.bbmWin, me = m.totals[m.me] || {}, op = m.totals[m.opp] || {};
+  function bbmView(m, p) { if (m && m.synthetic && m.lastGood) m = m.lastGood; if (!m || m.synthetic || !m.bbmWin || !m.totals) return null; const W = m.bbmWin, me = m.totals[m.me] || {}, op = m.totals[m.opp] || {};
     const lab = c => ((p.cats || []).find(x => x.c === c) || {}).label || window.STRAT.name(c);
     const cats = (m.cats || []).filter(c => W[c] != null).map(c => ({ c, label: lab(c), p: W[c], me: me[c], opp: op[c] })); if (!cats.length) return null;
     const n = cats.length, Ecats = cats.reduce((a, c) => a + c.p, 0);
@@ -1147,8 +1148,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const cNote = h.length;
     const cs = (q ? q.cats.slice() : []).sort((a, b) => b.p - a.p);
     const c0 = h.length;
-    if (!q) h += `<div class="card"><div class="h"><span>${pNext ? 'Next week' : 'This week'} against ${esc(p.opp)}</span></div><div class="strnone">Basketball Monster's Matchup Monster hasn't given its win chances for this week yet. They're read with every sync.</div></div>`;
-    else if (!DESK) { const yv = yrFor(lg); const live = !pNext && M && yv ? window.CTX.liveData(M, ST, yv.lid, yv, q) : null; h += mobMatch(q, p, live, pNext ? null : briefItems(pThis, lg, M), pThis); }
+    if (!q) h += `<div class="card"><div class="h"><span>${pNext ? 'Next week' : 'This week'} against ${esc(p.opp)}</span></div><div class="strnone">${mmErrOf(lg) && !pNext ? `The last sync couldn't read this week from Basketball Monster's Matchup Monster: ${esc(mmErrOf(lg))}. It tries again with every sync.` : "Basketball Monster's Matchup Monster hasn't given its win chances for this week yet. They're read with every sync."}</div></div>`;
+    else if (!DESK) { const yv = yrFor(lg); const live = !pNext && M && yv ? window.CTX.liveData(M, ST, yv.lid, yv, q) : null; const old = pNext ? '' : mmOldOf(q, lg); h += (old ? `<div class="card"><p class="sub">${esc(old)}</p></div>` : '') + mobMatch(q, p, live, pNext ? null : briefItems(pThis, lg, M), pThis); }
     else { const vk = q.lean.k, vt = q.lean.t;
       const fmtT = (c, v) => v == null ? '–' : /%/.test(c.label) ? (v <= 1 ? (v * 100).toFixed(1) : (+v).toFixed(1)) + '%' : (+v).toFixed(v >= 100 ? 0 : 1);
       const heroNum = `${(q.Ecats || 0).toFixed(1)}<small>/${q.ncat}</small>`; const tcls = v => v > 0.6 ? 'cs-a' : v >= 0.4 ? 'cs-c' : 'cs-b';
@@ -1196,7 +1197,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     navAlert = {}; try { if (ilBackCard(p, lg) || ilBlocked(yL)) navAlert.team = 'Roster needs a fix'; } catch (e) {}
     h = yahooLine(yo, TAB, lg) + (TAB === 'team' ? '' : wbar) + healthHtml(lg) + part.note + (shut ? `<div class="card">${shut}</div>` : body || `<div class="strnone">Nothing to show here yet.</div>`) + part.settings;
     setNav(lg);
-    if (DESK && window.DESKUI) { try { h = window.DESKUI.page(TAB, { lg, m, p, pThis, pNext, q, M, y: yL, s, wsel, nxOK, shut, ss, settings: part.settings, health: healthHtml(lg), ctx: lazy.ctx(), phone: body, wbar }); } catch (e) { console.error(e); h = `<div class="card">Something went wrong: ${esc(e.message)}</div>` + part.settings; } }
+    if (DESK && window.DESKUI) { try { h = window.DESKUI.page(TAB, { lg, m, p, pThis, pNext, q, M, y: yL, s, wsel, nxOK, shut, ss, settings: part.settings, health: healthHtml(lg), ctx: lazy.ctx(), phone: body, wbar, mmErr: mmErrOf(lg), mmOld: mmOldOf(q, lg) }); } catch (e) { console.error(e); h = `<div class="card">Something went wrong: ${esc(e.message)}</div>` + part.settings; } }
     paint(o, h); wireHealth(); if (M) { wireTrades(lg, M); wireStrategy(lg, M); }
     o.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => { wkPick = { sel: b.dataset.wk, lg, ts: Date.now() }; selDay = null; render(); });
     if (wbar) o.querySelectorAll('.hero').forEach(c => { let t0 = null; c.addEventListener('touchstart', e => { t0 = e.touches[0]; }, { passive: true });
@@ -2237,6 +2238,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     let h = ''; if (p.inj) { const I = injInfo(lg, M, id); h += `<div class="injrows">${I.rows.filter(Boolean).map(r => `<div><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}</div>`; }
     h += statsTable(p, M.ctx.cats); const g = viewG(M, id); if (g != null) h += `<p class="sub">${g} games left projected.</p>`;
     const t = revText(revOf(lg, M, id)); if (t) h += `<p class="sub">${esc(t)}.</p>`; return h; }
+  // the newest sync's Matchup Monster failure for this league (sync:<lid>.mmErr), shown where the week's numbers would be (loud failures)
+  function mmErrOf(lg) { const y = yrFor(lg); const r = y && ST['sync:' + y.lid]; return r && !r.mmOk && r.mmErr ? r.mmErr : ''; }
+  // the week shown is Matchup Monster's last good read because the newest one failed: say so above it (a failure notice, so the day is allowed)
+  function mmOldOf(q, lg) { const b = q && q.bbm; if (!b || !b.ts || Date.now() - b.ts < 24 * 3600e3) return ''; const why = mmErrOf(lg);
+    return `The newest read of this week from Basketball Monster's Matchup Monster didn't work${why ? ' (' + why + ')' : ''}. These are its numbers from ${fmtD(new Date(b.ts).toISOString().slice(0, 10))}; it tries again with every sync.`; }
   function luSheets(lg, M, h) { if (!M) return h; let i = 0;
     return h.replace(/<div class="lrow([^"]*)">(<span class="lnmw">[\s\S]*?)<\/div>/g, (a, cls, inner) => { const m = inner.match(/<b>([^<]*)<\/b>/); const name = m ? unesc(m[1]) : ''; const id = name && M.find(name); i++;
       if (!id) return a; return `<details class="shx-d lrw" data-k="lu${esc(id)}"><summary class="lrow${cls}" data-sht="${esc(name)}" data-shs="${esc(pSheetSub(lg, M, id))}">${inner}</summary><div class="ld">${pSheetBody(lg, M, id)}</div></details>`; }); }

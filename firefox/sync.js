@@ -141,6 +141,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (lo && val(d, 'pageTitleRowLeague') !== lo.id) d = await post(d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league');
     if (t.myTid && val(d, 'Team1DD') !== String(t.myTid)) d = await post(d, { __EVENTTARGET: 'Team1DD', Team1DD: String(t.myTid) }, null, tag + ' your team');
     if (val(d, 'StartDateTB') !== t.start || val(d, 'EndDateTB') !== t.end) d = await setDates(d, t, tag);
+    // (14 Dec) Matchup Monster can switch your team when the dates or the opponent change (Mad dogs, week of 14 Dec: the page came back
+    // as Tall White and chopped v your opponent). Re-check both teams after every change, not only before the dates
+    const teamsRight = async (lbl) => { for (let i = 0; i < 2; i++) { let moved = false;
+        if (t.myTid && val(d, 'Team1DD') !== String(t.myTid)) { d = await post(d, { __EVENTTARGET: 'Team1DD', Team1DD: String(t.myTid) }, null, tag + ' your team' + lbl); moved = true; }
+        if (t.oppTid && val(d, 'Team2DD') !== String(t.oppTid)) { d = await post(d, { __EVENTTARGET: 'Team2DD', Team2DD: String(t.oppTid) }, null, tag + ' opponent' + lbl); moved = true; }
+        if (!moved) return; } };
+    await teamsRight(' (after dates)');
     if (t.oppTid && ![...d.querySelectorAll('select[name="Team2DD"] option')].some(o => o.getAttribute('value') === String(t.oppTid))) trace(tag + ' opponent', false, 'team ' + t.oppTid + " isn't in Basketball Monster's team list: " + [...d.querySelectorAll('select[name="Team2DD"] option')].map(o => o.getAttribute('value') + '=' + (o.textContent || '').trim()).join(', '));
     if (t.oppTid && val(d, 'Team2DD') !== String(t.oppTid)) d = await post(d, { __EVENTTARGET: 'Team2DD', Team2DD: String(t.oppTid) }, null, tag + ' opponent');
     const fa = val(d, 'TopFreeAgentsDD'); if (fa != null && +fa < 50) d = await post(d, { __EVENTTARGET: 'TopFreeAgentsDD', TopFreeAgentsDD: '50' }, null, tag + ' free agents 50');
@@ -198,6 +205,18 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         } catch (e) { trace(tag + ' planned lineup', false, e.message); }
       }
     }
+    // the read came back for the wrong teams: set both again (Team 1 forced even if the form claims it's right), import, process, read once more
+    // first on this page, then once more from a fresh page load with every step again
+    const wrongTeams = () => matchupChecks(m, t).some(([name, ok]) => !ok && (name === 'you' || name === 'opponent'));
+    for (let att = 0; att < 2 && wrongTeams(); att++) {
+      try { trace(tag + ' wrong teams', false, 'read ' + (m.t1 || {}).id + ' v ' + (m.t2 || {}).id + ', wanted ' + t.myTid + ' v ' + t.oppTid + (att ? ': reopening Matchup Monster' : ': setting them again'));
+        if (att) { d = html(await bbmGet(BBM, tag + ' reopen'));
+          if (lo && val(d, 'pageTitleRowLeague') !== lo.id) d = await post(d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league (reopen)');
+          if (val(d, 'StartDateTB') !== t.start || val(d, 'EndDateTB') !== t.end) d = await setDates(d, t, tag + ' (reopen)'); }
+        if (t.myTid) d = await post(d, { __EVENTTARGET: 'Team1DD', Team1DD: String(t.myTid) }, null, tag + ' your team (forced)');
+        await teamsRight(' (again)');
+        if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups (teams)');
+        d = await post(d, {}, null, tag + ' process (teams)'); const m2 = root.MMPARSE(d); if (m2 && !m2.error) { m = m2; selections = t.noImport ? null : 'yahoo'; } } catch (e) { trace(tag + ' wrong teams', false, e.message); } }
     const bad = matchupChecks(m, t).filter(([, ok]) => !ok).map(([name]) => name);
     trace(tag + ' read', !bad.length, `${m.league} · ${m.me} vs ${m.opp} · ${m.start}→${m.end} · ${m.players.length} rows · ${m.cats.length} cats${bad.length ? ' · WRONG: ' + bad.join(', ') : ''}`);
     if (bad.length) throw new Error('Matchup Monster did not switch ' + bad.join(' / ') + ' (stayed on ' + m.start + ', ' + m.me + ' vs ' + m.opp + ')');
@@ -1461,5 +1480,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest)/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

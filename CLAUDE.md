@@ -940,3 +940,15 @@ the function: nothing removed, nothing invented, the app's own numbers. Phone on
   and League movement (`SYNC.txMerge(txall, tx)`, filters All / Adds / Drops / Trades / Waivers). No new reads.
 - **Top bar:** the right orb is League home (`#lgHome`, opens Season → League); syncing is the pull down from the top of any page
   (presses the hidden `#syncNow`, so its state and the "Syncing…" line are unchanged). Dock icons `MOB_IC`.
+
+## Matchup Monster never blank (owner, 14 Dec 2026, released as 9.11.1)
+Found when Mad dogs' Matchup page had no numbers: Matchup Monster's Team 1 menu read your team (11) but its results came back for team 9
+(Tall White and chopped) v your opponent, so `matchupChecks` refused the week ("did not switch you") and the page said "hasn't given its
+chances yet". Owner: "the read should never fail".
+- `bbmWeek` (sync.js): both teams re-checked after the dates (`teamsRight`); a read for the wrong teams forces Team 1 (posted even when
+  the menu claims it), processes and reads again, then once more from a fresh page load (league, dates, teams, import, process).
+- Last good copy on the page: `mm()` keeps a same-week Matchup Monster read as `syn.lastGood` when the newest read is over 24 hours old;
+  `bbmView` uses it. A line above the numbers (`mmOldOf`, phone and desktop `X.mmOld`) gives the failure and the read's date (a failure
+  notice, so a date is allowed). No read of the week at all: the card names the sync's failure (`mmErrOf`, `X.mmErr`), never "not yet".
+- Not yet seen live (Basketball Monster isn't signed in on the in-app browser). Test: t_mm_team (fake Matchup Monster that switches the
+  processed team on a date change; both pages with a 3-day-old read).

@@ -1277,3 +1277,208 @@ body:not(.desk) .step{border:1px solid var(--warn-line)}body:not(.desk) .step.tw
 .pface img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.55) translateY(4%);transform-origin:50% 55%}
 .lnmw{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
 .l1>.pface,.frh>.pface{margin-right:10px}
+
+/* ==== Mobile redesign 2 (owner's Stitch export `stitch/mobile2`, 14 Dec 2026). Phone only (body:not(.desk)); where things live is
+   unchanged (Roster, Free agents, Trades, Season), only how each page shows them. Sheets, compact rows, Matchup, then per page. ==== */
+/* type scale from the export */
+body:not(.desk) .card>.h>span:first-child,body:not(.desk) .card h2{font:600 17px/1.25 var(--body);letter-spacing:-.25px;color:var(--ink);margin:0}
+body:not(.desk) .msv{display:inline-block;vertical-align:middle;flex:none}
+/* -- the sheet: a player's (or a category's, a step list's) details slide up from the bottom -- */
+#shbg{display:none}
+body.shopen{overflow:hidden}body.app.shopen>.w{z-index:45}
+body:not(.desk) details.shd[open]::after{content:"";position:fixed;inset:0;z-index:69;background:rgba(5,5,5,.38);animation:fadein .2s ease both;cursor:default}
+body:not(.desk) details.shd>.shb{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;z-index:70;max-width:560px;margin:0 auto;
+  max-height:min(86vh,calc(100dvh - 40px));background:var(--panel);color:var(--ink);border:1px solid var(--line);border-bottom:0;border-radius:24px 24px 0 0;
+  box-shadow:0 -10px 32px rgba(5,5,5,.18);padding:0 0 env(safe-area-inset-bottom);animation:shup .34s cubic-bezier(.2,.7,.2,1) both;transition:transform .22s cubic-bezier(.22,1,.36,1);cursor:auto;text-align:left}
+body:not(.desk) details.shd>.shb.full{height:calc(100dvh - 24px);max-height:none}
+@keyframes shup{from{transform:translateY(100%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){body:not(.desk) details.shd>.shb{animation:none}}
+.shh{display:flex;align-items:center;gap:12px;padding:22px 16px 12px;position:relative;touch-action:none;cursor:grab;border-bottom:1px solid var(--line)}
+.shh .grab{position:absolute;top:8px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:999px;background:var(--line)}
+.sht{flex:1;min-width:0}.sht b{display:block;font:700 22px/1.2 var(--body);letter-spacing:-.4px;color:var(--ink)}
+.sht small{display:block;font:400 11px/1.35 var(--body);color:var(--mute);margin-top:4px;font-variant-numeric:tabular-nums}
+.shx{width:44px;height:44px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0}
+.shx .ms{font-size:20px}.shx:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shc{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px 16px 24px;flex:1;min-height:0}
+body:not(.desk) details.shd>.shb .shc>.ld,body:not(.desk) details.shd>.shb .shc .ld{margin:0}
+body:not(.desk) details.shd>.shb .sub{font-size:13px;line-height:1.45}
+body:not(.desk) details.shd[open]>summary{background:var(--accent-soft)}
+/* -- compact player rows (Free agents, Who to drop, Your players, Finder): a soft tile, the name, its pill, one or two short lines -- */
+body:not(.desk) details.pr.ft,body:not(.desk) details.pr.drw,body:not(.desk) details.pr.tpr,body:not(.desk) details.pr.frow{margin:8px 0 0;padding:12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--soft);box-shadow:none}
+body:not(.desk) details.pr.ft:first-of-type,body:not(.desk) details.pr.drw:first-of-type{margin-top:0}
+body:not(.desk) details.pr.ft.best{background:var(--good-soft);border-color:var(--good-line)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l1 b,body:not(.desk) details.pr.frow .frh>b{font:600 15px/1.35 var(--body);letter-spacing:0;color:var(--ink);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--link) 70%,transparent);text-underline-offset:2px;white-space:normal}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .fv{font:600 12px/1.15 var(--body)!important;letter-spacing:0;padding:3px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .fv.plus{background:var(--good-soft);border-color:var(--good-line);color:var(--good-ink)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .fv.minus{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad-ink)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l1 .fk{font:600 12px/1.15 var(--body);padding:2px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--ink2)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l1 .fk.g{border-color:var(--good-line);color:var(--good-ink)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l1 .fk.a{border-color:var(--warn-line);color:var(--warn-ink)}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l2{margin:4px 0 0;font-size:13px}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l2 .ln{font:400 13px/1.45 var(--body);color:var(--ink2);margin:2px 0 0}
+body:not(.desk) details.pr:is(.ft,.drw,.tpr) .l2 .ln b{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--link) 70%,transparent);text-underline-offset:2px}
+body:not(.desk) details.pr.ft .l2 .ln.hc{font:400 11px/1.35 var(--body)}
+body:not(.desk) details.pr .pface{--s:32px!important}
+/* -- segmented controls: 44px, soft track, the picked one a surface pill -- */
+body:not(.desk) .seg button,body:not(.desk) .tabs button{min-height:44px;font:600 13px/1.1 var(--body)}
+/* -- Matchup -- */
+body:not(.desk) .mhero{padding:16px;display:flex;flex-direction:column;gap:12px}
+.mh1{display:flex;align-items:center;gap:8px}.mh1 h2{flex:none}.mh1 .fk{margin-left:auto;font:600 12px/1.15 var(--body);padding:4px 12px;border-radius:999px}
+.mspan{font:400 11px/1.35 var(--body);color:var(--mute);margin-top:-8px}
+details.mhelp{display:inline-flex}details.mhelp>summary{list-style:none;width:22px;height:22px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--mute);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+details.mhelp>summary::-webkit-details-marker{display:none}
+.mh2{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mnum{display:flex;align-items:baseline;gap:4px}.mnum b{font:700 40px/1 var(--body);letter-spacing:-1px;color:var(--ink);font-variant-numeric:tabular-nums}.mnum span{font:700 18px/1.2 var(--body);color:var(--mute)}
+.mtx{text-align:right}.mtx p{margin:0;font:500 13px/1.45 var(--body);color:var(--ink)}.mtx p.sub{font:400 12px/1.15 var(--body);color:var(--mute);margin-top:2px}
+body:not(.desk) .mhero .segbar{display:grid;gap:4px;margin:0}body:not(.desk) .mhero .segbar span{height:8px;border-radius:999px;background:var(--track)}
+body:not(.desk) .mhero .segbar span.g{background:var(--good)}body:not(.desk) .mhero .segbar span.r{background:var(--bad)}
+.mlive{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mlive>div{background:var(--soft);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 12px}
+.mlive span{display:block;font:600 12px/1.15 var(--body);color:var(--mute)}.mlive b{display:block;font:700 18px/1.2 var(--body);color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+body:not(.desk) .mprio{padding:16px}
+body:not(.desk) .mprio .tdh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+body:not(.desk) .mprio .tdh h2{display:flex;align-items:center;gap:8px}.pdot{width:8px;height:8px;border-radius:999px;background:var(--accent);flex:none;display:inline-block}
+body:not(.desk) .mprio .pill{font:600 12px/1.15 var(--body);padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+body:not(.desk) .mprio .lead{font:600 17px/1.3 var(--body);margin:0;color:var(--ink)}body:not(.desk) .mprio .cap{font:400 13px/1.45 var(--body);color:var(--mute);margin:4px 0 0}
+.macts{display:flex;gap:8px;margin-top:12px;align-items:stretch}
+body:not(.desk) .macts>.go{flex:1;min-height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:var(--accent);color:var(--on-accent);font:600 13px/1.1 var(--body);text-decoration:none;border:0}
+body:not(.desk) .macts>details.msteps{flex:none;display:flex}body:not(.desk) .macts>details.msteps>summary{list-style:none;min-height:48px;padding:0 16px;display:inline-flex;align-items:center;gap:4px;border-radius:999px;font:600 13px/1.1 var(--body);color:var(--ink)}
+body:not(.desk) .macts>details.msteps>summary::-webkit-details-marker{display:none}
+.stepl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}.stepl li{display:flex;gap:12px;padding:12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--soft)}
+.stepl .sn{flex:none;width:28px;height:28px;border-radius:999px;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font:700 13px/1 var(--body)}
+.stepl .sb{flex:1;min-width:0}.stepl .sk{display:flex;justify-content:space-between;align-items:center;gap:8px}.stepl .sk b{font:600 12px/1.15 var(--body);color:var(--mute);text-transform:none}
+.stepl .sk .lnk{font:600 12px/1.15 var(--body);color:var(--link);background:none;border:0;padding:4px 0}
+.stepl p{margin:4px 0 0;font:500 15px/1.35 var(--body);color:var(--ink)}.stepl p.sub{font:400 13px/1.45 var(--body);color:var(--mute)}
+.stepl .go{display:inline-flex;margin-top:8px;min-height:44px;padding:0 16px;align-items:center;border-radius:999px;background:var(--accent);color:var(--on-accent);font:600 13px/1.1 var(--body);text-decoration:none;border:0}
+.stepl .ad,.stepl .dp,body:not(.desk) .mprio .ad,body:not(.desk) .mprio .dp{color:var(--link)}
+body:not(.desk) details.catout{padding:16px}body:not(.desk) details.catout>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:32px}
+body:not(.desk) details.catout>summary::-webkit-details-marker{display:none}
+.lnk2{display:inline-flex;align-items:center;gap:2px;font:600 13px/1.1 var(--body);color:var(--mute)}details.catout .hid,details.catout[open] .shw{display:none}details.catout[open] .hid{display:inline}
+details.catout[open] .lnk2 .ms{transform:rotate(180deg)}
+.catl{margin-top:8px}details.catr{border-top:1px solid var(--line)}details.catr:first-child{border-top:0}
+details.catr>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:48px;padding:4px 0;cursor:pointer}details.catr>summary::-webkit-details-marker{display:none}
+details.catr .cl{flex:1;min-width:0;font:500 15px/1.35 var(--body);color:var(--ink)}details.catr .cl small{display:block;font:400 11px/1.35 var(--body);color:var(--mute)}
+details.catr .cv{font:400 13px/1.45 var(--body);color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+details.catr .cp{font:600 12px/1.15 var(--body);padding:3px 8px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink2);min-width:44px;text-align:center}
+details.catr .cp.cs-a{background:var(--good-soft);border-color:var(--good-line);color:var(--good-ink)}details.catr .cp.cs-b{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad-ink)}
+details.catr>summary>.ms{font-size:18px;color:var(--mute)}
+.cstat{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.cstat .tile{background:var(--soft);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px}
+.cstat .tile b{display:block;font:600 12px/1.15 var(--body);color:var(--mute)}.cstat .tile span{display:block;font:700 18px/1.2 var(--body);color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+.cstat .tile.cs-a{background:var(--good-soft);border-color:var(--good-line)}.cstat .tile.cs-a span{color:var(--good-ink)}.cstat .tile.cs-b{background:var(--bad-soft);border-color:var(--bad-line)}.cstat .tile.cs-b span{color:var(--bad-ink)}
+
+/* old fold markers and dots off on the new pieces */
+details.catr>summary::before,details.catout>summary::before,details.msteps>summary::before,details.mhelp>summary::before{display:none!important}
+body:not(.desk) .mprio .tdh h2::before{display:none}
+details.catr .cv{background:none;border:0;padding:0;border-radius:0}
+details.mhelp>summary{padding:0;min-height:0;margin:0}
+.mnum b.hero-pct{font:700 40px/1 var(--body)!important;letter-spacing:-1px}
+body:not(.desk) .macts>.go{padding:0 16px;max-height:48px}
+body:not(.desk) .bnav svg.ms{width:24px;height:24px}
+/* -- Roster: the day at a glance (three tiles), the day chips, who starts and who sits; each row opens the player's sheet -- */
+body:not(.desk) .lusum{padding:16px}
+body:not(.desk) .lusum .lsh{align-items:flex-start}body:not(.desk) .lusum .lsh>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+body:not(.desk) .lusum .lsh b{font:700 22px/1.2 var(--body)}body:not(.desk) .lusum .lsh>div span{font:400 11px/1.35 var(--body);color:var(--mute);text-align:left}
+.pill.w{flex:none;font:600 12px/1.15 var(--body);padding:4px 10px;border-radius:999px;background:var(--warn-soft);color:var(--warn-ink);white-space:nowrap}
+body:not(.desk) .lusum .lst{gap:8px}body:not(.desk) .lusum .lst>div{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--soft);padding:8px;align-items:center}
+body:not(.desk) .lusum .lst>div+div{border-left:1px solid var(--line)}
+body:not(.desk) .lusum .lst>div:nth-child(2){background:var(--good-soft);border-color:var(--good-line)}
+body:not(.desk) .lusum .lst>div:nth-child(3):has(b.r){background:var(--bad-soft);border-color:var(--bad-line)}
+body:not(.desk) .lusum .lst span{font:400 11px/1.35 var(--body);color:var(--mute)}
+body:not(.desk) .dchip{background:var(--panel);border:1px solid var(--line);min-height:64px}
+body:not(.desk) .dchip span,body:not(.desk) .dchip i{font:400 11px/1.35 var(--body);color:var(--mute)}body:not(.desk) .dchip b{font:600 15px/1.35 var(--body);color:var(--ink)}
+body:not(.desk) .dchip.sel{background:var(--soft)!important;border-color:var(--ink)!important;box-shadow:none}
+body:not(.desk) .dchip.sel span,body:not(.desk) .dchip.sel i{color:var(--mute)}body:not(.desk) .dchip.sel b{color:var(--ink)}
+body:not(.desk) .luact .btn.setweek{min-height:48px;border-radius:999px;font:600 13px/1.1 var(--body)}
+body:not(.desk) .lu .lgh b{font:600 17px/1.25 var(--body)}body:not(.desk) .lu .lgh span{font:400 11px/1.35 var(--body)}
+body:not(.desk) .lu .lgh.bnl b{color:var(--bad-ink)}
+details.lrw{border-top:1px solid var(--line)}details.lrw:first-of-type{border-top:0}
+details.lrw>summary{list-style:none;cursor:pointer}details.lrw>summary::-webkit-details-marker{display:none}details.lrw>summary::before{display:none!important}
+body:not(.desk) details.lrw>summary.lrow{border:0}
+body:not(.desk) .lrow .chip{font:600 12px/1.15 var(--body);padding:4px 10px;border-radius:999px}
+.injrows{display:grid;gap:4px;margin-bottom:12px;padding:12px;border:1px solid var(--bad-line);background:var(--bad-soft);border-radius:var(--r-sm)}
+.injrows>div{display:flex;justify-content:space-between;gap:12px;font:400 13px/1.45 var(--body)}.injrows span{color:var(--mute)}.injrows b{color:var(--ink);font-weight:600;text-align:right}
+body:not(.desk) .shc .stt2{width:100%}
+body:not(.desk) .lusum .lsh>.pill.w{flex:none;align-self:flex-start;display:inline-block;height:auto;width:auto;text-align:center;font:600 12px/1.15 var(--body);color:var(--warn-ink)}
+/* -- Free agents: best pickup card, compact rows (facts in the sheet), five then More -- */
+body:not(.desk) .pbh2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+body:not(.desk) .pbh2 h2{display:flex;align-items:center;gap:8px;margin:0;font:600 17px/1.25 var(--body);color:var(--ink)}
+body:not(.desk) .pbh2 .fv{flex:none}
+body:not(.desk) .pbest .pbl{font:700 17px/1.3 var(--body)}
+.cstat1{display:grid;gap:4px;margin-bottom:12px;padding:12px;border:1px solid var(--line);background:var(--soft);border-radius:var(--r-sm);font:400 13px/1.45 var(--body);color:var(--ink2)}
+body:not(.desk) details.mmore{margin-top:8px}
+body:not(.desk) details.mmore>summary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:999px;background:var(--soft);border:1px solid var(--line);font:600 13px/1.1 var(--body);color:var(--ink);list-style:none;cursor:pointer}
+body:not(.desk) details.mmore>summary::before{display:none!important}body:not(.desk) details.mmore>summary::-webkit-details-marker{display:none}
+body:not(.desk) details.mmore>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px)}
+body:not(.desk) details.mmore[open]>summary::after{transform:rotate(-135deg)}
+body:not(.desk) details.mmore[open]>summary{margin-bottom:8px}
+body:not(.desk) .ftl .sfoot{margin-top:12px;font:400 11px/1.35 var(--body);color:var(--mute)}
+body:not(.desk) .pbh2 .fv{font:600 12px/1.15 var(--body);padding:4px 10px;border-radius:999px;background:var(--good-soft);border:1px solid var(--good-line);color:var(--good-ink)}
+body:not(.desk) details.pr.ft .l2,body:not(.desk) details.pr.drw .l2{margin-top:2px}
+/* -- Trades → Your players: groups by his read (tinted folds), a block button on each row; the block filter shows trade block cards -- */
+details.tgrp{padding:0;overflow:visible}
+details.tgrp>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;list-style:none;cursor:pointer;min-height:0}
+details.tgrp>summary::-webkit-details-marker{display:none}details.tgrp>summary::before{display:none!important}
+details.tgrp>summary h2{display:flex;align-items:center;gap:8px;margin:0;font:600 17px/1.25 var(--body)}
+details.tgrp>summary small{display:block;margin-top:2px;font:400 13px/1.45 var(--body);color:var(--ink2)}
+.tgn{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font:600 12px/1 var(--body);color:var(--ink)}
+.tgc{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--panel);position:relative}
+.tgc::after{content:"";position:absolute;left:12px;top:10px;width:7px;height:7px;border-right:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);transform:rotate(45deg)}
+details.tgrp[open] .tgc::after{transform:rotate(-135deg);top:14px}
+.tgl{display:grid;gap:8px;padding:0 16px 16px;border-top:1px solid var(--line);padding-top:12px;margin:0 16px 0;padding-left:0;padding-right:0}
+details.tgrp.t-r{background:var(--bad-soft);border-color:var(--bad-line)}details.tgrp.t-r h2{color:var(--bad-ink)}
+details.tgrp.t-w{background:var(--warn-soft);border-color:var(--warn-line,var(--line))}details.tgrp.t-w h2{color:var(--warn-ink)}
+details.tgrp.t-g{background:var(--good-soft);border-color:var(--good-line)}details.tgrp.t-g h2{color:var(--good-ink)}
+details.tgrp .tgl details.pr.tpr{background:var(--panel)}
+.blkb{flex:none;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--soft);font:600 12px/1 var(--body);color:var(--ink);cursor:pointer}
+.blkb.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+body:not(.desk) details.tpr .l1{align-items:center}body:not(.desk) details.tpr .l1>.blkb{order:3;margin-left:6px}
+body:not(.desk) .shc .blkc{padding:0;margin:0;border:0;background:none}
+body:not(.desk) .shc .blk.wide{display:none}
+body:not(.desk) .shc .blkc>.ctfrom{width:100%;margin-bottom:12px}
+section.tbc{padding:16px}
+.tbch{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px}
+.tbch b{display:block;font:700 22px/1.2 var(--body);letter-spacing:-.4px;color:var(--link)}.tbch small{font:400 11px/1.35 var(--body);color:var(--mute)}
+.tbon{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:0 6px 0 16px;margin-bottom:12px;border-radius:999px;border:1px solid var(--line);background:var(--soft);font:600 13px/1 var(--body);color:var(--ink);cursor:pointer}
+.tbon span:last-child{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--panel);border:1px solid var(--line);font-size:16px}
+section.tbc>.ctfrom{width:100%;margin-top:12px}
+body:not(.desk) .rsum .rchips{display:none}
+body:not(.desk) details.tpr>summary::after{display:none}
+body:not(.desk) details.tgrp details.tpr .fk.tfit{display:none}
+body:not(.desk) details.tpr .l1{display:flex;flex-wrap:nowrap;gap:8px}
+body:not(.desk) details.tpr .l1>b{flex:1 1 auto;min-width:0}
+body:not(.desk) details.tpr .l1>.fv{margin-left:auto}
+body:not(.desk) details.tpr .l1>.blkb{margin-left:0}
+body:not(.desk) details.tpr .l1>.tpm,body:not(.desk) details.tpr .l1>.fk{flex-basis:100%}
+body:not(.desk) .bverd{padding:12px 14px}body:not(.desk) .bverd .bvh{font:600 15px/1.4 var(--body)}body:not(.desk) .bverd .bvl{font:400 13px/1.45 var(--body)}
+body:not(.desk) details.tpr .l1{flex-wrap:wrap}body:not(.desk) details.tpr .l1>b{flex:1 1 0}
+body:not(.desk) details.tpr>summary{padding-right:12px}
+/* -- Finder rows: gain pill, team and who it's for, both gains; the rest in the sheet -- */
+body:not(.desk) details.frow .frh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+body:not(.desk) details.frow .frh>b{flex:1 1 0;min-width:0}
+body:not(.desk) details.frow .frt,body:not(.desk) details.frow .frg{font:400 13px/1.45 var(--body);color:var(--ink2);margin-top:2px}
+body:not(.desk) details.ftier>summary b{font:600 17px/1.25 var(--body)}
+body:not(.desk) .frl{display:grid;gap:8px}
+body:not(.desk) details.frow .frh{display:flex!important;grid-template-columns:none}
+body:not(.desk) details.frow .frh>.fv{order:5;margin-left:auto;flex:none;font:600 12px/1.15 var(--body);padding:3px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--ink2)}
+body:not(.desk) details.frow .frh>.fv.plus{background:var(--good-soft);border-color:var(--good-line);color:var(--good-ink)}
+body:not(.desk) details.frow .frh>.pface{order:0}body:not(.desk) details.frow .frh>b{order:1}body:not(.desk) details.frow .frh>.chip{order:6;flex-basis:100%}
+/* -- Season → League (phone): this week's matchups and the league's moves -- */
+.lgm .lmp{border:1px solid var(--line);background:var(--soft);border-radius:var(--r-sm);padding:8px 12px;margin-top:8px}
+.lmr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}.lmr+.lmr{border-top:1px solid var(--line)}
+.lmr>div{min-width:0}.lmr b{display:block;font:500 13px/1.35 var(--body);color:var(--ink)}.lmr small{font:400 11px/1.35 var(--body);color:var(--mute)}
+.lmr>span{flex:none;min-width:32px;text-align:center;padding:3px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font:600 15px/1.2 var(--body);color:var(--mute);font-variant-numeric:tabular-nums}
+.lmr.lead>span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.seg.lgf{margin:8px 0}.seg.lgf button{min-height:36px;font-size:12px}
+.lml{list-style:none;margin:0;padding:0}.lml>li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.lml>li:first-child{border-top:0}
+.lmb{min-width:0;display:grid;gap:2px}.lmv{font:400 13px/1.45 var(--body);color:var(--ink)}.lmv small{color:var(--mute)}.lmv .plus{color:var(--good-ink);font-weight:700}.lmv .minus{color:var(--bad-ink);font-weight:700}
+.lmw{flex:none;text-align:right;max-width:45%}.lmw b{display:block;font:500 12px/1.35 var(--body);color:var(--ink)}.lmw small{font:400 11px/1.35 var(--body);color:var(--mute)}
+/* -- pull to refresh (phone) and the four Season sub-tabs -- */
+#ptr{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));z-index:45;display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font:600 12px/1 var(--body);color:var(--ink2);opacity:0;transform:translate(-50%,0);pointer-events:none;transition:opacity .15s}
+#ptr .ms{font-size:18px}#ptr.go{color:var(--accent)}#ptr.go .ms{animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){#ptr.go .ms{animation:none}}
+body:not(.desk) .seg.stabs:has(button:nth-child(4)) button{font-size:12px;padding-left:4px;padding-right:4px}
+body:not(.desk) .setpane .card>h2,body:not(.desk) .setpane details.sfold>summary h2{font:600 17px/1.25 var(--body)}
+details.tgrp.t-r{background:linear-gradient(var(--bad-soft),var(--bad-soft)),var(--panel)}
+details.tgrp.t-w{background:linear-gradient(var(--warn-soft),var(--warn-soft)),var(--panel)}
+details.tgrp.t-g{background:linear-gradient(var(--good-soft),var(--good-soft)),var(--panel)}
+/* phone (owner, 14 Dec): the league home orb in the top bar, where the sync orb was; sync = pull down */
+body:not(.desk) #lgHome{color:var(--ink)}body:not(.desk) #lgHome.on{color:var(--accent);border-color:var(--accent)}

@@ -920,3 +920,23 @@ Source: the overnight research handoff (C03, AU-003, CR-003). The research regis
 - Player photos on the phone (owner, 13 Dec, released as 9.10.1): `face(name)` in season.js, the desktop's source (Yahoo's picture by Yahoo id via
   `yidOf`: `yidmap`, league rosters, trends), initials without one; a broken picture is removed by one capture-phase error listener. On the lineup
   rows (`lnm`), Free agents, Who to drop, Your players and Finder. Full-length phone screens for the outside UI review: `handoff/mobile-ui-review/`.
+
+## Phone redesign 2 (owner's second Stitch mobile export, 14 Dec 2026, released as 9.11.0)
+Brief and the owner's decisions: `handoff/mobile-redesign/BRIEF.md`; Stitch screens in `stitch/mobile2/`. Stitch is the look, the repo
+the function: nothing removed, nothing invented, the app's own numbers. Phone only (`!DESK`, `body:not(.desk)`); the desktop is unchanged.
+- **Sheets** (`sheetify`): a player's or category's details (`details.pr`, `details.shx-d`) open as a bottom sheet in place (same
+  element, handlers and `data-k`); title from `summary[data-sht]` or the first `b`, subtitle `data-shs` (`pSheetSub`: team, positions,
+  Yahoo and BBM rank). Backdrop tap, the close button, Escape or a drag down closes it; a drag up makes it full height.
+- **Matchup** (`mobMatch`, `mobPriority`): Projected outcome card (Matchup Monster's expected categories, the segment bar, "playoff
+  week" in the playoffs, Yahoo's live score once games are played), Today's priority (the lead move, "All N steps" sheet with each
+  step's page), Category outlook (each category opens a sheet: chance, projected totals, right now). No Favourable / Toss-up / Trailing
+  tiles. Not on the phone since this release (owner released without them): the next-week preview's games per side and the opponent's
+  Yahoo results so far, and swiping the card to change week (the listener looks for `.hero`; the phone card is `.mhero`).
+- **Roster:** lineup tiles (Playing, Active spots, Must sit), each row opens the player's sheet (`luSheets`, `pSheetBody`).
+- **Free agents:** Best pickup card, 5 rows then More, possible starts / minutes / "Where you trail" in the sheet, the starts note at the foot.
+- **Trades → Your players:** groups (A free agent does more, Trade Monster has a swap, Everyone else, Not read yet), "+ Block" on each
+  row (`data-block`), the On the block filter shows full trade block cards (`.tbc`). Finder rows: your gain pill, details in the sheet.
+- **Season:** Standings / League / How it works / Performance. League (`leagueSub`): this week's matchups (`ysched`, `lglive`, `ylive`)
+  and League movement (`SYNC.txMerge(txall, tx)`, filters All / Adds / Drops / Trades / Waivers). No new reads.
+- **Top bar:** the right orb is League home (`#lgHome`, opens Season → League); syncing is the pull down from the top of any page
+  (presses the hidden `#syncNow`, so its state and the "Syncing…" line are unchanged). Dock icons `MOB_IC`.

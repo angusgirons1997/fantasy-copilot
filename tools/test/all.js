@@ -27,7 +27,7 @@ const steps = [
   ['t_league', 'node', ['tools/test/t_league.js']],
   ['t_review', 'node', ['tools/test/t_review.js']],
   ['t_period', 'node', ['tools/test/t_period.js']],
-  ['t_mm_team', 'node', ['tools/test/t_mm_team.js']],
+  ['t_mm_team', 'node', ['tools/test/t_mm_team.js']], ['t_fa_label', 'node', ['tools/test/t_fa_label.js']],
   ['t_perf_archive', 'node', ['tools/test/t_perf_archive.js']],
   ['t_perf_journal', 'node', ['tools/test/t_perf_journal.js']],
   ['t_perf_background', 'node', ['tools/test/t_perf_background.js']],

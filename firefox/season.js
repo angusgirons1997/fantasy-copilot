@@ -765,12 +765,18 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function readsFor(lg) { const M = modelFor(lg); const B = boardFor(lg); if (!M || !B) return null; const TD = tmDeals(lg, M);
     return memo('reads|' + lg + '|' + (B.ts || 0) + '|' + hzOf(lg) + '|' + (TD ? TD.pz + '|' + TD.ts + '|' + TD.bar + '|' + TD.tmin + '|' + TD.gap : ''), () => {
       const pbar = pick99(lg); const F = ((faFor(lg, M).F || {}).by) || {}; const pool = B.pool || new Set();
-      const by = {}; B.mine.forEach(x => { const il = M.ilIds.has(x.id); let best = null;
-        (F[x.id] || []).forEach(r => { if (pool.has(r.id) && (!best || r.d > best.d)) best = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100;
-        const fa = best && !x.keep && best.you >= pbar ? best : null; const sell = !il && TD && TD.by[x.id] ? TD.by[x.id].ok : [];
+      // each free agent's best drop on Find Free Agents (keeps never count): a player is "A free agent does more" only when he is
+      // that free agent's best drop, and only above the bar: Basketball Monster gives Win% in whole points, so a gain that just ties
+      // the bar is within its rounding (owner, 15 Dec)
+      const top = {}, topBy = {}; B.mine.forEach(x => { if (x.keep) return; (F[x.id] || []).forEach(r => { if (pool.has(r.id) && (top[r.id] == null || r.d > top[r.id])) { top[r.id] = r.d; topBy[r.id] = x.id; } }); });
+      const by = {}; B.mine.forEach(x => { const il = M.ilIds.has(x.id); let best = null, lead = null;
+        (F[x.id] || []).forEach(r => { if (!pool.has(r.id)) return; if (!best || r.d > best.d) best = { id: r.id, d: r.d };
+          if (r.d >= top[r.id] - 1e-9 && (!lead || r.d > lead.d)) lead = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100; if (lead) lead.you = lead.d * 100;
+        const fa = lead && !x.keep && lead.you > pbar + 1e-9 ? lead : null;
+        const elsewhere = !fa && best && !x.keep && best.you >= pbar && topBy[best.id] && topBy[best.id] !== x.id ? { drop: topBy[best.id], you: top[best.id] * 100 } : null; const sell = !il && TD && TD.by[x.id] ? TD.by[x.id].ok : [];
         const mixed = faFor(lg, M).used !== (TD ? TD.pz : 'ros'); const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
         const kind = fa && (!sell.length || mixed || fa.you >= sell[0].you) ? 'costs' : sell.length ? 'sell' : unread ? 'unread' : 'keep';
-        by[x.id] = { cats: x.cats, best, fa, sell, il, held: !!x.keep, kind, pbar, mixed: mixed && !!fa && sell.length > 0, faRead: !!(F[x.id] || []).length, tmRead: !!(TD && TD.by[x.id]) }; });
+        by[x.id] = { cats: x.cats, best, fa, elsewhere, sell, il, held: !!x.keep, kind, pbar, mixed: mixed && !!fa && sell.length > 0, faRead: !!(F[x.id] || []).length, tmRead: !!(TD && TD.by[x.id]) }; });
       return { by, league: {}, pbar, weeks: B.weeks, B }; }); }
   // ---- health: is every source fresh enough to trust the advice? ----
   // ---- health: quiet when things are fine; one clear button when only you can fix it (a sign-in) ----
@@ -1742,7 +1748,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const kept = V.cats.filter(c => !V.punt.includes(c)), good = valW(cv, kept), weak = valW(cv, kept, true); const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
     if (r.mine) { if (good) parts.push(['Best in', good]);
       // pickups and trades are read separately (review N11): each line says whether its own read exists
-      if (x && x.best && M.P[x.best.id]) parts.push(['Free agent', `${M.P[x.best.id].n} in his place: ${of99(x.best.you)} Win% (your pickup bar ${of99(x.pbar)})${x.held && x.best.you >= x.pbar ? ', but he\'s ' + (x.il ? 'on the injured list' : 'one of your keeps') : ''}`]);
+      if (x && x.best && M.P[x.best.id]) { const f = x.fa || x.best; parts.push(['Free agent', `${M.P[f.id].n} in his place: ${of99(f.you)} Win% (your pickup bar ${of99(x.pbar)})${x.held && f.you >= x.pbar ? ', but he\'s ' + (x.il ? 'on the injured list' : 'one of your keeps') : x.elsewhere && M.P[x.elsewhere.drop] ? ', but he does more in place of ' + M.P[x.elsewhere.drop].n + ' (' + of99(x.elsewhere.you) + ')' : !x.fa && f.you >= x.pbar - 1e-9 && f.you <= x.pbar + 1e-9 ? ', only level with your bar: within Basketball Monster\'s one-point rounding' : ''}`]); }
       else if (x && !x.faRead) parts.push(['Free agent', 'Find Free Agents hasn\'t read him yet for this range']);
       else if (x) parts.push(['Free agent', 'none of the free agents tested for him adds anything']);
       const X = TD && TD.by[r.id]; if (X && X.ok[0]) parts.push(['Trade Monster', `${pl(X.ok.length, 'realistic swap')}, best: ${M.P[X.ok[0].id] ? M.P[X.ok[0].id].n : X.ok[0].id}, you ${of99(X.ok[0].you)} · them ${of99(X.ok[0].them)} Win%`]);
@@ -1891,8 +1897,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (best) return `<div class="bverd good"><div class="bvh"><span>Best deal</span><b>${of99(best.you)} Win%</b></div><div class="bvl"><b>${esc(nm(one.id))}</b> (${esc(M.teamName(one.tid))}) · you ${of99(best.you)}, them ${of99(best.them)} Win%</div>${bestIn}</div>${window.CTX.tradeDetails(best, M.ctx.cats)}`;
     const ask = X ? X.no.filter(askable)[0] : null;
     if (ask) return `<div class="bverd warn"><div class="bvh"><span>Worth asking</span><b>${of99(ask.you)} Win%</b></div><div class="bvl"><b>${esc(nm(ask.id))}</b> · you ${of99(ask.you)}, them ${of99(ask.them)} Win% (passes the rank filter)</div>${bestIn}</div>`;
-    const fa = r.read && r.read.best; const pb = pick99(lg);
-    const faW = fa && fa.you != null ? ` His best free agent, ${esc(nm(fa.id))}: ${of99(fa.you)} Win% (your pickup bar ${of99(pb)})${r.kind === 'costs' ? '. A free agent does more: see Who to drop on Pickups.' : '.'}` : '';
+    const fa = r.read && (r.read.fa || r.read.best); const el = r.read && r.read.elsewhere; const pb = pick99(lg);
+    const faW = fa && fa.you != null ? ` His best free agent, ${esc(nm(fa.id))}: ${of99(fa.you)} Win% (your pickup bar ${of99(pb)})${r.kind === 'costs' ? '. A free agent does more: see Who to drop on Pickups.' : el && M.P[el.drop] ? '. He does more in place of ' + esc(nm(el.drop)) + ' (' + of99(el.you) + ').' : '.'}` : '';
     return `<div class="bverd"><div class="bvl">${TD && TD.stale ? TM_STALE : !TD || !X ? 'No swaps read for him yet.' : 'No deal that helps you was found.'}${faW}</div>${bestIn}</div>`; }
   // worth asking (owner, 25 Nov): Yahoo's ranks make it look fair to them (often all they look at), though Basketball Monster
   // says they lose more than your limit

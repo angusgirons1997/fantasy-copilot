@@ -952,3 +952,13 @@ chances yet". Owner: "the read should never fail".
   notice, so a date is allowed). No read of the week at all: the card names the sync's failure (`mmErrOf`, `X.mmErr`), never "not yet".
 - Not yet seen live (Basketball Monster isn't signed in on the in-app browser). Test: t_mm_team (fake Matchup Monster that switches the
   processed team on a date change; both pages with a 3-day-old read).
+
+## "A free agent does more" only on the best drop (owner, 15 Dec 2026, released as 9.11.2)
+- Found on Boomers: Coward, Dybantsa and Powell were marked because Thybulle or Paul Reed reached +2 or +3 in their place, though every
+  free agent over the bar did more in place of Grayson Allen (Barlow +6 for Allen).
+- `readsFor` (season.js): a player is "A free agent does more" only when he is that free agent's best drop on Find Free Agents (ties
+  count; keeps never count as a drop), and only ABOVE the pickup bar: Basketball Monster gives Win% in whole points, so a gain level
+  with the bar is within its rounding. A player whose free agent does more elsewhere says "but he does more in place of X (+N)"
+  (`elsewhere`; phone sheet, block verdict, desktop "Free agents better than him"); one level with the bar says so.
+- Seen on Mad dogs, not changed: Jayson Tatum (Yahoo O, BBM #16) is marked, LaRavia +4 in his place; Basketball Monster's Remaining
+  Season view gives him 3 games. Test: t_fa_label (made-up league).

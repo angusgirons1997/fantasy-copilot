@@ -960,5 +960,46 @@ chances yet". Owner: "the read should never fail".
   count; keeps never count as a drop), and only ABOVE the pickup bar: Basketball Monster gives Win% in whole points, so a gain level
   with the bar is within its rounding. A player whose free agent does more elsewhere says "but he does more in place of X (+N)"
   (`elsewhere`; phone sheet, block verdict, desktop "Free agents better than him"); one level with the bar says so.
-- Seen on Mad dogs, not changed: Jayson Tatum (Yahoo O, BBM #16) is marked, LaRavia +4 in his place; Basketball Monster's Remaining
-  Season view gives him 3 games. Test: t_fa_label (made-up league).
+- The label follows the range picked under Free agents. Seen on Mad dogs (range 14 days): Jayson Tatum (Yahoo O) is marked, LaRavia +4 in his
+  place over 14 days, but −10.1 on Rest of season, −5.1 over 7 and 21 days and to the playoff end. A short-range answer, not a season drop.
+  Test: t_fa_label (made-up league).
+
+## Validation pass (owner, 15 Dec 2026, released as 9.12.0)
+Register and the R15 diagnosis: `handoff/validation-register-15dec.md`. The owner chose the slimmed scope: R15, then checks of WP01–03.
+- **Comma totals:** Yahoo writes 1,000 and up as "1,019". `parseLive` (sync.js, `numY`) reads it. Before this, every total of 1,000 or
+  more was dropped: points in the two-week week 7 (League page, report, live totals).
+- **Week dates:** `ywk:<lid>` logs Yahoo's week number from the team page every day. A week starts the day after a day logged as the
+  week before (`SYNC.weekSpan`). A matchup still on after 7 days moves on a week at a time, so Matchup Monster and the live totals
+  cover its second week. The replay takes dates from the log when both ends are bounded, and never uses a Matchup Monster week the
+  log contradicts. The report says "dates assumed Monday to Sunday" otherwise. The first half of a two-week matchup is still assumed
+  to be 7 days.
+- **Report score:** a score worked out from totals with a category missing is never shown as Yahoo's; Yahoo's own score stands in, labelled.
+- **Estimated attempts:** made ÷ percentage is marked `est`. Yahoo's shown percentage decides, it isn't reconciled, and a replayed
+  change on top of it is marked `reconstructed`.
+- **PC evidence copy:** `put` and `setMeta` (evidence.js) take turns, and `mirror` sends everything again once a day (`mirrorFull`); overlapping
+  writes had rolled the sequence number back. (The "stopped on 11 Dec" copy was Claude's own outdated
+  view: the Claude app sees a private copy of %LOCALAPPDATA%. Read the store from http://127.0.0.1:8770/store.json, never that file.)
+- **R15:** Boomers' projection is 0.717 of categories (2nd) on Basketball Monster's rates and games, 0.404 (7th) on this season's own, 0.377 actual.
+- Test: t_weeks.
+
+## Performance repair, decision list, own pick, PC checks (owner, 16 Dec 2026, released as 9.12.0)
+Mobile is tabled (owner). Nothing here feeds the advice.
+- **Results reader** (`bbmRange`, `rangeTable` in sync.js): Basketball Monster shows the columns of the league last picked on its page, so with
+  an 11-category league picked there is no ft% or fta and the whole read was thrown away. It now tries your other leagues, then puts yours
+  back. A column none shows is null, never 0. Names come from the player's link (the "fouls" mark was read as part of the name). No table at
+  all = a day without games, kept as `by: {}` only when none of your players had one.
+- **Catching up:** `finishedLineupDates` and `dailyResultDates` go back 42 days, untried days first, 12 h between tries, a few per hour. A
+  finished week with a category total missing is read again, at most 3 times (`weekGaps`, `reread`).
+- **Replay:** week dates also from `legacyadvice` and roster days; an unassigned calendar week goes to the matchup with clearly more games
+  league-wide, else undated. PHO/PHX and NOR/NOP share a schedule. A day he has a result on counts as a game day (NBA Cup).
+  Week 7 of both leagues then matches Yahoo's totals exactly in every category that was read.
+- **Journal:** Yahoo's add page with no drop chosen yet isn't a second choice. Archive: `txall` fills in moves the short list had lost.
+- **Decision list** (Season → Performance, desktop): `decisionLog` in perfreport.js = every Yahoo move with the best tested swap on record
+  just before it and scored / waiting / blocked with the reason (`plain`). `BENCH.weekly` = one row a week: Sixth Man's pick (highest
+  rest-of-season gain at or over your bar), your own pick, what you did, all in that week's matchup.
+- **Own pick** (perfui.js `autoAsk`, `ask`): one question a week over the desktop page, both leagues, before any pick shows. Saving records the
+  pick and the reveal; what you did comes from Yahoo. Entered after that week's picks were on screen = `blind: false`, never compared.
+- **PC checks** (`tools/checks.js`): the phone server runs the full suite, every page on the real store, the data's age and (weekly) the
+  backtest, performance tables and projection check from 7 am. Results in `handoff/checks/` (left out of git). The add-on gets the summary with
+  its 5-minute copy (`pcchecks`) and warns on a failure or 36 h without one. Claude's scheduled tasks only read these files: a command in a
+  scheduled run stops at a permission question with nobody there.

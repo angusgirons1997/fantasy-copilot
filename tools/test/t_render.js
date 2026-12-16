@@ -123,7 +123,7 @@ const SELL = ['Trade Monster has a swap']; const LABELS = ['A free agent does mo
     else { const d = frag(b.html); const cards = [...d.querySelectorAll('.blkc')]; const tm = (st['bbmtm:' + lid] || {}).by || {};
       ok(!r.errors.length && cards.length, 'renders ' + cards.length + ' cards with no page errors', r.errors.join('\n    '));
       ok(cards.every(c => c.querySelectorAll('.bverd').length === 1), 'every card has one verdict line');
-      ok(cards.every(c => /Yahoo rank .*BBM rank/.test(tx(c))), 'every card shows his Yahoo and BBM ranks, no trade chip verdict');
+      ok(cards.every(c => /Yahoo #\d+ · BBM #\d+/.test(c.closest('details').querySelector('summary').getAttribute('data-shs') || '')), 'every card shows his Yahoo and BBM ranks, no trade chip verdict');
       ok(!cards.some(c => /Trade chip|Looking for|Players who fit/.test(tx(c))), 'no trade chip, Looking for or Players who fit (retired 29 Nov)');
       const unread = cards.filter(c => /hasn't read him yet/.test(tx(c.querySelector('.bverd')))); ok(unread.every(c => !/No Trade Monster swap for him adds/.test(tx(c))), 'an unread player never gets "no swap adds" (' + unread.length + ' unread of ' + Object.keys(tm).length + ' read)'); } }
   console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0); })();

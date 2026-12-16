@@ -15,8 +15,12 @@ const cmpVer = (a, b) => { const x = String(a || '0').split('.').map(Number), y 
 function collect(docs, lid, opt) { opt = opt || {}; const tl = R.timeline(docs, lid, opt); const asOf = opt.asOf || '9999-12-31';
   const weeks = Object.keys(tl.weekDates).map(Number).sort((a, b) => a - b);
   const periods = weeks.map(w => { const W = tl.weekDates[w], m = tl.matchups[w]; const done = m && m.complete && W.end <= asOf;
-    const me = m && m.teams[tl.tid], op = me && m.teams[me.opp]; const res = me && op ? R.score(R.official(me.st || {}), R.official(op.st || {}), tl.cats) : null;
-    return { week: w, start: W.start, end: W.end, datesFrom: W.source, status: done ? 'complete' : 'pending', yahoo: res && done ? { w: res.w, l: res.l, t: res.t } : null, reconciliation: done ? R.reconcileWeek(tl, w).status : null }; });
+    const rc = done ? R.reconcileWeek(tl, w) : null; const me = m && m.teams[tl.tid], op = me && m.teams[me.opp]; const res = me && op ? R.score(R.official(me.st || {}), R.official(op.st || {}), tl.cats) : null;
+    // a result from totals with a category missing is never shown as Yahoo's: Yahoo's own score stands in (15 Dec: Boomers week 7 read 5-5-0, Yahoo 5-6)
+    const ys = me && op && Number.isFinite(me.score) && Number.isFinite(op.score) && tl.cats.length ? { w: me.score, l: op.score, t: Math.max(0, tl.cats.length - me.score - op.score), from: 'yahoo-score' } : null;
+    const yres = res && res.complete ? { w: res.w, l: res.l, t: res.t } : ys;
+    return { week: w, start: W.start, end: W.end, datesFrom: W.source, status: done ? 'complete' : 'pending', yahoo: done ? yres : null, reconciliation: rc ? rc.status : null,
+      missing: rc && rc.miss ? { lineup: rc.miss.lineup, results: rc.miss.results } : null, diffs: rc && rc.diffs && rc.diffs.length ? rc.diffs.map(d => d.prim) : null }; });
   // executed decisions: confirmed Yahoo transactions (never a click alone), with the version that recorded them
   const rec = J.reconcile(docs.filter(d => d.lid === lid || d.lid == null), opt);
   const txVer = key => { const d = docs.find(x => x.type === 'transaction' && x.key === key); return d ? d.revs[0].appVersion || null : null; };
@@ -28,7 +32,7 @@ function collect(docs, lid, opt) { opt = opt || {}; const tl = R.timeline(docs, 
     const ev = R.evaluatePickup(tl, { id, add: d.add, drop: d.drop, effectiveDate: d.effectiveDate, horizon: 'ros' }, { asOf });
     return { id, add: d.add.name, drop: d.drop ? d.drop.name : null, listed: d.tx.listedDate, effective: d.effectiveDate, origin: d.origin, displayedBefore: !!d.displayedBefore, exposure: d.exposure || null, horizonShown: hz,
       intent: intents[id] || 'unknown', version: txVer(id), nativePp: native ? native[2] * 100 : null, evidence: d.tx.keys, status: ev.status, reason: ev.reason || null,
-      weeks: (ev.weeks || []).map(w => ({ week: w.week, status: w.status, delta: w.delta, flips: (w.flips || []).map(f => f.cat), starts: w.starts })), pending: (ev.pending || []).map(p => p.week), raw: d }; });
+      weeks: (ev.weeks || []).map(w => ({ week: w.week, status: w.status, reasons: w.reasons || [], delta: w.delta, flips: (w.flips || []).map(f => f.cat), starts: w.starts })), pending: (ev.pending || []).map(p => p.week), raw: d }; });
   // P02: all of a matchup's executed pickups replayed together against one baseline (never a sum of isolated effects)
   // CR-003: also every confirmed move listed in (or the day before) the matchup whose effective date is unknown, so none drops out unseen
   const joint = {}; periods.filter(p => p.status === 'complete').forEach(p => { const W = tl.weekDates[p.week] || {}; const ds = decisions.filter(d => d.weeks.some(w => w.week === p.week) || (!d.effective && W.start && d.listed >= R.addDay(W.start, -1) && d.listed <= W.end)).map(d => ({ id: d.id, add: d.raw.add, drop: d.raw.drop, effectiveDate: d.raw.effectiveDate, listed: d.listed }));
@@ -42,9 +46,39 @@ function collect(docs, lid, opt) { opt = opt || {}; const tl = R.timeline(docs, 
     if (!wk) return { runId: r.runId, status: 'unscoreable', reason: 'matchup-dates-unknown' }; const e = R.lineupEffect(tl, r, wk.week, res ? latest(res).payload : null);
     return { runId: r.runId, week: wk.week, status: e.status, delta: e.delta != null ? e.delta : null, verification: e.verification || null, outTaggedAtSet: (e.outTaggedAtSet || []).length, laterScratches: (e.laterScratches || []).length }; });
   const trades = { ledger: R.tradeLedger(docs, lid, tl.tid), note: 'executed trades are scored only when every player in and out, the required drops and linked adds are on record' };
-  return { lid, cats: tl.cats, unsupported: tl.unsupported, tid: tl.tid, periods, decisions: decisions.map(d => { const x = Object.assign({}, d); delete x.raw; return x; }), joint, chains, lineup, trades,
+  const weekly = BN.weekly(docs, lid, Object.assign({}, opt, { asOf, decisions: rec.decisions })).map(w => Object.assign(w, { note: w.status === 'blocked' ? plain(w.reason, periods.find(p => p.week === w.week)) : null }));
+  return { lid, weekly, log: decisionLog(docs, lid, tl, rec, decisions, periods, asOf), cats: tl.cats, unsupported: tl.unsupported, tid: tl.tid, periods, decisions: decisions.map(d => { const x = Object.assign({}, d); delete x.raw; return x; }), joint, chains, lineup, trades,
     forecast: F.evaluate(docs, lid, opt), benchmarks: BN.simpleBenchmarks(docs, lid, { asOf }), audits: BN.auditPairs(docs, lid, { asOf }), search: BN.searchEvidence(docs, lid), searchGap: BN.searchGap(docs, lid),
     ambiguous: rec.ambiguous.filter(a => a.lid === lid).length, unmatchedClicks: rec.unmatchedClicks.filter(c => c.lid === lid).length }; }
+
+// ---- the decision list (16 Dec): every move of yours on Yahoo, what Sixth Man had as its best tested swap just before it, and whether
+// the move is scored, waiting for games, or blocked, with the reason in plain words. Facts and measured results only. ----
+const PRIM = { p: 'points', r: 'rebounds', a: 'assists', s: 'steals', b: 'blocks', 3: 'threes', to: 'turnovers', '2d': 'double-doubles', fg: 'field goals made', fga: 'field goal attempts', ft: 'free throws made', fta: 'free throw attempts', 'fg%': 'field goal percentage', 'ft%': 'free throw percentage' };
+const dayWords = ds => { const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const f = d => +d.slice(8) + ' ' + M[+d.slice(5, 7) - 1]; return ds.length > 3 ? ds.length + ' days from ' + f(ds[0]) + ' to ' + f(ds[ds.length - 1]) : ds.map(f).join(', '); };
+function plain(reason, period) { const r = String(reason || ''); const p = period || {};
+  if (/^actual-path-incomplete/.test(r) && p.missing) return [p.missing.lineup.length ? 'your final lineup is missing for ' + dayWords(p.missing.lineup) : '', p.missing.results.length ? 'player results are missing for ' + dayWords(p.missing.results) : ''].filter(Boolean).join('; ') + (p.missing.lineup.length || p.missing.results.length ? ' (the background sync keeps trying for six weeks)' : 'a day of the matchup is missing');
+  if (/^actual-path-mismatch/.test(r)) return 'the rebuilt week doesn\'t match Yahoo\'s own totals' + (p.diffs ? ' (' + p.diffs.map(x => PRIM[x] || x).join(', ') + ')' : '');
+  if (/^category-unscoreable/.test(r)) return 'a Yahoo category total wasn\'t read: ' + r.split(':')[1].split('|').map(x => PRIM[x] || x).join(', ') + ' (it is read again)';
+  if (/^counterfactual-days-missing/.test(r)) return 'not every day could be replayed without the move';
+  return { 'effective-date-unknown': 'the day he joined your roster isn\'t on record', 'dropped-player-facts-unknown': 'the dropped player isn\'t on any earlier roster on record', 'no-matchup-in-window': 'the matchup dates aren\'t known yet', 'matchup-dates-unknown': 'the matchup dates aren\'t known yet', 'given-player-facts-unknown': 'a traded player isn\'t on any earlier roster on record',
+    'no-record-of-the-suggestion': 'no record of the suggestion that week', 'opponent-or-totals-missing': 'Yahoo\'s totals for the matchup weren\'t read', 'incomplete-deal: required drop not linked': 'you got more players than you gave, and the drop isn\'t linked', 'after-the-matchup': 'it would only have counted after the matchup' }[r] || r.replace(/-/g, ' ') || 'not known'; }
+function decisionLog(docs, lid, tl, rec, decisions, periods, asOf) { const P = Object.fromEntries(periods.map(p => [p.week, p])); const snaps = docs.filter(d => d.type === 'candidates' && d.lid === lid).flatMap(d => d.revs.map(e => ({ at: e.observedAt, s: e.payload }))).filter(x => x.at != null).sort((a, b) => a.at - b.at);
+  const yid = (s, id) => String(((s.players || {})[id] || [])[2] || '');
+  // the last record from before the move: no later than the first sync that saw it, with the added player not yet on the roster
+  const before = (add, drop, latestAt) => snaps.filter(x => x.at <= latestAt && ((x.s.horizon || {}).used || 'ros') === 'ros' && !(x.s.roster || []).some(id => yid(x.s, id) === String(add.pid)) && (!drop || (x.s.roster || []).some(id => yid(x.s, id) === String(drop.pid)))).pop() || null;
+  const score = (status, reason, weeks, ids) => { const done = weeks.filter(w => w.status === 'complete'), open = weeks.filter(w => w.status !== 'complete'); const total = done.length ? done.reduce((a, w) => a + w.delta, 0) : null;
+    const wait = (ids || []).map(w => P[w]).filter(Boolean)[0]; const why = open.map(w => 'week ' + w.week + ': ' + plain((w.reasons || []).find(r => !/^counterfactual/.test(r)) || (w.reasons || [])[0] || w.status, P[w.week]));
+    return done.length ? { state: 'scored', result: total, weeks: done.map(w => w.week), note: [open.length ? 'Not counted yet: ' + why.join('; ') : '', wait ? 'Week ' + wait.week + ' still to come' : ''].filter(Boolean).join('. ') || null }
+      : open.length ? { state: 'blocked', result: null, weeks: [], note: why.join('; ') } : status === 'pending' ? { state: 'waiting', result: null, weeks: [], note: wait ? 'Week ' + wait.week + ' ends ' + dayWords([wait.end]) : 'the matchup isn\'t finished' } : { state: 'blocked', result: null, weeks: [], note: plain(reason) }; };
+  const rows = decisions.map(d => { const x = before(d.raw.add, d.raw.drop, d.raw.window ? d.raw.window.latest : Infinity); const t = x && BN.topPick(x.s); const pair = x && (x.s.evaluated || []).find(e => yid(x.s, e[1]) === d.raw.add.pid && (!d.raw.drop || yid(x.s, e[0]) === d.raw.drop.pid));
+    const sug = !x ? { state: 'none' } : !t || !t.over ? { state: 'under', pp: t ? t.pp : null, bar: t ? t.bar : null } : { state: t.add.pid && String(t.add.pid) === String(d.raw.add.pid) ? (d.raw.drop && t.drop && String(t.drop.pid) === String(d.raw.drop.pid) ? 'same' : 'same-add') : 'other', add: t.add.name, drop: t.drop ? t.drop.name : null, pp: t.pp };
+    return Object.assign({ id: d.id, kind: 'pickup', date: d.listed, add: [d.add], drop: d.drop ? [d.drop] : [], suggested: sug, yoursPp: pair ? pair[2] * 100 : null, shown: d.exposure }, score(d.status, d.reason, d.weeks, d.pending)); });
+  rec.ambiguous.filter(a => a.lid === lid).forEach((a, i) => rows.push({ id: 'amb' + i, kind: 'pickup', date: a.tx.listedDate, add: a.add ? [a.add.name] : (a.tx.adds || []).map(p => p.name), drop: a.drop ? [a.drop.name] : (a.tx.drops || []).map(p => p.name), suggested: { state: 'none' }, shown: a.exposure || null, state: 'blocked', result: null, weeks: [], note: a.reason }));
+  rec.decisions.filter(d => d.lid === lid && d.kind === 'drop-only').forEach((d, i) => rows.push({ id: 'drop' + i, kind: 'drop', date: d.tx.listedDate, add: [], drop: d.tx.drops.map(p => p.name), suggested: { state: 'none' }, shown: null, state: 'unscored', result: null, weeks: [], note: 'nobody came in, so there is nothing to compare' }));
+  docs.filter(d => d.type === 'trade' && d.lid === lid).map(latest).map(e => e.payload).filter(t => tl.tid != null && (t.tids || []).map(String).includes(String(tl.tid))).forEach((t, i) => { const get = t.players.filter(p => String(p.to) === String(tl.tid)).map(p => ({ pid: String(p.pid), name: p.name })), give = t.players.filter(p => String(p.to) !== String(tl.tid)).map(p => ({ pid: String(p.pid), name: p.name }));
+    const eff = get.length ? Object.keys(tl.lineups).sort().find(d => d >= t.listedDate && get.every(g => tl.lineups[d].rows.some(r => R.same(r, g)))) || null : null; const e = R.evaluateTrade(tl, { give, get, effectiveDate: eff }, { asOf });
+    rows.push(Object.assign({ id: 'trade' + i, kind: 'trade', date: t.listedDate, add: get.map(p => p.name), drop: give.map(p => p.name), suggested: { state: 'none' }, shown: null }, score(e.status, e.reason, e.weeks || [], (e.pending || []).map(p => p.week)))); });
+  return rows.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
 
 // ---- windows over completed matchup periods. A period without a complete result is shown as missing, never as zero ----
 function windowOf(L, periods, label) { const wk = new Set(periods.map(p => p.week)); const ds = L.decisions.filter(d => d.weeks.some(w => wk.has(w.week)));
@@ -95,7 +129,7 @@ function leagueReport(L, opt) { opt = opt || {}; const done = L.periods.filter(p
     C06: L.audits.timeSaved };
   const interpretation = !done.length ? 'insufficient evidence: no completed matchup period yet' : u.status === 'suppressed' ? 'insufficient evidence' : (u.low > 0 || u.high < 0) ? 'evidence warrants investigation' : 'descriptive change';
   return { lid: L.lid, cats: L.cats, unsupported: L.unsupported, periods: L.periods, latest: done.length ? done[done.length - 1].week : null, windows: W, cumulative: cum, rollingCompare, uncertainty: u, versionCohorts: cohorts, metrics: m,
-    decisions: L.decisions, diagnostics: diagnostics(L), interpretation }; }
+    decisions: L.decisions, log: L.log, weekly: L.weekly, diagnostics: diagnostics(L), interpretation }; }
 const count = a => a.reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {});
 
 // the weekly review order (no automatic change; each pattern names its evidence)
@@ -143,8 +177,8 @@ const fx = (x, d) => x == null ? 'unavailable' : (Math.round(x * Math.pow(10, d 
 function markdown(r) { const o = ['# Sixth Man weekly performance report', '', 'As of ' + (r.asOf || 'unknown') + ' · methodology ' + r.methodologyVersion + ' · app ' + (r.appVersion || 'unknown') + (r.version ? ' · report version ' + r.version + (r.revisedFrom ? ' (revised from ' + r.revisedFrom + ': ' + r.revisionReason + ')' : '') : ''), ''];
   if (r.empty) o.push('> ' + r.empty, '');
   r.leagues.forEach(L => { const p = L.periods.find(x => x.week === L.latest); const W = L.windows, M = L.metrics;
-    o.push('## ' + L.name, '', 'Matchup: ' + (p ? 'week ' + p.week + ' (' + p.start + ' to ' + p.end + ')' : 'none completed'));
-    o.push('Actual Yahoo result: ' + (p && p.yahoo ? p.yahoo.w + '-' + p.yahoo.l + '-' + p.yahoo.t : 'unavailable') + ' (context only, not attributed)');
+    o.push('## ' + L.name, '', 'Matchup: ' + (p ? 'week ' + p.week + ' (' + p.start + ' to ' + p.end + (/^matchup-monster|assumed/.test(p.datesFrom || '') ? '; dates assumed Monday to Sunday, Yahoo\'s own dates not logged' : '') + ')' : 'none completed'));
+    o.push('Actual Yahoo result: ' + (p && p.yahoo ? p.yahoo.w + '-' + p.yahoo.l + '-' + p.yahoo.t + (p.yahoo.from === 'yahoo-score' ? ' (Yahoo\'s score; a category total was not read)' : '') : 'unavailable') + ' (context only, not attributed)');
     o.push('Replay vs hold (latest matchup, joint): ' + (W.latest.P02.total == null ? 'unavailable' : fx(W.latest.P02.total) + ' category points') + ' | ' + W.latest.P01.n + ' matched decision-weeks | ' + W.latest.P01.partialOrPending + ' incomplete');
     o.push('Replay vs manual Basketball Monster / your unaided choice: ' + (M.C01.summary['manual-bbm'] || M.C01.summary['owner-unaided'] ? Object.entries(M.C01.summary).map(([k, v]) => k + ' ' + (v.mean == null ? 'unavailable' : (v.mean > 0 ? '+' : '') + Math.round(v.mean * 100) / 100) + ' (n ' + v.n + ')').join('; ') : 'unavailable (no audit recorded)'));
     o.push('Simple benchmarks (same drop): ' + (Object.keys(M.Cbench.summary).length ? Object.entries(M.Cbench.summary).map(([b, s]) => b + ' ' + fx(s.mean) + ' per pair, n ' + s.n).join('; ') : 'no complete pair yet'));
@@ -162,7 +196,7 @@ function markdown(r) { const o = ['# Sixth Man weekly performance report', '', '
   o.push('## Development impact register', ''); (r.impactRegister || []).forEach(e => o.push('- ' + e.id + ' (' + e.version + ', ' + (e.measurementOnly ? 'measurement only' : 'behaviour change') + '): ' + e.hypothesis + ' → ' + e.decision + (e.problems.length ? ' [' + e.problems.join('; ') + ']' : '')));
   return o.join('\n') + '\n'; }
 
-const P = { build, collect, leagueReport, windowOf, uncertainty, pooled, diagnostics, revise, markdown, registerProblems, METHOD, MIN_BLOCKS };
+const P = { plain, dayWords, build, collect, leagueReport, windowOf, uncertainty, pooled, diagnostics, revise, markdown, registerProblems, METHOD, MIN_BLOCKS };
 if (typeof module !== 'undefined' && module.exports) module.exports = P;
 root.PERFREPORT = P;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,7 +2,7 @@
 // and pages get the shim. Runs against a throwaway copy location.
 'use strict';
 const assert = require('assert'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-process.env.LOCALAPPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-'));
+process.env.LOCALAPPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-')); process.env.SIXTHMAN_CHECKS = path.join(process.env.LOCALAPPDATA, 'checks');
 const { handle, STORE } = require('../phone/server.js');
 const srv = http.createServer(handle).listen(0, '127.0.0.1', async () => {
   const base = 'http://127.0.0.1:' + srv.address().port;
@@ -12,6 +12,11 @@ const srv = http.createServer(handle).listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await req('/store', { method: 'POST', headers: { origin: 'https://evil.example' }, body })).code, 403, 'web pages cannot write');
     assert.strictEqual((await req('/store.json')).code, 404, 'no copy yet');
     assert.strictEqual((await req('/store', { method: 'POST', headers: { origin: 'moz-extension://abc' }, body })).code, 200, 'the add-on can write');
+    // the daily checks (tools/checks.js, 16 Dec): due once a day from 7 am, an hour after a run that died; their result rides back on the copy
+    const C = require('../checks.js'); const at = h => new Date(2026, 11, 16, h, 5).getTime(); assert.strictEqual(C.due(at(6), null), false); assert.strictEqual(C.due(at(7), null), true);
+    assert.strictEqual(C.due(at(9), { started: at(7), finished: at(8) }), false, 'done today'); assert.strictEqual(C.due(at(7) + 1800e3, { started: at(7), finished: at(8) - 864e5 }), false, 'still running'); assert.strictEqual(C.due(at(9), { started: at(7), finished: at(8) - 864e5 }), true, 'died: tried again');
+    fs.mkdirSync(process.env.SIXTHMAN_CHECKS, { recursive: true }); fs.writeFileSync(path.join(process.env.SIXTHMAN_CHECKS, 'latest.json'), JSON.stringify({ since: 1, started: 5, finished: 9, ok: false, checks: [{ name: 'The test suite', ok: false, out: 'private' }, { name: 'B', ok: true }] }));
+    assert.deepStrictEqual(JSON.parse((await req('/store', { method: 'POST', headers: { origin: 'moz-extension://abc' }, body })).body).checks, { at: 9, since: 1, ok: false, failed: ['The test suite'] }, 'the add-on is told which check failed');
     const st = JSON.parse((await req('/store.json')).body).store;
     assert.deepStrictEqual(Object.keys(st), ['activeLeague'], 'sign-in keys dropped');
     const page = (await req('/season.html')).body; assert(/phone-shim\.js[\s\S]*data\.js/.test(page), 'shim before the add-on scripts');

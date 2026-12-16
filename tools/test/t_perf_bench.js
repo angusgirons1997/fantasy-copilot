@@ -51,4 +51,14 @@ const base = extra => build({ rosters: [{ date: D[0], week: 5, weekStart: D[0], 
   const G = BN.searchGap(docs.concat([own('searchaudit', '', shown + 5, { snapshot: 'hash1', bestPp: 6, pages: 10, minutes: 15 })]), LID);
   assert.ok(Math.abs(G.rows[0].gapPp - 1) < 1e-9); assert.strictEqual(G.rows[0].pages, 10);
   console.log('✓ A24 expanded gain from confirmed legal rows, fidelity counted, latency bounded, deeper audit only when recorded'); }
+// ---- the weekly comparison (16 Dec): Sixth Man's pick, the owner's blind pick and what they did, in the same matchup ----
+{ const ros = snap({ horizon: { used: 'ros' }, evaluated: [['h', 'f1', 0.09, 'ffa', null], ['x', 'f1', 0.03, 'ffa', null], ['x', 'f2', 0.02, 'ffa', null], ['x', 'f4', 0.09, 'add', null]] });
+  const one = (pre, extra, asOf) => { const docs = base([cand('hashR', shown - 60e3, ros)].concat(pre, [own('reveal', 'w1', shown, {})], extra || [])); const w = BN.weekly(docs, LID, { asOf: asOf || '2026-12-20' }); assert.strictEqual(w.length, 1); return w[0]; };
+  const mine = over => [own('unaided', 'w1', shown - 30e3, Object.assign({ action: mvF('Foxtrot Two', 'F2T') }, over || {}))];
+  const r = one(mine()); assert.deepStrictEqual([r.pick.add, r.pick.drop, r.week, r.from], ['Foxtrot One', 'Xray Nogame', 5, D[0]], 'the best confirmed swap that drops nobody you protect');
+  assert.deepStrictEqual([r.status, r.own.add, r.vsDid, r.ownVsDid, r.vsOwn], ['scored', 'Foxtrot Two', 1, 0, 1], 'all three in one matchup: Foxtrot One wins PTS and REB and gives back TO, Foxtrot Two changes nothing; you made no move');
+  const late = one(mine({ blind: false })); assert.deepStrictEqual([late.ownUsable, late.vsDid, late.vsOwn], [false, 1, null], 'a pick noted after seeing the suggestion is never compared');
+  const wait = one(mine(), [], '2026-11-25'); assert.deepStrictEqual([wait.status, wait.vsDid], ['waiting', null], 'no score before the matchup ends');
+  const none = one([own('unaided', 'w1', shown - 30e3, { action: null })]); assert.deepStrictEqual([none.own, none.ownVsDid], [{ none: true }, 0], 'your pick was no move, and you made none');
+  console.log('✓ weekly: one matchup for all three, never compared after the reveal, never scored early'); }
 console.log('\nt_perf_bench: all passed');

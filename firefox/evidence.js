@@ -81,6 +81,7 @@ function extract(all) {
     else if ((m = k.match(/^yr:(\d+)$/)) && v.rows) push({ type: 'roster', lid: m[1], key: v.date || 'undated', source: 'yahoo-team-page', observedAt: null, effectiveAt: v.date || null,
       payload: { date: v.date || null, tid: v.tid || null, week: v.week != null ? v.week : null, weekStart: v.weekStart || null, weekEnd: v.weekEnd || null, oppTid: v.oppTid || null,
         rows: v.rows.map(luRow), empty: v.empty || [], adds: v.adds || null, il: v.il || null, illegal: v.illegal || null } });
+    else if ((m = k.match(/^ywk:(\d+)$/)) && v.days) push({ type: 'weeklog', lid: m[1], key: 'days', source: 'yahoo-team-page-week', observedAt: v.ts || null, payload: { days: v.days } });
     else if ((m = k.match(/^ysetp:(\d+)$/))) { const p = Object.assign({}, v); delete p.ts; push({ type: 'rules', lid: m[1], key: 'settings', source: 'yahoo-league-settings', observedAt: v.ts || null, payload: p }); }
     else if ((m = k.match(/^sset:(.+)$/))) { const lid = byName[m[1]] || null; push({ type: 'ownersettings', lid, key: lid ? 'sset' : 'sset:' + m[1], source: 'owner', observedAt: null, completeness: lid ? 'complete' : 'partial', reason: lid ? null : 'league-unmatched', payload: v }); }
     // the NBA schedule (bundled or refreshed): which teams play which days, known before any lineup locks
@@ -90,10 +91,11 @@ function extract(all) {
       payload: { adds: [...new Set(Object.values(v.by).flat().filter(Boolean).map(r => String(r.id)))].sort(), drops: Object.keys(v.by).sort() } });
     else if ((m = k.match(/^ysched:(\d+)$/)) && v.weeks) push({ type: 'schedule', lid: m[1], key: 'pairs', source: 'yahoo-schedule', observedAt: v.ts || null, payload: { weeks: v.weeks } });
     // transactions: each row is its own record. Yahoo's 'when' text has no year or time zone: kept raw, the parsed date marked as such
-    else if ((m = k.match(/^tx:(\d+)$/))) { (v.rows || []).forEach(r => { const id = [r.tid, r.pid || r.players[0], r.add ? 'add' : r.drop ? 'drop' : 'other', r.date, r.mins].join('/');
+    // (txall, the whole season's list, fills in moves the short list had already dropped: only from your first recorded lineup on, 16 Dec)
+    else if ((m = k.match(/^tx(?:all)?:(\d+)$/))) { const from = k.startsWith('txall') ? Object.keys(all['ylu:' + m[1]] || {}).sort()[0] || '9999' : ''; (v.rows || []).filter(r => !from || String(r.date) >= from).forEach(r => { const id = [r.tid, r.pid || r.players[0], r.add ? 'add' : r.drop ? 'drop' : 'other', r.date, r.mins].join('/');
         push({ type: 'transaction', lid: m[1], key: id, source: 'yahoo-transactions-page', sourceRecordId: null, observedAt: v.ts || null, effectiveAt: null,
           completeness: 'partial', reason: 'effective-date-from-roster-history', payload: { tid: r.tid, pid: r.pid || null, name: (r.players || [])[0] || null, kind: r.add ? 'add' : r.drop ? 'drop' : 'other', listedDate: r.date, mins: r.mins, when: r.when, how: r.src || '' } }); });
-      (v.trades || []).forEach(t => push({ type: 'trade', lid: m[1], key: [t.date, t.mins, (t.players || []).map(p => p.pid).join('+')].join('/'), source: 'yahoo-transactions-page', observedAt: v.ts || null,
+      (v.trades || []).filter(t => !from || String(t.date) >= from).forEach(t => push({ type: 'trade', lid: m[1], key: [t.date, t.mins, (t.players || []).map(p => p.pid).join('+')].join('/'), source: 'yahoo-transactions-page', observedAt: v.ts || null,
         completeness: 'partial', reason: 'effective-date-from-roster-history', payload: { tids: t.tids || [], players: t.players || [], listedDate: t.date, mins: t.mins, when: t.when } })); }
     else if ((m = k.match(/^yoffers:(\d+)$/))) ((v.rows) || []).forEach(o => push({ type: 'offer', lid: m[1], key: String(o.trid || o.id || hash(o)), source: 'yahoo-trade-offer-page', observedAt: v.ts || null, payload: o }));
     // Basketball Monster's Analyze Trade answers (Trade Monster), as saved by the sync
@@ -138,7 +140,7 @@ function Archive(adapter, ctx0) {
   const ctx = () => Object.assign({ now: Date.now(), appVersion: null, buildId: null }, typeof ctx0 === 'function' ? ctx0() : ctx0 || {});
   async function meta() { const o = await adapter.get(META); return o[META] || { schemaVersion: SCHEMA, created: Date.now(), seq: 0, migrations: [], mirrorSeq: 0 }; }
   // append records; same content = no new revision (idempotent). Returns what changed, verified by reading back.
-  async function put(records) {
+  async function putNow(records) {
     if (!records.length) return { added: [], same: 0, verified: true };
     const c = ctx(); const m = await meta(); const keys = [...new Set(records.map(r => keyOf(r.type, r.lid, r.key)))];
     const cur = {}; for (let i = 0; i < keys.length; i += 300) Object.assign(cur, await adapter.get(keys.slice(i, i + 300)));
@@ -186,7 +188,10 @@ function Archive(adapter, ctx0) {
     return { added, same }; }
   // revisions not yet copied to the PC file (mirror), oldest first
   async function since(seq) { const out = []; (await all()).forEach(d => d.revs.forEach(e => { if ((e.seq || 0) > seq) out.push({ type: d.type, lid: d.lid, key: d.key, e }); })); return out.sort((a, b) => a.e.seq - b.e.seq); }
-  async function setMeta(patch) { const m = await meta(); await adapter.set({ [META]: Object.assign(m, patch) }); return m; }
+  async function setMetaNow(patch) { const m = await meta(); await adapter.set({ [META]: Object.assign(m, patch) }); return m; }
+  // one write at a time: a save and the PC copy overlapping rolled the sequence number back, and later records were never copied (15 Dec)
+  let turn = Promise.resolve(); const inTurn = fn => (...a) => { const p = turn.then(() => fn(...a)); turn = p.catch(() => {}); return p; };
+  const put = inTurn(putNow), setMeta = inTurn(setMetaNow);
   return { put, ingest, covers, coversLineupDate, all, latest, meta, setMeta, migrate, exportAll, importAll, since, adapter };
 }
 
@@ -240,11 +245,14 @@ async function afterSync(all, put, AR) { AR = AR || local(); if (!AR) return nul
   return h; }
 // a private second copy on this PC: new revisions go to the local phone server (127.0.0.1, tools/phone/server.js), which appends
 // them to %LOCALAPPDATA%\fantasy-copilot\evidence\evidence.jsonl. Nothing listening = nothing happens; the cursor waits.
-async function mirror(AR, post) { AR = AR || local(); if (!AR) return null; const m = await AR.meta(); if ((m.seq || 0) <= (m.mirrorSeq || 0)) return { sent: 0 };
-  const L = await AR.since(m.mirrorSeq || 0); let sent = 0;
+async function mirror(AR, post) { AR = AR || local(); if (!AR) return null; const m = await AR.meta();
+  // once a day everything is sent again: the server skips what it has, so a gap (two add-on pages writing at once) never lasts
+  const full = Date.now() - (m.mirrorFull || 0) > 864e5; if (!full && (m.seq || 0) <= (m.mirrorSeq || 0)) return { sent: 0 };
+  const L = await AR.since(full ? 0 : m.mirrorSeq || 0); let sent = 0;
   const send = post || (body => fetch('http://127.0.0.1:8770/evidence', { method: 'POST', body }).then(r => r.ok, () => false));
   for (let i = 0; i < L.length; i += 400) { const part = L.slice(i, i + 400);
     if (!(await send(JSON.stringify({ revs: part })))) break; sent += part.length; await AR.setMeta({ mirrorSeq: part[part.length - 1].e.seq, mirrorTs: Date.now() }); }
+  if (full && sent === L.length) await AR.setMeta({ mirrorFull: Date.now() });
   return { sent }; }
 // the PC file (one revision per line) -> an export the archive can import
 function fromLines(text) { const docs = {}; String(text || '').split('\n').forEach(line => { if (!line.trim()) return; let x; try { x = JSON.parse(line); } catch (e) { return; }

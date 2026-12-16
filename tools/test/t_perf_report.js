@@ -71,18 +71,18 @@ const big = blank({ periods: [1, 2, 3, 4, 5, 6, 7, 8].map(w => per(w, 1)).concat
   // the phone summary and the desktop view draw the same numbers from the compact copy
   const U = require('../../firefox/perfui.js'); const s1 = U.slim(v1); s1.version = 1; const ph = U.html(s1, LID), dk = U.html(s1, LID, { full: true });
   [ph, dk].forEach(h => { assert.ok(h.includes('Yahoo result: 2-2-0')); assert.ok(h.includes('−1 category points against keeping the players you dropped (1 pickup scored)')); });
-  assert.ok(dk.includes('Alpha Add') && dk.includes('week 5: −1 (') && !ph.includes('Pickups on record'), 'the decision list is on the desktop only');
+  assert.ok(dk.includes('Alpha Add') && dk.includes('−1 category against') && !ph.includes('Your moves'), 'the decision list is on the desktop only');
   assert.ok(/No report yet/.test(U.html(null, LID)) && !/[0-9]+ category points/.test(U.html(U.slim(empty), LID)), 'empty: says what is missing, no numbers');
   console.log('✓ A29 empty state honest, Markdown = JSON = phone = desktop, a corrected Yahoo result gives version 2 with the reason'); }
 
 // ---- the PC rebuild: from the archive, at most every 6 hours, a new version only when the evidence changed ----
 (async () => { const U = require('../../firefox/perfui.js'); const A = EVID.Archive(EVID.memAdapter()); let store = {};
-  const D = ['2026-11-23']; await A.put(build({ rosters: [{ date: D[0], week: 5, weekStart: D[0], weekEnd: D[0], tid: '1', rows: [] }], matchups: { 5: { 1: { st: { p: 1 }, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, opp: '1', games: { remaining: 0 } } } } }).map(d => ({ type: d.type, lid: d.lid, key: d.key, payload: d.revs[0].payload, observedAt: 1, completeness: d.revs[0].completeness })));
+  const D = ['2026-11-23']; await A.put(build({ rosters: [{ date: D[0], week: 5, weekStart: D[0], weekEnd: D[0], tid: '1', rows: [] }], matchups: { 5: { 1: { st: { p: 1 }, score: 0, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, score: 1, opp: '1', games: { remaining: 0 } } } } }).map(d => ({ type: d.type, lid: d.lid, key: d.key, payload: d.revs[0].payload, observedAt: 1, completeness: d.revs[0].completeness })));
   global.EVID.local = () => A; global.PERFREPORT = P; const get = () => Promise.resolve(store), set = o => { store = Object.assign({}, store, o); return Promise.resolve(); };
   const a = await U.refresh(get, set); assert.strictEqual(a.version, 1); assert.strictEqual(a.history.length, 1);
   const b = await U.refresh(get, set); assert.strictEqual(b.builtAt, a.builtAt, 'within 6 hours: not rebuilt');
   const c = await U.refresh(get, set, { force: true }); assert.strictEqual(c.version, 1, 'same evidence: same version'); assert.strictEqual(c.history.length, 1);
-  await A.put([{ type: 'matchup', lid: LID, key: '5', payload: { week: 5, teams: { 1: { st: { p: 3 }, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, opp: '1', games: { remaining: 0 } } } }, observedAt: 2, completeness: 'complete' }]);
+  await A.put([{ type: 'matchup', lid: LID, key: '5', payload: { week: 5, teams: { 1: { st: { p: 3 }, score: 1, opp: '2', games: { remaining: 0 } }, 2: { st: { p: 2 }, score: 0, opp: '1', games: { remaining: 0 } } } }, observedAt: 2, completeness: 'complete' }]);
   const d = await U.refresh(get, set, { force: true }); assert.strictEqual(d.version, 2); assert.strictEqual(d.history.length, 2); assert.ok(/Yahoo result changed/.test(d.history[1].reason));
   delete global.EVID.local; console.log('✓ A29 the PC rebuild keeps versions: unchanged evidence = same version, a corrected result = the next one'); })().catch(e => { console.error(e); process.exit(1); });
 

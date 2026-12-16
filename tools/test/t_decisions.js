@@ -82,41 +82,47 @@ assert.equal(board.candidates[34].id, '35');
 console.log('Trade rank exceptions, playoff date counts and the full available pickup list checked');
 console.log('Uneven trade estimates require the extra add and drops to remain available');
 const sync = fs.readFileSync(path.join(__dirname, '..', '..', 'firefox', 'sync.js'), 'utf8');
-const from = sync.indexOf('  function finishedLineupDate');
-const to = sync.indexOf('  async function syncLeague', from);
+const from = sync.indexOf('  const RETRY = 12 * 3600e3;');
+const to = sync.indexOf('  // ---- roster changes (owner, 10 Dec', from);
 const fixed = Date.parse('2026-11-30T12:00:00Z');
-const writes = {};
-const fetches = [];
-const { finishedLineupDate, dailyResultDate, dailyPlayerResults } = vm.runInNewContext(
-  sync.slice(from, to) + '\n({ finishedLineupDate, dailyResultDate, dailyPlayerResults })',
+const writes = {}, fetches = [], notes = [];
+let result = { Player: [1, 12] };
+const { finishedLineupDates, dailyResultDates, dailyPlayerResults, weekGaps } = vm.runInNewContext(
+  sync.slice(from, to) + '\n({ finishedLineupDates, dailyResultDates, dailyPlayerResults, weekGaps })',
   {
     Date: class extends Date { static now() { return fixed; } },
     addDay: (date, offset) => new Date(Date.parse(date) + offset * 864e5).toISOString().slice(0, 10),
     usToday: () => '2026-11-30',
     put: async values => Object.assign(writes, values),
-    bbmRange: async (start, end) => { fetches.push([start, end]); return { Player: [1, 12] }; },
+    trace: (...a) => notes.push(a),
+    bbmRange: async (start, end) => { fetches.push([start, end]); return result; },
   },
 );
+const plainList = x => [...x];
 const daily = {
   'ylu:1': {
-    '2026-11-29': { final: false },
-    '2026-11-28': { final: true },
-    '2026-11-27': { final: true },
-    '2026-10-01': { final: true },
-    '2026-11-30': { final: true },
+    '2026-11-29': { final: false }, '2026-11-28': { final: true, rows: [{ hasGame: true }] }, '2026-11-27': { final: true }, '2026-11-26': { final: true },
+    '2026-10-01': { final: true }, '2026-11-30': { final: true },
   },
 };
-assert.equal(finishedLineupDate('2026-11-30', daily['ylu:1']), '2026-11-29');
-assert.equal(finishedLineupDate('2026-11-30', daily['ylu:1'], '2026-11-29'), '2026-11-26');
-assert.equal(dailyResultDate('2026-11-30', daily), '2026-11-28');
-assert.equal(dailyResultDate('2026-11-30', { ...daily, pjdayTry: fixed, pjdayTryDate: '2026-11-28' }), '2026-11-27');
+// Yahoo's finished lineups: every past day without a final copy, back to the first recorded day; a tried day goes to the back, 12 hours apart
+assert.deepEqual(plainList(finishedLineupDates('2026-11-30', { '2026-11-25': { final: true }, '2026-11-28': { final: true }, '2026-11-29': { final: false } }, {}, fixed)), ['2026-11-29', '2026-11-27', '2026-11-26']);
+assert.deepEqual(plainList(finishedLineupDates('2026-11-30', { '2026-11-25': { final: true }, '2026-11-28': { final: true } }, { '2026-11-29': fixed - 13 * 3600e3, '2026-11-27': fixed - 3600e3 }, fixed)), ['2026-11-26', '2026-11-29']);
+// player results: any recorded day that is over and has none, whether or not its final lineup is in yet; 42 days back
+assert.deepEqual(plainList(dailyResultDates('2026-11-30', daily, fixed)), ['2026-11-29', '2026-11-28', '2026-11-27', '2026-11-26']);
+assert.deepEqual(plainList(dailyResultDates('2026-11-30', { ...daily, pjdayTries: { '2026-11-29': fixed - 14 * 3600e3, '2026-11-28': fixed - 20 * 3600e3 } }, fixed)), ['2026-11-27', '2026-11-26', '2026-11-28', '2026-11-29'], 'two failing days never starve the older ones');
+assert.deepEqual(plainList(dailyResultDates('2026-11-30', daily, Date.parse('2026-11-30T05:00:00Z'))).includes('2026-11-29'), false, 'last night is not over yet at midnight New York time');
 (async () => {
   await dailyPlayerResults(daily, () => {});
-  assert.deepEqual(fetches, [['2026-11-28', '2026-11-28']]);
-  assert.equal(writes['pjday:2026-11-28'].by.Player[1], 12);
+  assert.deepEqual(fetches.map(f => f[0]), ['2026-11-29', '2026-11-28', '2026-11-27'], 'three days a pass');
+  assert.equal(writes['pjday:2026-11-28'].by.Player[1], 12); assert.deepEqual(Object.keys(writes.pjdayTries), []);
   await dailyPlayerResults({ ...daily, ...writes }, () => {});
-  assert.equal(fetches.length, 1);
-  console.log('Daily history uses finished dates, skips previews, and limits data requests');
+  assert.equal(fetches.length, 3, 'not again within the hour');
+  // an empty page: a day without games only when none of your players had one
+  result = {}; const w2 = {}; Object.keys(writes).forEach(k => delete writes[k]); await dailyPlayerResults({ 'ylu:1': { '2026-11-28': { final: true, rows: [{ hasGame: true }] }, '2026-11-27': { final: true, rows: [{ hasGame: false }] } } }, () => {}); Object.assign(w2, writes);
+  assert.ok(!w2['pjday:2026-11-28'] && w2.pjdayTries['2026-11-28'], 'kept for another try'); assert.deepEqual(Object.keys(w2['pjday:2026-11-27'].by), []);
+  assert.equal(weekGaps({ teams: { 1: { st: { p: 900, r: 1 } }, 2: { st: { r: 2 } } } }), 1); assert.equal(weekGaps({ teams: { 1: { st: { p: 900, 'ft%': 0.8 } }, 2: { st: { p: 1, ft: 4, fta: 5 } } } }), 2);
+  console.log('Finished days are caught up newest first, failures wait, and an empty page never stands for missing results');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
 const openStart = source.indexOf('  function bbmBoard(');

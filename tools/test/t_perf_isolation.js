@@ -10,7 +10,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
 
 // ---- A31: request and action calls in the live files are exactly as released in 9.4.0 (counted from the 9.4.0 commit) ----
 { const BASE = {
-    'sync.js': { 'fetch(': 2, 'req(': 32, /* +2 in 9.8.0: Yahoo's older transactions pages, a closed offer's page; +1: Yahoo's ranks by period */ 'bbmGet(': 7, /* +1 in 9.11.1: Matchup Monster reopened when a read comes back for the wrong teams */ 'postAt(': 46, 'yCmd': 1, 'tabs.create(': 0, 'XMLHttpRequest': 0, 'setTimeout(': 3 },
+    'sync.js': { 'fetch(': 2, 'req(': 32, /* +2 in 9.8.0: Yahoo's older transactions pages, a closed offer's page; +1: Yahoo's ranks by period */ 'bbmGet(': 7, /* +1 in 9.11.1: Matchup Monster reopened when a read comes back for the wrong teams */ 'postAt(': 49, /* +3 on 16 Dec (owner approved the scoring repair): player results read with another league's columns, then your league put back */ 'yCmd': 1, 'tabs.create(': 0, 'XMLHttpRequest': 0, 'setTimeout(': 3 },
     'bg.js': { 'fetch(': 4, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 1, 'XMLHttpRequest': 0, 'alarms.create': 2, 'periodInMinutes': 2, 'setInterval(': 2, 'setTimeout(': 3 },
     'season.js': { 'fetch(': 4, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 9, 'tabs.create(': 2, 'XMLHttpRequest': 0 },
     'desk.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },

@@ -135,8 +135,10 @@ function reconcile(docs, opt) { opt = opt || {}; const latest = d => d.revs[d.re
       const near = e => { const d0 = dayOf(e.at); const gap = dd(g.listedDate, d0); return gap >= -1 && gap <= 3 && e.at <= latest; }; // never a click after Yahoo already listed it
       const cand = clicks.filter(e => e.p.apid === String(add.pid) && near(e) && !used.has(e.key));
       const sels = sel.filter(e => e.p.apid === String(add.pid) && near(e));
-      const drops = [...new Set(sels.map(e => e.p.dpid || 'none'))];
-      const selConf = drops.length === 1 ? drops[0] : drops.length ? 'several' : null;
+      // Yahoo's add page first shows no drop, then the one you choose: the empty step isn't a second choice (16 Dec: every pickup made
+      // with a drop was set aside as unclear). Several real drops shown: the one Yahoo confirmed settles it, else it stays unclear.
+      const picked = [...new Set(sels.map(e => e.p.dpid).filter(Boolean).map(String))];
+      const selConf = !sels.length ? null : !picked.length ? (drop ? null : 'none') : picked.length === 1 ? picked[0] : drop && picked.includes(String(drop.pid)) ? String(drop.pid) : 'several';
       const eff = (lineups.find(l => l.date >= g.listedDate && l.rows.some(r => String(r.pid) === String(add.pid))) || {}).date || null;
       // pre-action exposure only when shown before the earliest moment it can have happened; shown after the latest = retrospective
       // (an association in the journal, never influence); in between = timing unresolved

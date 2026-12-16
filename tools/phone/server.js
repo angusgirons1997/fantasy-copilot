@@ -4,6 +4,7 @@
 // node tools/phone/server.js   (started at login by the Startup folder entry; see CLAUDE.md "Phone page")
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
+const CHECKS = require('../checks.js');
 const PORT = 8770, FF = path.join(__dirname, '..', '..', 'firefox'), SHIM = path.join(__dirname, 'shim.js');
 const DIR = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'fantasy-copilot'), STORE = path.join(DIR, 'phone-store.json');
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' };
@@ -32,7 +33,7 @@ function handle(q, r) {
     const parts = []; q.on('data', c => parts.push(c)); q.on('end', () => {
       try { const j = JSON.parse(Buffer.concat(parts).toString('utf8')); if (!j || typeof j.store !== 'object') throw new Error('no store');
         Object.keys(j.store).forEach(k => { if (SECRET.test(k)) delete j.store[k]; });
-        fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STORE + '.tmp', JSON.stringify(j)); fs.renameSync(STORE + '.tmp', STORE); send(200, 'ok');
+        fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STORE + '.tmp', JSON.stringify(j)); fs.renameSync(STORE + '.tmp', STORE); send(200, JSON.stringify({ ok: true, checks: CHECKS.summary(CHECKS.status()) }), TYPE.json); // the add-on warns when a check failed or never ran
       } catch (e) { send(400, 'bad copy'); } });
     return;
   }
@@ -92,5 +93,9 @@ function keepFirefox() {
   }), 150e3);
 }
 
-if (require.main === module) { http.createServer(handle).listen(PORT, '127.0.0.1', () => console.log('phone page on http://127.0.0.1:' + PORT)); if (process.platform === 'win32') keepFirefox(); }
+// the daily checks (tools/checks.js), from 7 am whenever the PC is on; in a separate process so the phone page never waits
+function dailyChecks() { const { spawn } = require('child_process'); let busy = false; const go = () => { if (busy || !CHECKS.due(Date.now(), CHECKS.status())) return; busy = true;
+    const p = spawn(process.execPath, [path.join(__dirname, '..', 'checks.js')], { stdio: 'ignore', windowsHide: true }); p.on('error', () => { busy = false; }); p.on('exit', () => { busy = false; }); }; setTimeout(go, 5 * 60e3); setInterval(go, 10 * 60e3); }
+
+if (require.main === module) { http.createServer(handle).listen(PORT, '127.0.0.1', () => console.log('phone page on http://127.0.0.1:' + PORT)); dailyChecks(); if (process.platform === 'win32') keepFirefox(); }
 module.exports = { handle, PORT, STORE };

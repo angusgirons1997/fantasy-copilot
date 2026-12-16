@@ -39,7 +39,12 @@
   browser.notifications.onClicked.addListener(id => { if (SIGNIN[id]) browser.tabs.create({ url: SIGNIN[id] }); });
   // phone page (tools/phone/server.js on this PC): a copy without sign-in data every 5 minutes; nothing listening, nothing happens
   const toPhone = () => L.get(null).then(a => fetch('http://127.0.0.1:8770/store', { method: 'POST', body: JSON.stringify({ at: new Date().toISOString(),
-    store: Object.fromEntries(Object.entries(a).filter(([k]) => !/auth|pass|token|secret|cookie|cred/i.test(k))) }) })).catch(() => {});
+    store: Object.fromEntries(Object.entries(a).filter(([k]) => !/auth|pass|token|secret|cookie|cred/i.test(k))) }) })).then(r => r.json()).then(j => j && j.checks ? L.set({ pcchecks: j.checks }) : null).catch(() => {});
+  // the PC's own daily checks (tools/checks.js, 16 Dec): one notification a day when one failed or none finished for a day and a half.
+  // The first hour after Firefox opens is left alone, so a PC that was off can catch up first.
+  const warnChecks = () => L.get(['pcchecks', 'pcchecksSaid']).then(st => { const c = st.pcchecks; if (!c || performance.now() < 3600e3) return; const day = new Date().toDateString(); if (st.pcchecksSaid === day) return;
+    const late = Date.now() - (c.at || c.since || 0) > 36 * 3600e3; if (c.ok && !late) return; L.set({ pcchecksSaid: day });
+    window.NOTIFY('pc-checks', late ? 'Sixth Man: the daily checks haven\'t run' : 'Sixth Man: a daily check failed', late ? 'No check has finished on this PC since ' + (c.at ? new Date(c.at).toLocaleDateString() : 'they were set up') + '. Restart the PC, or ask Claude to look.' : (c.failed || []).join(', ') + '. Ask Claude to look at the daily check.'); }).catch(() => {});
   // Trade Monster asks queued on the phone page: collected every 5 seconds from this PC's phone server, answered one at a time
   // (Analyze Trade on Basketball Monster, the same call the panel makes), the answer posted back. Nothing queued, nothing loaded.
   let asking = false;
@@ -48,12 +53,12 @@
       for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop, window.SYNC.RANGES.includes(a.pkey) ? a.pkey : null); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
-  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
+  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); warnChecks(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
   // Performance phase (owner, 9 Dec): once a week, Monday from 9 am New York time, a reminder to note your own pick before opening
   // Pickups (Season → Performance). One notification a week; nothing else happens.
   function remindOwnPick() { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
     if (p.weekday !== 'Mon' || +p.hour < 9 || !window.NOTIFY) return; const d = p.year + '-' + p.month + '-' + p.day;
-    browser.storage.local.get('perfRemind').then(st => { if (st.perfRemind === d) return; browser.storage.local.set({ perfRemind: d }); window.NOTIFY('perf-own-pick', 'Sixth Man: your own pick this week', 'Before you open Pickups, note the move you would make yourself: Season, Performance, Start this week’s own pick.'); }).catch(() => {}); }
+    browser.storage.local.get('perfRemind').then(st => { if (st.perfRemind === d) return; browser.storage.local.set({ perfRemind: d }); window.NOTIFY('perf-own-pick', 'Sixth Man: your own pick this week', 'Open Sixth Man on this computer: it asks for your pick before it shows its own.'); }).catch(() => {}); }
   browser.runtime.onStartup.addListener(() => setTimeout(() => run(false, { now: true }), 20e3));
   // if the add-on's storage was emptied, put back your leagues and settings from the safety copy and sync straight away
   if (window.KEEP) window.KEEP.restore().then(r => { if (r) setTimeout(() => run(false, { now: true }), 3000); else window.KEEP.backup(); });

@@ -61,6 +61,11 @@ const shown = (B, surface) => J.onShown({ lid: '100', surface: surface || 'picku
     await AR.put([tx('y11', 'add', '2026-12-10', 640)]); R = J.reconcile(await AR.all());
     assert.ok(R.ambiguous.some(a => a.add && a.add.pid === 'y11' && a.status === 'unknown'), 'ambiguous stays unknown');
     assert.ok(!R.decisions.some(d => d.add && d.add.pid === 'y11'), 'and is not counted as executed');
+    // Yahoo's add page before a drop is ticked isn't a second choice; two drops tried and Yahoo's own list says which went through (16 Dec)
+    J.onYahooPage({ kind: 'add', lid, apid: 'y20', dpid: null, stage: 'choose' }); tick(1000); J.onYahooPage({ kind: 'add', lid, apid: 'y20', dpid: 'y2', stage: 'confirm' }); await J.flush();
+    await AR.put([tx('y20', 'add', '2026-12-10', 645)]); R = J.reconcile(await AR.all()); assert.ok(R.decisions.some(d => d.add && d.add.pid === 'y20' && d.status === 'executed'), 'no drop yet, then one: matched');
+    J.onYahooPage({ kind: 'add', lid, apid: 'y21', dpid: 'y1', stage: 'confirm' }); tick(1000); J.onYahooPage({ kind: 'add', lid, apid: 'y21', dpid: 'y3', stage: 'confirm' }); await J.flush();
+    await AR.put([tx('y21', 'add', '2026-12-10', 647), tx('y3', 'drop', '2026-12-10', 647)]); R = J.reconcile(await AR.all()); { const d = R.decisions.find(q => q.add && q.add.pid === 'y21'); assert.ok(d && d.drop.pid === 'y3', 'the drop Yahoo lists decides'); }
     // a selection on Yahoo with a different drop from the one executed = modified
     J.onClick(lid, { apid: 'y12' }); J.onYahooPage({ kind: 'add', lid, apid: 'y12', dpid: 'y2', stage: 'confirm' }); await J.flush();
     await AR.put([tx('y12', 'add', '2026-12-10', 650), tx('y1', 'drop', '2026-12-10', 650)]); R = J.reconcile(await AR.all());

@@ -26,11 +26,13 @@ function catsFromRules(rules) { if (!rules) return { keys: [], unsupported: ['no
   ab.forEach(a => ABBR[a] ? keys.push(ABBR[a]) : unsupported.push(a)); return { keys, unsupported: ab.length ? unsupported : ['no-categories-read'] }; }
 
 // ---- a day's results: name -> [g,p,3,r,a,s,b,fg,fga,ft,fta,to]; double-doubles only from a one-game line (a per-game event) ----
-function dayIndex(by) { const idx = new Map(), dup = new Set(); Object.entries(by || {}).forEach(([n, v]) => { const k = NM.key(n); if (idx.has(k)) dup.add(k); idx.set(k, v); }); dup.forEach(k => idx.set(k, 'ambiguous')); return idx; }
+// (results read before 16 Dec kept Basketball Monster's "fouls" mark in the name: taken off here)
+function dayIndex(by) { const idx = new Map(), dup = new Set(); Object.entries(by || {}).forEach(([n, v]) => { const k = NM.key(n.replace(/\s+fouls$/, '')); if (idx.has(k)) dup.add(k); idx.set(k, v); }); dup.forEach(k => idx.set(k, 'ambiguous')); return idx; }
+// a column Basketball Monster did not show stays unknown (null), never 0
 function lineOf(idx, name) { if (!idx) return { status: 'no-results' }; const v = idx.get(NM.key(name)); if (v === undefined) return { status: 'absent' }; if (v === 'ambiguous') return { status: 'ambiguous' };
-  const o = {}; COLS.forEach((c, i) => { o[c] = +v[i] || 0; }); o['2d'] = o.g === 1 ? ([o.p, o.r, o.a, o.s, o.b].filter(x => x >= 10).length >= 2 ? 1 : 0) : o.g === 0 ? 0 : null; return { status: 'ok', line: o }; }
+  const o = {}; COLS.forEach((c, i) => { o[c] = v[i] === null ? null : +v[i] || 0; }); o['2d'] = o.g === 1 ? ([o.p, o.r, o.a, o.s, o.b].filter(x => x >= 10).length >= 2 ? 1 : 0) : o.g === 0 ? 0 : null; return { status: 'ok', line: o }; }
 const zero = () => Object.fromEntries(COLS.concat(['2d']).map(c => [c, 0]));
-const addTo = (t, l, s) => { Object.keys(t).forEach(c => { if (t[c] == null) return; if (l[c] == null) { if ((s || 1) && c === '2d') t[c] = null; return; } t[c] += (s || 1) * l[c]; }); return t; };
+const addTo = (t, l, s) => { Object.keys(t).forEach(c => { if (t[c] == null) return; if (l[c] == null) { if (c in l) t[c] = null; return; } t[c] += (s || 1) * l[c]; }); return t; };
 
 // ---- build one league's timeline from archive documents ----
 function timeline(docs, lid, opt) { opt = opt || {}; const latest = d => d.revs[d.revs.length - 1]; const of = (t, l) => docs.filter(d => d.type === t && (l === null ? !d.lid : d.lid === l));
@@ -42,18 +44,40 @@ function timeline(docs, lid, opt) { opt = opt || {}; const latest = d => d.revs[
   // roster read of a known week. Never assumed to be Monday-Sunday.
   const weekDates = Object.assign({}, opt.weekDates || {});
   rosters.forEach(r => { if (r.week && r.weekStart && r.weekEnd && !weekDates[r.week]) weekDates[r.week] = { start: r.weekStart, end: r.weekEnd, source: 'yahoo' }; });
+  // the daily log of Yahoo's week number (15 Dec): a week whose first and last days are both bounded by the weeks either side is
+  // Yahoo's own matchup, two-week matchups included. Days the log has fix which week they belong to: a Matchup Monster week (always
+  // Monday to Sunday) is never used for a week the log contradicts.
+  const wlog = {}; of('legacyadvice', lid).forEach(d => { const e = latest(d).payload; if (e && e.day && e.week) wlog[e.day] = +e.week; }); rosters.forEach(r => { if (r.week) wlog[r.date] = +r.week; }); of('weeklog', lid).forEach(d => Object.assign(wlog, latest(d).payload.days || {}));
+  [...new Set(Object.values(wlog))].forEach(w => { if (weekDates[w]) return; const ds = Object.keys(wlog).filter(d => wlog[d] === w).sort(); const s = ds[0], e = ds[ds.length - 1];
+    if (wlog[addDay(s, -1)] === w - 1 && wlog[addDay(e, 1)] === w + 1) weekDates[w] = { start: s, end: e, source: 'yahoo-week-log' }; });
+  // a matchup period is whole Monday-to-Sunday weeks: each logged week covers the calendar weeks its logged days fall in. One calendar
+  // week left over between two logged matchups belongs to the two-week one, the one with clearly more games played league-wide (16 Dec:
+  // the 30 Nov to 13 Dec matchup was dated as one week, which moved the weeks before it). Not clear = left undated.
+  const mon = d => addDay(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7)); const span = {};
+  Object.keys(wlog).sort().forEach(d => { const s = span[wlog[d]] = span[wlog[d]] || { start: mon(d) }; s.end = addDay(mon(d), 6); });
+  const played = w => { const T = Object.values((matchups[w] || {}).teams || {}); return matchups[w] && T.length && T.every(t => t.games && t.games.total) ? T.reduce((n, t) => n + t.games.total, 0) : null; };
+  // a matchup with no logged day, between two logged ones: it fills a one-week gap; a two-week gap is its own only when it clearly has
+  // more games than both sides; otherwise it and its neighbours' open ends stay undated
+  Object.keys(span).map(Number).forEach(w => { const a = span[w], b = span[w + 2]; if (span[w + 1] || !b || a.end >= b.start) return; const gap = days(a.end, b.start).length - 2, m = played(w + 1), x = played(w), y = played(w + 2);
+    if (gap === 7 || gap === 14 && m && x && y && m > x * 1.25 && m > y * 1.25) span[w + 1] = { start: addDay(a.end, 1), end: addDay(b.start, -1), by: gap === 14 ? 'games' : null }; else { span[w + 1] = { open: true, start: addDay(a.end, 1), end: addDay(b.start, -1) }; a.open = true; b.open = true; } });
+  Object.keys(span).map(Number).sort((a, b) => a - b).forEach(w => { const a = span[w], b = span[w + 1]; if (!b || a.end >= b.start) return; const gap = days(a.end, b.start).length - 2; if (!gap) return;
+    const x = played(w), y = played(w + 1); if (gap === 7 && x && y && x > y * 1.25) { a.end = addDay(b.start, -1); a.by = 'games'; } else if (gap === 7 && x && y && y > x * 1.25) { b.start = addDay(a.end, 1); b.by = 'games'; } else { a.open = true; b.open = true; } });
+  Object.keys(span).forEach(w => { const s = span[w]; if (!weekDates[w] && !s.open) weekDates[w] = { start: s.start, end: s.end, source: s.by ? 'yahoo-week-number-and-games' : span[+w - 1] ? 'yahoo-week-number' : 'yahoo-week-number-start-assumed' }; });
+  const fits = (w, p) => Object.keys(wlog).every(d => (d >= p.start && d <= p.end) ? wlog[d] === w : wlog[d] !== w);
   of('mmforecast', lid).forEach(d => { const p = latest(d).payload; if (!p.start || !p.end) return; const r = rosters.find(x => x.week && x.date >= p.start && x.date <= p.end);
-    if (r && !weekDates[r.week]) weekDates[r.week] = { start: p.start, end: p.end, source: 'matchup-monster-week-with-yahoo-week' }; });
+    if (r && !weekDates[r.week] && fits(r.week, p)) weekDates[r.week] = { start: p.start, end: p.end, source: 'matchup-monster-week-with-yahoo-week' }; });
   // Yahoo's matchup periods are back to back: a Matchup Monster week ending the day before a dated week starts is the week before it,
   // one starting the day after a dated week ends is the week after (chained only from weeks dated as above)
   const mmW = of('mmforecast', lid).map(d => latest(d).payload).filter(p => p.start && p.end); let grew = true;
-  while (grew) { grew = false; Object.keys(weekDates).map(Number).forEach(w => { const W = weekDates[w];
+  const dated = w => !weekDates[w] && !(span[w] && span[w].open); while (grew) { grew = false; Object.keys(weekDates).map(Number).forEach(w => { const W = weekDates[w];
     const b = mmW.find(p => p.end === addDay(W.start, -1)), n = mmW.find(p => p.start === addDay(W.end, 1));
-    if (b && w > 1 && !weekDates[w - 1]) { weekDates[w - 1] = { start: b.start, end: b.end, source: 'matchup-monster-week-contiguous' }; grew = true; }
-    if (n && !weekDates[w + 1]) { weekDates[w + 1] = { start: n.start, end: n.end, source: 'matchup-monster-week-contiguous' }; grew = true; } }); }
+    if (b && w > 1 && dated(w - 1) && fits(w - 1, b)) { weekDates[w - 1] = { start: b.start, end: b.end, source: 'matchup-monster-week-contiguous' }; grew = true; }
+    if (n && dated(w + 1) && fits(w + 1, n)) { weekDates[w + 1] = { start: n.start, end: n.end, source: 'matchup-monster-week-contiguous' }; grew = true; } }); }
   const lineups = {}; of('lineup', lid).forEach(d => { const fin = d.revs.filter(e => e.payload.final); const e = fin.length ? fin[fin.length - 1] : latest(d); lineups[d.key] = { final: !!e.payload.final, rows: e.payload.rows, empty: e.payload.empty || [], revs: d.revs.map(x => x.payload) }; });
   const stats = {}; of('daystats', null).forEach(d => { stats[d.key] = dayIndex(latest(d).payload.by); });
   const schedDoc = of('nbaschedule', null)[0]; const sched = {}; if (schedDoc) Object.entries(latest(schedDoc).payload.by || {}).forEach(([t, L]) => { sched[t] = new Set(L); });
+  // the schedule and Yahoo write some teams differently (PHO / PHX, NOR / NOP): the same games under both, or their players could never be scored (16 Dec)
+  [['PHO', 'PHX'], ['NOR', 'NOP'], ['GS', 'GSW'], ['SA', 'SAS'], ['NY', 'NYK'], ['UTAH', 'UTA']].forEach(([a, b]) => { if (sched[a] && !sched[b]) sched[b] = sched[a]; else if (sched[b] && !sched[a]) sched[a] = sched[b]; });
   const settings = (of('ownersettings', lid)[0] && latest(of('ownersettings', lid)[0]).payload) || null;
   return { lid, tid: tid ? String(tid) : null, cats: cats.keys, unsupported: cats.unsupported, matchups, weekDates, lineups, stats, sched, hasSched: !!schedDoc, rosters, settings }; }
 const weekOf = (tl, date) => { const w = Object.entries(tl.weekDates).find(([, x]) => x.start <= date && x.end >= date); return w ? +w[0] : null; };
@@ -67,22 +91,23 @@ function actualTotals(tl, week) { const W = tl.weekDates[week]; if (!W) return {
   return { tot, starts, miss, complete: !miss.lineup.length && !miss.results.length && !miss.ambiguous.length }; }
 function reconcileWeek(tl, week) { const m = tl.matchups[week]; if (!m) return { status: 'unscoreable', reason: 'no-official-matchup' }; const off = (m.teams[tl.tid] || {}).st; if (!off) return { status: 'unscoreable', reason: 'no-official-totals' };
   const A = actualTotals(tl, week); if (!A.complete) return { status: 'incomplete', reason: A.reason || 'missing-days', miss: A.miss };
-  const P = prims(tl.cats).filter(p => off[p] != null); const diffs = P.filter(p => A.tot[p] == null || Math.abs(A.tot[p] - off[p]) > 1e-9).map(p => ({ prim: p, replay: A.tot[p], official: off[p] }));
+  const est = off.est || []; const P = prims(tl.cats).filter(p => off[p] != null && !est.includes(p)); const diffs = P.filter(p => A.tot[p] == null || Math.abs(A.tot[p] - off[p]) > 1e-9).map(p => ({ prim: p, replay: A.tot[p], official: off[p] }));
   return { status: diffs.length ? 'mismatch' : 'exact', diffs, checked: P, absentTreatedAsDidNotPlay: A.miss.absentActive.length, starts: A.starts }; }
 
 // ---- scoring: one side's totals against the observed opponent's, per category (lower turnovers win; ratios from makes/attempts) ----
-function catValue(st, c) { if (!st) return null; if (RATIO[c]) { const [m, a] = RATIO[c]; if (st[m] == null || st[a] == null) return st[c] != null && st[m] == null ? st[c] : null; return st[a] > 0 ? st[m] / st[a] : null; } return st[c] != null ? st[c] : null; }
+function catValue(st, c) { if (!st) return null; if (RATIO[c]) { const [m, a] = RATIO[c]; if (st.est && st.est.includes(a) && st[c] != null) return st[c]; if (st[m] == null || st[a] == null) return st[c] != null && st[m] == null ? st[c] : null; return st[a] > 0 ? st[m] / st[a] : null; } return st[c] != null ? st[c] : null; }
 function score(me, opp, cats, opt) { opt = opt || {}; const per = {}; let w = 0, l = 0, t = 0; const unscoreable = [];
   cats.forEach(c => { const a = catValue(me, c), b = catValue(opp, c);
     if (a == null || b == null) { unscoreable.push(c + (RATIO[c] && me && me[RATIO[c][1]] === 0 ? ':zero-attempts-rule-unverified' : '')); return; }
     const res = a === b ? 'T' : (LOWER.has(c) ? a < b : a > b) ? 'W' : 'L'; res === 'W' ? w++ : res === 'L' ? l++ : t++;
     // Yahoo shows percentages to 3 decimals; its comparison precision is not verified, so a result that rounding would change is flagged
     const r3 = x => Math.round(x * 1000) / 1000; const sensitive = !!RATIO[c] && res !== (r3(a) === r3(b) ? 'T' : (r3(a) > r3(b) ? 'W' : 'L'));
-    per[c] = { res, me: a, opp: b, sensitive }; });
+    per[c] = { res, me: a, opp: b, sensitive, reconstructed: !!RATIO[c] && [me, opp].some(x => x && (x.recon || []).concat(x.est || []).includes(RATIO[c][1])) }; });
   return { w, l, t, points: w + 0.5 * t, per, unscoreable, complete: !unscoreable.length && !(opt.unsupported || []).length }; }
-const withDelta = (st, delta) => { const o = Object.assign({}, st); Object.entries(delta).forEach(([c, v]) => { if (c === 'g') return; if (o[c] == null) return; o[c] = v == null ? null : o[c] + v; });
+// a change on top of estimated attempts can only be worked out from them: the category is marked reconstructed, never exact
+const withDelta = (st, delta) => { const o = Object.assign({}, st); if (o.est) { const moved = o.est.filter(a => Object.keys(RATIO).some(c => RATIO[c][1] === a && (delta[a] || delta[RATIO[c][0]]))); if (moved.length) { o.est = o.est.filter(a => !moved.includes(a)); o.recon = (o.recon || []).concat(moved); } } Object.entries(delta).forEach(([c, v]) => { if (c === 'g') return; if (o[c] == null) return; o[c] = v == null ? null : o[c] + v; });
   Object.keys(RATIO).forEach(c => { if (o[c] != null && o[RATIO[c][0]] != null && o[RATIO[c][1]] != null) delete o[c]; }); return o; };
-const official = st => { const o = Object.assign({}, st); Object.keys(RATIO).forEach(c => { if (o[RATIO[c][0]] != null && o[RATIO[c][1]] != null) delete o[c]; }); return o; };
+const official = st => { const o = Object.assign({}, st); Object.keys(RATIO).forEach(c => { if (o[RATIO[c][0]] != null && o[RATIO[c][1]] != null && !(o.est && o.est.includes(RATIO[c][1]))) delete o[c]; }); return o; };
 
 // ---- the counterfactual lineup policy (substitute-and-fill-v1). For each day, on Yahoo's final lineup:
 //   1 a removed player's active line comes out; his spot is freed
@@ -107,7 +132,9 @@ function substitute(tl, out, ins, opt) { opt = opt || {}; // opt.fill false: no 
     const open = freed.map(s => ({ slot: s, freed: true })).concat(rows.filter(r => !gone.has(r) && isActive(r.slot) && !r.hasGame).map(r => ({ slot: r.slot, freed: false, over: r }))).concat((L.empty || []).filter(isActive).map(s => ({ slot: s, freed: false })));
     n.forEach(h => { const own = rows.find(r => same(r, h)); if (own && !h.move) { flags.push(d + ':inserted-already-on-roster'); return; }
       if (own) { if (!own.hasGame) return; gone.add(own); } // a move: his own benched row comes out of the bench (his bench game was never counted)
-      const S = own ? { has: () => true } : tl.sched[h.team]; if (!S) { complete = false; flags.push(d + ':schedule-unknown-for-' + (h.team || '?')); return; } if (!S.has(d)) return;
+      const S = own ? { has: () => true } : tl.sched[h.team]; if (!S) { complete = false; flags.push(d + ':schedule-unknown-for-' + (h.team || '?')); return; }
+      // the bundled schedule has no NBA Cup knockout games: a day he has a result on is a day his team played
+      if (!S.has(d)) { const q = lineOf(idx, h.name); if (!(q.status === 'ok' && q.line.g > 0)) return; flags.push(d + ':game-missing-from-schedule'); }
       if (hardOut(h.inj)) { day.inserted.push(h.name + ' out at decision'); return; }
       const elig = h.elig && h.elig.length ? h.elig : ['Util']; if (!(h.elig && h.elig.length)) flags.push(d + ':eligibility-unknown-util-only');
       const i = open.findIndex(s => s.freed && elig.includes(s.slot)); const j = i >= 0 ? i : open.findIndex(s => elig.includes(s.slot));
@@ -287,7 +314,7 @@ function evaluateTrade(tl, tr, opt) { opt = opt || {}; const asOf = opt.asOf || 
   base.status = base.weeks.length ? (base.weeks.every(x => x.status === 'complete') ? 'complete-to-date' : 'partial') : 'pending'; base.longHorizonVerdict = 'none before the rest of the season is observed';
   return base; }
 
-const R = { withDelta, official, POLICY, COLS, catsFromRules, dayIndex, lineOf, timeline, weekOf, actualTotals, reconcileWeek, catValue, score, substitute, knownBefore, evaluatePickup, evaluateSuggestion, evaluateJoint, evaluateChain, lineupStats, lineupEffect, lineupExecution, tradeLedger, evaluateTrade, addDay, days, isActive, hardOut };
+const R = { same, scoreWeek, rosterChange, withDelta, official, POLICY, COLS, catsFromRules, dayIndex, lineOf, timeline, weekOf, actualTotals, reconcileWeek, catValue, score, substitute, knownBefore, evaluatePickup, evaluateSuggestion, evaluateJoint, evaluateChain, lineupStats, lineupEffect, lineupExecution, tradeLedger, evaluateTrade, addDay, days, isActive, hardOut };
 if (typeof module !== 'undefined' && module.exports) module.exports = R;
 root.REPLAY = R;
 })(typeof window !== 'undefined' ? window : globalThis);

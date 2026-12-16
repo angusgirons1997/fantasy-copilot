@@ -40,6 +40,7 @@ function auditPairs(docs, lid, opt) { opt = opt || {}; const tl = R.timeline(doc
   const rows = Object.entries(sit).map(([id, s]) => { const pre = s.unaided || s.manualbbm; const base = { situation: id, comparator: s.unaided ? 'owner-unaided' : s.manualbbm ? 'manual-bbm' : null };
     if (!pre) return Object.assign(base, { status: 'unavailable', reason: 'no-unaided-record' });
     if (!s.reveal) return Object.assign(base, { status: 'unscoreable', reason: 'reveal-time-unrecorded' });
+    if (pre.blind === false) return Object.assign(base, { status: 'excluded', reason: 'entered-after-seeing-the-suggestion' });
     if (!(pre.at < s.reveal.at)) return Object.assign(base, { status: 'excluded', reason: 'recorded-after-reveal' });
     if (!s.assisted) return Object.assign(base, { status: 'pending', reason: 'assisted-choice-unrecorded' });
     const time = pre.elapsedSec != null && s.assisted.elapsedSec != null ? pre.elapsedSec - s.assisted.elapsedSec : null; // C06: seconds saved
@@ -92,7 +93,47 @@ function searchGap(docs, lid) { const ev = docs.filter(d => d.type === 'event' &
     return { snapshot: a.snapshot, status: 'matched', appBestPp: app, auditBestPp: a.bestPp, gapPp: a.bestPp - app, pages: a.pages != null ? a.pages : null, minutes: a.minutes != null ? a.minutes : null, coverage: a.coverage || null }; });
   const m = rows.filter(r => r.status === 'matched'); return { status: m.length ? 'available' : 'unavailable', n: m.length, meanGapPp: mean(m.map(r => r.gapPp)), rows }; }
 
-const B = { simpleBenchmarks, auditPairs, searchEvidence, searchGap, snapshots, STALE_H };
+// ---- the weekly comparison (16 Dec): Sixth Man's pick, the owner's own pick (if noted before looking) and what the owner actually did,
+// all in the same matchup. Sixth Man's pick = the tested add/drop with Basketball Monster's highest rest-of-season gain, at or over the
+// owner's pickup bar, in the last record before the owner looked (no own pick: the first record of the week; fixed in advance). ----
+const PICK_BAR = 2; // the app's standard pickup bar, when the snapshot kept none
+function topPick(s) { const pool = s.pool || [], prot = new Set((s.protect || []).map(String)), roster = new Set((s.roster || []).map(String));
+  const ok = (s.evaluated || []).filter(e => (!pool.length || pool.includes(e[1])) && roster.has(e[0]) && !prot.has(e[0]) && (e[3] !== 'add' || e[4] === true)).sort((a, b) => b[2] - a[2])[0];
+  if (!ok) return null; const bar = s.owner && s.owner.pickBar != null ? s.owner.pickBar : PICK_BAR; return { add: who(s, ok[1]), drop: who(s, ok[0]), pp: ok[2] * 100, bar, over: ok[2] * 100 >= bar - 1e-9 }; }
+// one move (or no move) against what really happened in one matchup: the week's real moves are undone and this one made instead
+function instead(tl, X, moves, week, from) { const W = tl.weekDates[week]; if (moves.some(m => !m.effectiveDate)) return { status: 'blocked', reason: 'effective-date-unknown' };
+  const ms = moves.filter(m => m.effectiveDate <= W.end).slice().sort((a, b) => a.effectiveDate < b.effectiveDate ? -1 : 1);
+  if (X && ms.length === 1 && R.same(X.add, ms[0].add) && (X.drop && ms[0].drop ? R.same(X.drop, ms[0].drop) : !X.drop && !ms[0].drop) || !X && !ms.length) return { status: 'complete', value: 0, same: true };
+  const out = [], ins = [], had = []; for (const m of ms) { const eff = m.effectiveDate > W.start ? m.effectiveDate : W.start; const cut = R.rosterChange(tl, m.add, m.effectiveDate, true);
+    if (!(X && R.same(X.add, m.add))) out.push(Object.assign({}, m.add, { from: eff, to: cut && cut <= W.end ? R.addDay(cut, -1) : W.end })); had.push(m.add);
+    if (!m.drop || had.some(q => R.same(q, m.drop)) || X && X.drop && R.same(X.drop, m.drop)) continue; const h = R.knownBefore(tl, m.drop, m.effectiveDate); if (!h) return { status: 'blocked', reason: 'dropped-player-facts-unknown' }; ins.push(Object.assign({}, h, { from: eff, to: W.end })); }
+  if (X) { const a = from > W.start ? from : W.start; if (a > W.end) return { status: 'blocked', reason: 'after-the-matchup' };
+    if (!ms.some(m => R.same(m.add, X.add))) ins.push(Object.assign({ elig: null, inj: '' }, X.add, { from: a, to: W.end }));
+    if (X.drop && !ms.some(m => m.drop && R.same(m.drop, X.drop))) out.push(Object.assign({}, X.drop, { from: a, to: W.end })); }
+  const r = R.scoreWeek(tl, week, R.substitute(tl, out, ins)); return { status: r.status === 'complete' ? 'complete' : 'blocked', reason: r.reason || (r.reasons || [])[0] || null, flags: r.flags || [], value: r.status === 'complete' ? 0 - r.delta : null }; }
+const mondayOf = d => R.addDay(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
+function weekly(docs, lid, opt) { opt = opt || {}; const tl = R.timeline(docs, lid, opt), asOf = opt.asOf || '9999-12-31'; const J = root.JOURNAL || require('./journal.js'); const key = (root.NAMES || require('./names.js')).key;
+  const moves = (opt.decisions || J.reconcile(docs.filter(d => d.lid === lid || d.lid == null), opt).decisions).filter(d => d.lid === lid && d.add);
+  const S = docs.filter(d => d.type === 'candidates' && d.lid === lid).flatMap(d => d.revs.map(e => ({ at: e.observedAt, s: e.payload }))).filter(x => x.at != null && ((x.s.horizon || {}).used || 'ros') === 'ros').sort((a, b) => a.at - b.at);
+  const own = {}; docs.filter(d => d.type === 'event' && d.lid === lid && /^owner\|(unaided|manualbbm|reveal)\|/.test(d.key)).map(d => Object.assign({ at: latest(d).observedAt }, latest(d).payload)).sort((a, b) => a.at - b.at)
+    .forEach(e => { const m = mondayOf(nyDate(e.at)); const o = own[m] = own[m] || {}; const k = e.kind === 'owner-reveal' ? 'reveal' : 'pre'; if (!o[k]) o[k] = e; });
+  // a name the owner typed, with the team and Yahoo id the records know him by
+  const facts = {}; S.forEach(x => Object.values(x.s.players || {}).forEach(p => { if (p[0]) facts[key(p[0])] = { pid: p[2] || null, name: p[0], team: p[1] || null }; })); const full = p => p ? Object.assign({ pid: null, name: p.name, team: p.team || null }, facts[key(p.name)] || {}) : null;
+  const mondays = [...new Set(S.map(x => mondayOf(nyDate(x.at))).concat(Object.keys(own)))].sort();
+  return mondays.map(mon => { const sun = R.addDay(mon, 6), o = own[mon] || {}; const inWeek = S.filter(x => mondayOf(nyDate(x.at)) === mon); const seen = o.reveal && S.filter(x => x.at <= o.reveal.at && o.reveal.at - x.at < 48 * 3600e3).pop(); const x = seen || inWeek[0] || null;
+    const valid = !!(o.pre && o.reveal && o.pre.at < o.reveal.at && o.pre.blind !== false); const at = o.reveal ? o.reveal.at : x ? x.at : null; const from = at != null ? R.addDay(nyDate(at), 1) : mon; const week = R.weekOf(tl, from); const top = x ? topPick(x.s) : null; const pick = top && top.over ? top : null;
+    const mine = o.pre ? (o.pre.action && o.pre.action.add ? { add: full(o.pre.action.add), drop: full(o.pre.action.drop) } : null) : undefined;
+    const did = moves.filter(d => d.tx.listedDate >= (at != null ? nyDate(at) : mon) && d.tx.listedDate <= sun && !(at != null && d.window && d.window.latest < at));
+    const r = { monday: mon, week, from, pick: pick && { add: pick.add.name, drop: pick.drop ? pick.drop.name : null, pp: pick.pp }, bestPp: top ? top.pp : null, bar: top ? top.bar : null, own: mine === undefined ? null : mine ? { add: mine.add.name, drop: mine.drop ? mine.drop.name : null } : { none: true }, ownUsable: valid,
+      did: did.map(d => ({ add: d.add.name, drop: d.drop ? d.drop.name : null, date: d.tx.listedDate })), vsDid: null, vsOwn: null, ownVsDid: null };
+    const W = week && tl.weekDates[week], M = week && tl.matchups[week]; r.until = W ? W.end : null;
+    if (!x) return Object.assign(r, { status: 'blocked', reason: 'no-record-of-the-suggestion' }); if (!W) return Object.assign(r, { status: 'blocked', reason: 'matchup-dates-unknown' });
+    if (W.end > asOf || !M || !M.complete) return Object.assign(r, { status: 'waiting', reason: 'matchup-not-finished' });
+    const v = instead(tl, pick, did, week, from), u = mine === undefined || !valid ? null : instead(tl, mine, did, week, from);
+    r.vsDid = v.status === 'complete' ? v.value : null; r.ownVsDid = u && u.status === 'complete' ? u.value : null; r.vsOwn = r.vsDid != null && r.ownVsDid != null ? r.vsDid - r.ownVsDid : null;
+    const bad = v.status !== 'complete' ? v : u && u.status !== 'complete' ? u : null; return Object.assign(r, bad ? { status: 'blocked', reason: bad.reason } : { status: 'scored', reason: null }); }); }
+
+const B = { weekly, topPick, instead, simpleBenchmarks, auditPairs, searchEvidence, searchGap, snapshots, STALE_H };
 if (typeof module !== 'undefined' && module.exports) module.exports = B;
 root.BENCH = B;
 })(typeof window !== 'undefined' ? window : globalThis);

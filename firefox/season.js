@@ -800,6 +800,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (planFrom[lg] === 'bbm-rest') iss.push(['info', "Matchup Monster unavailable: planned from Basketball Monster's projections"]);
     // the sync's own self-check: a read that came back wrong (usually Yahoo or Basketball Monster changed a page) says so here
     ((ST.selftest || {}).checks || []).filter(c => !c.ok && (c.name.startsWith(lg + ': ') || !c.name.includes(': '))).forEach(c => iss.push(['bad', c.name.replace(lg + ': ', '') + " didn't read properly (" + c.info + '): using the last good copy']));
+    { const c = ST.pcchecks; if (c && (!c.ok || Date.now() - (c.at || c.since || 0) > 36 * 3600e3)) iss.push(['info', c.ok ? "The PC's daily checks haven't run" : "The PC's daily check failed: " + (c.failed || []).join(', ')]); }
     healthNow[lg] = { iss, good }; // shown in the one status line at the top (see syncBar); nothing here needs you to act
     syncBar(); return updHtml() + authHtml(); // sign-in prompts are the only status that sits in the page: they need you
   }
@@ -2377,7 +2378,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ch.ypage) { const a = ch.ypage.newValue, b = ch.ypage.oldValue; if (b && b.kind === 'add' && (!a || a.url !== b.url)) { const l = leaguesKnown().find(x => String(x.lid) === String(b.lid)); if (l) setTimeout(() => rosterNow(l.league, 'after add/drop'), 1500); } }
     if (ch.ydate && ch.ydate.newValue) { ST.ydate = ch.ydate.newValue; if (Object.keys(ch).length === 1) { render(); return; } }
     let data = false;
-    Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|perfRemind|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
+    Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|perfRemind|pcchecks|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
       if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|ypage$)/.test(k)) re = true; });
     // while the background sync is writing, the panel waits and redraws once when it finishes (not after every write)
     const bgSync = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3); const urgent = Object.keys(ch).some(k => /^(yWeek|health|ypage|yavail:|ylu:|sset:|bbmAuth)/.test(k));

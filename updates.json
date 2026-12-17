@@ -301,6 +301,10 @@
         {
           "version": "9.14.0",
           "update_link": "https://github.com/angusgirons1997/fantasy-copilot/releases/download/v9.14.0/fantasy-copilot-9.14.0.xpi"
+        },
+        {
+          "version": "9.15.0",
+          "update_link": "https://github.com/angusgirons1997/fantasy-copilot/releases/download/v9.15.0/fantasy-copilot-9.15.0.xpi"
         }
       ]
     }

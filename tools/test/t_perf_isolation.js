@@ -17,6 +17,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
     'context.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
     'yroster.js': { 'fetch(': 3, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 6, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
     'content.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
+    'autolu.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 5, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: automatic lineups, the Set lineups job only */
     'mm.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 } };
   Object.entries(BASE).forEach(([f, pats]) => { const s = src(f); Object.entries(pats).forEach(([p, c]) => assert.strictEqual(n(s, p), c, f + ': ' + p + ' calls changed since 9.4.0')); });
   // the measurement modules make no request at all, except the evidence copy to the phone server on this PC

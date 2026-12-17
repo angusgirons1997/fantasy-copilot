@@ -1020,3 +1020,17 @@ Mobile is tabled (owner). Nothing here feeds the advice.
   today who is on your bench while a spot can still change ("…is on your bench"), once per day.
 - Do this today names later days Yahoo has wrong (`lineupTodo`, `lulater`); an alert goes once dealt with or locked; a Sync that leaves lineups unset says so.
 - Test: t_outtag.
+
+## Automatic lineups (owner, 17 Dec 2026: "progress to develop automatic lineups", released as 9.14.0)
+Supersedes "lineups are never pushed without the click". Still never an add, a drop or an injured-list move.
+- `autolu.js` (background): `AUTOLU.check()` every 5 minutes, after every sync and before the news alerts. Re-reads today's Yahoo lineup while a game can still change,
+  then sets today and the later days Basketball Monster has given (its lineup under 24 h old). Both leagues, one after the other.
+- `decide` = the Roster page's rule (`resolveDay`); `t_autolu <store>` checks they agree on real data. When locked spots leave too few, the highest rest-of-season
+  value stays in (both places). An out player nobody can replace is left where he is.
+- Your own change on Yahoo stands for that day (`autolu:<lid>.days[date].man`): only an out player is replaced, until someone who was out when you changed it is cleared. Pressing
+  Set lineups ends it. A second computer's change counts as yours, so two computers never undo each other.
+- Sent through `yCmd` like the button (a background Yahoo tab, or a minimised window when no normal one is open). `yWeek.auto` marks it; the evidence archive keeps it as automatic.
+- Notifications: each change once; a refusal or a roster over its limit always shows (even with lineup notices off). Retries after 5, 10, 20, 40, then 60 minutes.
+- Settings → Lineups → "Set my lineups automatically" (`uiprefs.autolu`, per computer, on by default). Roster says it's on, the last change and days you changed.
+- Basketball Monster's lineup is read hourly and at once after a new or cleared injury tag (`bbmlu.tags`).
+- Limits: Firefox must be open and signed in on a computer that's awake. Not yet seen live. Test: t_autolu.

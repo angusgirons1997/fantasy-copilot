@@ -29,7 +29,10 @@
   let lastStep = 0;
   const step = m => { if (Date.now() - lastStep > 1500) { lastStep = Date.now(); L.set({ syncProgress: { msg: m, ts: Date.now() } }); } };
   const run = (force, opt) => window.SYNC.auto(!!force, step, Object.assign({ by: 'background', lightMin: 15 }, opt || {}))
-    .catch(e => console.error('co-pilot sync', e)).finally(() => L.set({ syncProgress: null }));
+    .catch(e => console.error('co-pilot sync', e)).finally(() => { L.set({ syncProgress: null }); autoLu(); });
+  // automatic lineups (autolu.js): every 5 minutes and after each sync. A player newly tagged out or cleared: Basketball Monster's lineup is
+  // read again at once, and the lineup looked at again after it
+  const autoLu = () => window.AUTOLU.check().then(r => { if (r && r.tagged) run(false, { now: true }); }).catch(e => console.error('automatic lineups', e));
   // cheap check (two small keys) before doing anything
   async function watch() { const o = await L.get(['nextDue', 'syncLock']); if (o.syncLock && Date.now() - o.syncLock.ts < 4 * 60e3) return; if (!o.nextDue || Date.now() >= o.nextDue) run(false); }
   browser.alarms.create('copilot-sync', { periodInMinutes: 5, delayInMinutes: 1 });
@@ -53,7 +56,7 @@
       for (const a of list) { let answer; try { answer = await window.SYNC.bbmAnalyze({ lid: a.lid, league: a.league }, a.them, a.give, a.get, a.drop, window.SYNC.RANGES.includes(a.pkey) ? a.pkey : null); } catch (e) { answer = { err: e.message || String(e) }; }
         await fetch('http://127.0.0.1:8770/answer', { method: 'POST', body: JSON.stringify({ id: a.id, answer }) }); }
     } catch (e) { /* no phone server running */ } finally { asking = false; } }, 5000);
-  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { watch(); toPhone(); warnChecks(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') window.SYNC.newsCheck().catch(e => console.error('co-pilot news', e)); });
+  browser.alarms.onAlarm.addListener(a => { if (a.name === 'copilot-sync') { autoLu(); watch(); toPhone(); warnChecks(); remindOwnPick(); if (window.EVID) window.EVID.mirror().catch(() => {}); } if (a.name === 'copilot-news') autoLu().then(() => window.SYNC.newsCheck()).catch(e => console.error('co-pilot news', e)); });
   // Performance phase (owner, 9 Dec): once a week, Monday from 9 am New York time, a reminder to note your own pick before opening
   // Pickups (Season → Performance). One notification a week; nothing else happens.
   function remindOwnPick() { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));

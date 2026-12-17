@@ -101,8 +101,8 @@ function extract(all) {
     // Basketball Monster's Analyze Trade answers (Trade Monster), as saved by the sync
     else if ((m = k.match(/^tmx:(\d+)$/)) && v && typeof v === 'object') Object.entries(v).forEach(([q, a]) => { if (a && typeof a === 'object' && a.ts) push({ type: 'tradeanswer', lid: m[1], key: q, source: 'bbm-analyze-trade', observedAt: a.ts, payload: a }); });
     else if ((m = k.match(/^plan:(.+)$/)) && v.days) { const lid = byName[m[1]] || null; push({ type: 'plan', lid, key: (v.days[0] || {}).date || 'undated', source: 'sixthman-plan', observedAt: v.ts || null, completeness: lid ? 'complete' : 'partial', payload: { days: v.days, moves: v.moves || [] } }); }
-    // a lineup Set run: what was asked and what Yahoo confirmed (owner-triggered only)
-    else if (k === 'yWeek' && v.id && v.done) push({ type: 'lineupresult', lid: v.lid || null, key: String(v.id), source: 'sixthman-set-lineups', observedAt: v.id, payload: { days: v.days || [], results: v.results || [], err: v.err || null, retry: !!v.retry } });
+    // a lineup Set run: what was asked and what Yahoo confirmed (auto: the automatic lineup, not you)
+    else if (k === 'yWeek' && v.id && v.done) push({ type: 'lineupresult', lid: v.lid || null, key: String(v.id), source: 'sixthman-set-lineups', observedAt: v.id, payload: { days: v.days || [], results: v.results || [], err: v.err || null, retry: !!v.retry && !v.auto, auto: !!v.auto } });
   });
   return out;
 }

@@ -301,8 +301,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // the plan's starters are Basketball Monster's (or Yahoo's on a day it hasn't given): kept unless out, locked players stay where they
     // are. A spot they leave free (one of them is out on Yahoo, or none fits it) goes to a benched player with a game: healthy before
     // questionable, highest Basketball Monster rest-of-season value first (its own number, as on its rankings; owner, 1 Dec: a full lineup)
-    const cands = info.filter(i => i.kind === 'locked').concat(info.filter(i => (i.kind === 'ok' || i.kind === 'doubt') && i.was === 'start'));
     const lvOf = i => { const id = MI && MI.find ? MI.find(i.name) : null; const p = id && MI.P[id]; return p && p.ros && p.ros.lv != null ? p.ros.lv : -99; };
+    const cands = info.filter(i => i.kind === 'locked').concat(info.filter(i => (i.kind === 'ok' || i.kind === 'doubt') && i.was === 'start').sort((a, b) => lvOf(b) - lvOf(a))); // when a locked spot leaves too few, the best stay in
     const fill = k => info.filter(i => i.kind === k && i.was !== 'start').sort((a, b) => lvOf(b) - lvOf(a));
     const { chosen, slotOf } = fitStarters(slots, cands.concat(fill('ok'), fill('doubt'))); const inS = new Set(chosen.map(i => i.name)); const filled = new Set(chosen.filter(i => !cands.includes(i)).map(i => i.name));
     const before = new Set(d.start.map(x => K(x.name)));
@@ -1292,12 +1292,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       ${s.addLimit != null || s.scoring ? `<div class="sub">You changed Yahoo's ${s.addLimit != null ? 'weekly adds (' + s.addLimit + ')' : ''}${s.addLimit != null && s.scoring ? ' and ' : ''}${s.scoring ? 'scoring' : ''}. <button class="lnk" id="ovClear">Use Yahoo's</button></div>` : ''}
       <div class="setft"><button class="btn ghost wide" id="setReset">Back to the defaults</button></div>`);
     // 3. which Firefox notifications this computer shows (sign-in and failed-read ones always do)
-    if (!window.PHONE_V || DESK) h += card('notify', 'Notifications', tick('nt-lineup', 'A starter is ruled out', U.notify.lineup !== false, 'With a bench player who can take his spot') + tick('nt-opp', 'My opponent adds a player', U.notify.opp !== false) + tick('nt-pick', 'Monday reminder to log my own pick', U.notify.pick !== false, 'For the Performance page') + '<div class="sub">You are always told when Yahoo or Basketball Monster signs you out.</div>');
+    if (!window.PHONE_V || DESK) h += card('lineups', 'Lineups', tick('autolu', 'Set my lineups automatically', U.autolu, 'Checks every 5 minutes while Firefox is open on this computer. Uses Basketball Monster’s lineup and swaps out anyone ruled out') + '<div class="sub">A lineup you change yourself on Yahoo stays: after that, only a player ruled out is replaced. It never adds, drops or moves anyone on the injured list.</div>');
+    if (!window.PHONE_V || DESK) h += card('notify', 'Notifications', tick('nt-lineup', 'A starter is ruled out', U.notify.lineup !== false, 'Or your lineup is changed for you') + tick('nt-opp', 'My opponent adds a player', U.notify.opp !== false) + tick('nt-pick', 'Monday reminder to log my own pick', U.notify.pick !== false, 'For the Performance page') + '<div class="sub">You are always told when Yahoo or Basketball Monster signs you out.</div>');
     h += card('conn', 'Accounts', bbmAuthHtml() + yapiHtml());
     h += fold('help', 'Help and diagnostics', `${tick('swap', "I'm Team 2 on Matchup Monster", !!s.swap, 'Only if your side and your opponent’s are the wrong way round')}${trackHtml(lg)}${diagHtml(lg, p)}`);
     return h; }
   // app-wide choices on this computer (uiprefs): the opening page and the notifications
-  const uiPrefs = () => { const u = ST.uiprefs || {}; return { start: u.start || null, notify: u.notify || {} }; };
+  const uiPrefs = () => { const u = ST.uiprefs || {}; return { start: u.start || null, notify: u.notify || {}, autolu: u.autolu !== false }; };
+  // automatic lineups (autolu.js): what the Roster page says about them
+  function autoNote(lid) { if (window.PHONE_V && !DESK) return ''; if (!uiPrefs().autolu) return 'Automatic lineups are off in Settings'; const a = ST['autolu:' + lid]; if (!a) return 'Your lineup is set automatically'; const t = usToday();
+    const man = Object.keys(a.days || {}).filter(d => d >= t && a.days[d].man).sort(), l = (a.log || []).filter(x => x.ok).slice(-1)[0];
+    return 'Your lineup is set automatically' + (man.length ? `. You changed ${man.map(d => fmtD(d).split(',')[0]).join(', ')} yourself, so only a player ruled out is replaced` : l ? `. Last change, for ${fmtD(l.date).split(',')[0]}: ${[l.in.length ? l.in.join(', ') + ' in' : '', l.out.length ? l.out.join(', ') + ' out' : ''].filter(Boolean).join(', ')}` : ''); }
   const savePrefs = o => { ST.uiprefs = Object.assign(uiPrefs(), o); browser.storage.local.set({ uiprefs: ST.uiprefs }); };
   // the league's rules as Yahoo states them: [label, value or null]; null = not read yet. On the League page (desktop) and Season → Standings (phone)
   function leagueRules(lg) { const y = yrFor(lg), sp = y && ST['ysetp:' + y.lid]; if (!sp) return null; const M = modelFor(lg), nc = M ? M.ctx.cats.length : 0, po = sp.poWeeks && sp.poWeeks.length;
@@ -1315,6 +1320,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     document.querySelectorAll('#setPane [data-uitheme]').forEach(b => b.onclick = () => { window.DESKTHEME.set(b.dataset.uitheme); render(); });
     document.querySelectorAll('#setPane [data-uistart]').forEach(b => b.onclick = () => { savePrefs({ start: b.dataset.uistart }); render(); });
     document.querySelectorAll('#setPane [data-fair]').forEach(b => b.onclick = () => set(() => { s.fairMin = { off: 0, loose: 0.6, std: null, strict: 0.9 }[b.dataset.fair]; }));
+    const al = $('autolu'); if (al) al.onchange = () => { savePrefs({ autolu: al.checked }); render(); };
     ['lineup', 'opp', 'pick'].forEach(k => { const c = $('nt-' + k); if (c) c.onchange = () => savePrefs({ notify: Object.assign({}, uiPrefs().notify, { [k]: c.checked }) }); });
     document.querySelectorAll('#setPane [data-pick]').forEach(b => b.onclick = () => { set(() => { s.pick = b.dataset.pick === 'std' ? null : b.dataset.pick; });  });
     const b9 = $('bar99'); if (b9) b9.onchange = e => set(() => { const v = Math.round(+e.target.value * 10) / 10; s.bar99 = v > 0 ? v : null; });
@@ -2242,11 +2248,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (!busy) { if (due.length) ac += `<div class="setbar"><span class="sub">Make the pickup in step 1 first (or skip it), then set the lineups.</span></div>`;
       ac += `<button class="btn setweek" id="weekB" ${y && wd.length ? '' : 'disabled'}>Set lineups for the rest of the week${pend ? ` (${pend} day${pend > 1 ? 's' : ''} to change)` : ''}</button>`;
       if (d.open && games && c.changes) ac += `<button class="btn quiet" id="dayB">Only set ${esc(fmtD(d.date))}</button>`; }
+    const auto = y ? autoNote(y.lid) : ''; if (auto && !DESK) ac += `<div class="sub">${esc(auto)}.</div>`;
     ac += `<div class="msg" id="wbmsg">${W8 && W8.err ? esc(W8.err) : wbNote ? esc(wbNote) : ''}</div>`;
     h = top + strip + `<div class="luact">${ac}</div>` + h;
     if (!DESK) h = luSheets(lg, MI, h);
     // the same week for the desktop's grid (desk.js): nothing worked out again there
-    luLast = { lg, days, slots, chk, groups, st: luSt, pend, busy, W8, due, later, t, msg: W8 && W8.err ? W8.err : wbNote, canSet: !!(y && wd.length) };
+    luLast = { auto, lg, days, slots, chk, groups, st: luSt, pend, busy, W8, due, later, t, msg: W8 && W8.err ? W8.err : wbNote, canSet: !!(y && wd.length) };
     return h;
   }
   // phone (redesign 2): every lineup row opens the player's sheet: ranks, injury details, his projections (the same table as Your players)
@@ -2391,7 +2398,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ch.ydate && ch.ydate.newValue) { ST.ydate = ch.ydate.newValue; if (Object.keys(ch).length === 1) { render(); return; } }
     let data = false;
     Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|perfRemind|pcchecks|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
-      if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|ypage$)/.test(k)) re = true; });
+      if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|autolu:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|ypage$)/.test(k)) re = true; });
     // while the background sync is writing, the panel waits and redraws once when it finishes (not after every write)
     const bgSync = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3); const urgent = Object.keys(ch).some(k => /^(yWeek|health|ypage|yavail:|ylu:|sset:|bbmAuth)/.test(k));
     if (data && bgSync && !urgent) { if (Date.now() - (window.__lastR || 0) > 20e3) window.__lastR = Date.now(); else { window.__pendR = true; re = false; } }

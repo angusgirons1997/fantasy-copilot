@@ -1262,7 +1262,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       }
       // transactions (adds this week, opponent moves), live totals, settings, the league table and trends come from Yahoo's pages
       {
-        if (y.tid && old('yoffers:' + y.lid, 0.15)) { log('trade offers'); const of = await yOffers(y); if (!of.err || !all['yoffers:' + y.lid]) await put({ ['yoffers:' + y.lid]: of });
+        if (y.tid && (mode === 'full' || old('yoffers:' + y.lid, 0.15))) { log('trade offers'); const of = await yOffers(y); if (!of.err || !all['yoffers:' + y.lid]) await put({ ['yoffers:' + y.lid]: of });
           const K = 'offlog:' + y.lid, yn = 'yr:' + y.lid, g = await ST().get([K, yn]); const lg1 = offerLog(g[K], of, (g[yn] || y).rows, Date.now());
           // an offer Yahoo no longer lists: its own page may say whether it was rejected, withdrawn or expired (asked up to three times)
           for (const e of lg1.rows.filter(e => e.state === 'closed' && !e.end && (e.endTry || 0) < 3 && e.url).slice(0, 4)) { e.endTry = (e.endTry || 0) + 1; try { const r = offerEnd(html(await req(e.url, null, 'Yahoo closed offer'))); if (r) e.end = r; } catch (x) { if (x.auth) throw x; } }
@@ -1393,10 +1393,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const fresh = news.items.filter(n => Date.now() - n.ts < 6 * 3600e3 && ALERT_RE.test(n.status || ''));
     const outOf = name => NM.pick(fresh, name) || (yflags[nk(name)] && Object.assign({ name }, yflags[nk(name)]));
     Object.keys(all).filter(k => k.startsWith('yr:')).map(k => all[k]).filter(y => y && y.rows && y.date === today && Date.now() - y.ts < 3 * 3600e3).forEach(y => {
+      // who should come in (owner, 17 Dec: the alert named Duncan Robinson, the first on the bench, with Tatum sitting there): a player Basketball
+      // Monster starts today first, then its highest rest-of-season value
+      const lu = ((all['bbmlu:' + y.lid] || {}).days || {})[today], on = lu && !lu.bad ? lu.start || [] : [], ros = Object.values(((all['bx:' + y.lid] || {}).views || {}).ros || {}).map(p => ({ name: p.n, lv: p.lv }));
+      const rank = b => (NM.pick(on, b.name) ? 1000 : 0) + ((NM.pick(ros, b.name) || {}).lv ?? -99);
+      const subs = y.rows.filter(b => b.slot === 'BN' && b.hasGame && !b.locked && !/^(O|INJ|SUSP|OUT|NA)/i.test(b.inj || '') && !outOf(b.name)).sort((a, b) => rank(b) - rank(a)); const named = [];
       y.rows.filter(s => s.slot && s.slot !== 'BN' && !/^IL/.test(s.slot) && s.hasGame && !s.locked).forEach(s => { const name = s.name; const n = outOf(name); if (!n) return; const key = today + '|' + nk(name) + '|' + (/OUT|SUSP/.test(n.status) ? 'out' : n.status); if (sent[key]) return;
-        const swap = (y.rows.find(b => b.slot === 'BN' && b.hasGame && !b.locked && !/^(O|INJ|SUSP|OUT|NA)/i.test(b.inj || '') && !outOf(b.name) && (b.elig || []).includes(s.slot)) || {}).name;
+        const swap = (subs.find(b => !named.includes(b.name) && (b.elig || []).includes(s.slot)) || {}).name; if (swap) named.push(swap);
         const msg = name + ' is ' + n.status.toLowerCase() + (n.detail ? ' (' + n.detail + ')' : '') + '. ' + (swap ? 'Start ' + swap + ' instead.' : 'Nobody on your bench can take his spot today: consider a pickup.');
-        sent[key] = Date.now(); out.push({ key, league: y.league, title: y.league + ': lineup change', msg, ts: Date.now() }); }); });
+        sent[key] = Date.now(); out.push({ key, league: y.league, title: y.league + ': lineup change', msg, ts: Date.now() }); });
+      // a healthy player Basketball Monster starts today is on your bench while a spot it would free is still open to change
+      const sit = subs.filter(b => NM.pick(on, b.name) && !named.includes(b.name)), room = (y.empty || []).length || y.rows.some(s => s.slot && s.slot !== 'BN' && !/^IL/.test(s.slot) && !s.locked && !NM.pick(on, s.name));
+      if (sit.length && room) { const key = today + '|' + sit.map(b => nk(b.name)).join('+') + '|benched'; if (!sent[key]) { const n = sit.map(b => b.name); sent[key] = Date.now();
+        out.push({ key, league: y.league, title: y.league + ': starter on your bench', msg: n.join(', ') + (n.length > 1 ? ' are healthy and play' : ' is healthy and plays') + ' today, but ' + (n.length > 1 ? 'they are' : 'he is') + ' on your bench. Open Sixth Man, Roster, and press Set lineups.', ts: Date.now() }); } } });
     if (out.length) { const recent = (all.alerts || []).filter(a => Date.now() - a.ts < 36 * 3600e3).concat(out).slice(-20); await put({ alerted: sent, alerts: recent }); out.forEach(a => { try { root.NOTIFY && root.NOTIFY(a.key, a.title, a.msg); } catch (e) {} }); }
     return out;
   }

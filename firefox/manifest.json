@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Sixth Man",
-  "version": "9.12.0",
+  "version": "9.13.0",
   "description": "Sixth Man, your fantasy basketball co-pilot: plans each Yahoo head-to-head week from Basketball Monster, syncs in the background and sets your lineups. Draft: reads Yahoo draft picks live.",
   "permissions": [
     "storage",
@@ -79,7 +79,8 @@
         "*://www.basketballmonster.com/*"
       ],
       "js": [
-        "bbmseen.js"
+        "bbmseen.js",
+        "tmopen.js"
       ],
       "run_at": "document_idle"
     }

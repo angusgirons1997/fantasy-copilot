@@ -22,6 +22,7 @@ const steps = [
   ['t_trade_done', 'node', ['tools/test/t_trade_done.js']],
   ['t_create', 'node', ['tools/test/t_create.js']],
   ['t_offers', 'node', ['tools/test/t_offers.js']],
+  ['t_outtag', 'node', ['tools/test/t_outtag.js']],
   ['t_desk', 'node', ['tools/test/t_desk.js']],
   ['t_injury_punt', 'node', ['tools/test/t_injury_punt.js']],
   ['t_league', 'node', ['tools/test/t_league.js']],

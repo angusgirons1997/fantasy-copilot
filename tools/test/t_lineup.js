@@ -1,6 +1,6 @@
 // Lineup setting, end to end: node tools/test/t_lineup.js <store export.json>
 // On a real roster (any export with yr:, bx:, ysetp:), offline, with the page's clock at the export's own time:
-//   nobody Yahoo tags out (O, INJ, SUSP, NA) is ever planned to start, on any open day
+//   nobody Yahoo tags out (O, INJ, SUSP, NA) is planned to start today, nor later unless Basketball Monster has him active that day
 //   a game-time decision (GTD) starts only into a spot no healthy player with a game can fill
 //   a player who's left your Yahoo roster is never planned to start
 //   "Set lineups": what's sent, applied as Yahoo would, only shows "Done" when no reported day still needs attention; while it runs
@@ -30,6 +30,12 @@ async function run(store, lineupDay) { const r = await render(store, { now: NOW,
   return { r, plan: pk ? r.writes[pk] : null, team, chips: [...team.querySelectorAll('.dchip')].map(b => ({ date: b.dataset.day, cls: b.className })) }; }
 const openDays = plan => plan.days.filter(d => d.open && (d.start.length || d.bench.length));
 const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n)).map(d => d.date);
+// the days a player tagged out on Yahoo starts wrongly (17 Dec 2026): today, unless his spot is locked already, and any later day Basketball
+// Monster's own lineup doesn't start him
+const NM = require(path.join(__dirname, '..', '..', 'firefox', 'names.js')) && global.NAMES || require(path.join(__dirname, '..', '..', 'firefox', 'names.js'));
+const ET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(NOW));
+const lockedIn = n => { const r = base[yk].rows.find(x => x.name === n); return !!(r && r.locked && r.slot !== 'BN'); };
+const wrong = (store, plan, n) => starts(plan, n).filter(d => { if (d <= ET) return !lockedIn(n); const b = ((store['bbmlu:' + lid] || {}).days || {})[d]; return !(b && !b.bad && NM.pick(b.start || [], n)); });
 
 (async () => {
   // ---- 1. the Yahoo side on its own ----
@@ -46,7 +52,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
   const a = await run(clone(base)); ok(a.r.errors.length === 0 && a.plan, 'the season panel renders and plans the week', a.r.errors.join('\n'));
   if (!a.plan) { console.log('\nno plan: stopping'); process.exit(1); }
   const od = openDays(a.plan); console.log(`  open days: ${od.map(d => d.date).join(', ') || 'none'} · out on Yahoo: ${outNames.join(', ') || 'nobody'}`);
-  ok(outNames.every(n => !starts(a.plan, n).length), 'nobody Yahoo tags out is planned to start', outNames.map(n => n + ': ' + starts(a.plan, n).join(',')).join('; '));
+  ok(outNames.every(n => !wrong(base, a.plan, n).length), 'nobody Yahoo tags out is planned to start today, or later without Basketball Monster', outNames.map(n => n + ': ' + wrong(base, a.plan, n).join(',')).join('; '));
   const today = od[0]; if (!today) { console.log('\nno open day with games in this export: the rest needs one'); process.exit(bad ? 1 : 0); }
   const healthy = today.start.filter(n => { const r = y0.rows.find(x => x.name === n); return r && !tagOf(r) && !r.locked; }); // a locked player (game under way) can't be moved
   // Basketball Monster's Team Lineup Schedule for the open days (owner, 29 Nov: it chooses): the export's own copy if it has one, else
@@ -57,7 +63,7 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
 
   // ---- 3. a healthy starter turns out on Yahoo ----
   if (healthy.length) { const s = clone(base); const n = healthy[0]; latestRoster(s).find(r => r.name === n).inj = 'O'; const b = await run(s, today.date);
-    ok(!starts(b.plan, n).length, `${n} tagged out on Yahoo: no longer planned to start on any day`, starts(b.plan, n).join(','));
+    ok(!wrong(s, b.plan, n).length, `${n} tagged out on Yahoo: not started today; later days follow Basketball Monster`, wrong(s, b.plan, n).join(','));
     const row = [...b.team.querySelectorAll('.lu .lrow')].find(el => el.textContent.includes(n));
     ok(row && /Out on Yahoo \(O\)/.test(row.textContent), 'the Team page says why: "Out on Yahoo (O)"');
     const bbmHad = ((s['bbmlu:' + lid].days[today.date] || {}).start || []).some(x => (x.name || x) === n);
@@ -108,6 +114,6 @@ const starts = (plan, n) => openDays(plan).filter(d => d.start.some(x => x === n
     const pending = greens.filter(g => / chg/.test(g.cls));
     ok(greens.length && greens.every(g => / (?:ok|chg)(?: |$)/.test(g.cls)), 'after Set: each day is confirmed or needs attention', JSON.stringify(greens));
     ok(pending.length ? /still needs? attention on Yahoo/.test(c.team.textContent) && !/Done: all/.test(c.team.textContent) : /Done: all \d+ days? set on Yahoo and checked/.test(c.team.textContent), 'the summary agrees with the day markers');
-    ok(outNames.every(nm => { const r = after[today.date].rows.find(x => x.name === nm); return !r || r.slot === 'BN' || /^IL/.test(r.slot) || !r.hasGame; }), 'after Set, nobody out is in a starting spot with a game', outNames.join(', ')); }
+    ok(outNames.every(nm => { const r = after[today.date].rows.find(x => x.name === nm); return !r || r.locked || r.slot === 'BN' || /^IL/.test(r.slot) || !r.hasGame; }), 'after Set, nobody out is in a starting spot with a game', outNames.join(', ')); }
 
   console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0); })();

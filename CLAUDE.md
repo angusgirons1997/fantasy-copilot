@@ -1003,3 +1003,20 @@ Mobile is tabled (owner). Nothing here feeds the advice.
   backtest, performance tables and projection check from 7 am. Results in `handoff/checks/` (left out of git). The add-on gets the summary with
   its 5-minute copy (`pcchecks`) and warns on a failure or 36 h without one. Claude's scheduled tasks only read these files: a command in a
   scheduled run stops at a permission question with nobody there.
+
+## Test in Trade Monster (owner, 17 Dec 2026, released as 9.13.0)
+- Each offer on Trades → Offers (desktop) has "Test in Trade Monster": the click stores that one deal (`tmopen`, `data-tmopen` in desk.js) and opens
+  Basketball Monster's own page, where `tmopen.js` fills it in over a few page loads (league, Rest of Season, other team, players, Analyze Trade), the sync's
+  own order. Once per click, dropped after 10 minutes; a player or team it can't find is said on the page. Not yet seen live.
+- The Sync button always re-reads trade offers (it skipped them when read in the last 9 minutes). Received offers were first seen live on 17 Dec: two read
+  correctly, sides included. Test: t_offers.
+
+## Out tags and later days (owner, 17 Dec 2026, released as 9.13.0; supersedes "HARD_OUT never starts" for days after today)
+- What happened: Tatum was tagged O on 14 Dec. "Set lineups" at 00:54 ET on 15 Dec benched him on 16, 18 and 20 Dec too. He was healthy by 15 Dec, but Yahoo
+  kept that lineup, and the 16 Dec alert (Isaiah Joe out) named Duncan Robinson, the first on the bench. Tatum sat with 36 points. Owner: never again.
+- Yahoo's out tag decides today only. On a later day Basketball Monster's own lineup for that day (`bbmlu:`, `bbmStarts`) decides; with no lineup for the
+  day, the tag stands. `assign(..., later)` lets Yahoo's page take him on a later day.
+- Alerts (`newsCheck`): the replacement is Basketball Monster's starter first, then its highest rest-of-season value. New: a healthy player it starts
+  today who is on your bench while a spot can still change ("…is on your bench"), once per day.
+- Do this today names later days Yahoo has wrong (`lineupTodo`, `lulater`); an alert goes once dealt with or locked; a Sync that leaves lineups unset says so.
+- Test: t_outtag.

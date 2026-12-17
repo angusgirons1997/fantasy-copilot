@@ -81,7 +81,7 @@ console.log('✓ completed trades: who went to which team, each kept once for th
     stub: w2 => { w2.SYNC = w2.SYNC || {}; w2.SYNC.bbmAnalyze = async (l, them, give, get, drop) => { calls.push({ them, give, get, drop }); return { ts: Date.now(), you: 4, them: 1, gains: {} }; }; },
     after: async (w2, settle) => { const $ = s => w2.document.querySelector(s); const txt = () => $('#out').textContent.replace(/\s+/g, ' ');
       $('#dnav [data-dtab="week"]').click(); await settle(400); out.todo = /Trade offer from/.test(txt());
-      const go = $('#out [data-gostab="trades:offers"]'); if (go) go.click(); await settle(800); out.page = txt();
+      const go = $('#out [data-gostab="trades:offers"]'); if (go) go.click(); await settle(800); out.page = txt(); const tb = $('#out a[data-tmopen]'); out.href = tb && tb.href; if (tb) { tb.addEventListener('click', ev => ev.preventDefault()); tb.click(); await settle(50); out.job = (await w2.browser.storage.local.get('tmopen')).tmopen; }
       w2.SIXTH.render(); await settle(600); out.again = txt(); } });
   assert.ok(!r.errors.length, r.errors.join('\n'));
   assert.ok(out.todo, 'a received offer is a to-do on Matchup'); console.log('✓ Matchup: "Trade offer from …" with Review');
@@ -89,4 +89,21 @@ console.log('✓ completed trades: who went to which team, each kept once for th
   assert.ok(calls.length === 1 && calls[0].give.length === 1 && calls[0].get.length === 1, 'one ask, one player a side: ' + JSON.stringify(calls));
   assert.ok(/You \+4/.test(out.again), 'Trade Monster\'s answer shows: ' + out.again.slice(0, 400));
   console.log('✓ Offers: sides from the rosters, one Trade Monster ask, its answer shown, Respond on Yahoo');
+  // 4 "Test in Trade Monster": the click leaves exactly that deal, and tmopen.js fills it in on Trade Monster's page one load at a time
+  assert.ok(/trademonster\.aspx$/.test(out.href) && out.job.give.length === 1 && out.job.give[0].id === calls[0].give[0] && out.job.get[0].id === calls[0].get[0] && out.job.them === calls[0].them, JSON.stringify(out.job));
+  const code = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/tmopen.js'), 'utf8'); const job = { ts: Date.now(), league: 'League One', them: 'Team B', give: [{ id: '7', n: 'My Guy' }], get: [{ id: '8', n: 'Their Guy' }] };
+  const opt = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
+  const pg = s => `<form id="form1"><input type="hidden" name="__EVENTTARGET" value=""><select name="pageTitleRowLeague">${opt('a', 'Other (Yahoo!)', s.lg !== 'b')}${opt('b', 'League One (Yahoo!)', s.lg === 'b')}</select><input type="checkbox" id="r" name="FutureDateRangeROS"${s.ros ? ' checked' : ''}><label for="r">Rest of Season</label>
+    <select name="DD2">${opt('0', 'All', s.t !== '2')}${opt('2', 'Team B (3)', s.t === '2')}</select><select name="DD17">${opt('', '')}${opt('Trade', 'Trade')}</select>${s.t === '2' && !s.gone ? `<select name="DD28">${opt('', '')}${opt('Trade', 'Trade')}</select>` : ''}<input type="submit" name="AnalyzeChangesButton" value="Analyze Trade"></form>`;
+  const load = async (s, st, path) => { const d = new JSDOM('<body>' + pg(s) + '</body>', { url: 'https://basketballmonster.com/' + (path || 'trademonster.aspx'), runScripts: 'outside-only' }), v = d.window; let sent = null; const val = () => Object.fromEntries(new v.FormData(v.document.querySelector('form')));
+    v.HTMLFormElement.prototype.submit = function () { sent = val(); }; v.document.querySelector('form').addEventListener('submit', e => { e.preventDefault(); sent = Object.assign(val(), { analyze: true }); });
+    v.browser = { storage: { local: { get: async () => JSON.parse(JSON.stringify(st)), set: async o => { Object.assign(st, o); }, remove: async k => { delete st[k]; } } } }; v.eval(code); await new Promise(z => setTimeout(z, 20)); return { sent, note: (v.document.getElementById('sixthman-note') || {}).textContent || null }; };
+  const st = { tmopen: JSON.parse(JSON.stringify(job)) };
+  const a1 = await load({}, st), a2 = await load({ lg: 'b' }, st), a3 = await load({ lg: 'b', ros: 1 }, st), a4 = await load({ lg: 'b', ros: 1, t: '2' }, st), a5 = await load({ lg: 'b', ros: 1, t: '2' }, st);
+  assert.deepStrictEqual([a1.sent.__EVENTTARGET, a1.sent.pageTitleRowLeague, a2.sent.__EVENTTARGET, a2.sent.FutureDateRangeROS, a3.sent.__EVENTTARGET, a3.sent.DD2], ['pageTitleRowLeague', 'b', 'FutureDateRangeROS', 'on', 'DD2', '2']);
+  assert.ok(a4.sent.analyze && a4.sent.DD17 === 'Trade' && a4.sent.DD28 === 'Trade' && !st.tmopen, JSON.stringify(a4)); assert.ok(!a5.sent, 'done once: opening Trade Monster later fills nothing in');
+  const s2 = { tmopen: Object.assign({}, job) }, b1 = await load({ lg: 'b', ros: 1, t: '2', gone: 1 }, s2); assert.ok(!b1.sent && /Their Guy isn’t on the roster/.test(b1.note) && !s2.tmopen, JSON.stringify(b1));
+  const s3 = { tmopen: Object.assign({}, job, { ts: Date.now() - 11 * 60e3 }) }; assert.ok(!(await load({}, s3)).sent && !s3.tmopen, 'an old click is dropped');
+  const s4 = { tmopen: Object.assign({}, job) }; let last; for (let i = 0; i < 6; i++) last = await load({}, s4); assert.ok(!last.sent && /didn’t keep/.test(last.note), 'a page that ignores a step is not asked forever'); assert.ok(!(await load({}, { tmopen: Object.assign({}, job) }, 'matchupmonster.aspx')).sent, 'only on Trade Monster');
+  console.log('✓ Test in Trade Monster: league, Rest of Season, team, players, Analyze; once; says so when a player is missing');
 })().catch(e => { console.error(e); process.exit(1); });

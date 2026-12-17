@@ -38,7 +38,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const NM = globalThis.NAMES || require('./names.js');
   // planned starters -> Yahoo slots for one day's roster. Names are matched by the panel's one rule (names.js), so a
   // "Nic"/"Nicolas" difference never leaves a starter on the bench, and two players with one surname are never mixed up.
-  function assign(rows, start, bench, il, empty) {
+  // later: a day after today. Yahoo's out tag is about today, so a starter the plan lists there goes in (Basketball Monster has him active that day)
+  function assign(rows, start, bench, il, empty, later) {
     const rowFor = n => NM.pick(rows, n);
     const pidsOf = list => [...new Set((list || []).map(rowFor).filter(Boolean).map(r => r.pid))];
     const startP = pidsOf(start), benchP = pidsOf(bench).filter(x => !startP.includes(x)), ilP = new Set(pidsOf(il));
@@ -51,8 +52,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // only the players the panel lists to start go into starting spots. A planned starter who isn't on this day's roster leaves his
     // spot to the panel's next plan: it is never filled from the bench list here (that list includes players who are out)
     const hardOut = r => /^(O|OUT|INJ|SUSP|NA|OFS)$/i.test(String(r.inj || '').trim().split(/\s/)[0]);
-    const stale = free.filter(r => st.has(r.pid) && hardOut(r)).map(r => r.name);
-    const want = free.filter(r => st.has(r.pid) && !/^IL/.test(r.slot) && !hardOut(r));
+    const stale = later ? [] : free.filter(r => st.has(r.pid) && hardOut(r)).map(r => r.name);
+    const want = free.filter(r => st.has(r.pid) && !/^IL/.test(r.slot) && (later || !hardOut(r)));
     const match = new Array(act.length).fill(-1);
     const tryP = (i, seen) => { for (let j = 0; j < act.length; j++) { if (seen[j] || !want[i].elig.includes(act[j])) continue; seen[j] = true; if (match[j] < 0 || tryP(match[j], seen)) { match[j] = i; return true; } } return false; };
     want.forEach((_, i) => tryP(i, new Array(act.length).fill(false)));
@@ -87,7 +88,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         const html = await (await pfetch(url, { credentials: 'include' })).text();
         const doc = new DOMParser().parseFromString(html, 'text/html'); const r = parse(doc); const form = doc.querySelector('form[action*="/editroster"]');
         if (!r || !form || r.date !== d.date) { out.push({ date: d.date, ok: false, msg: 'could not open that day' }); report(); continue; }
-        const { asg, changes, stale } = assign(r.rows, d.start, d.bench, d.il, r.empty);
+        const { asg, changes, stale } = assign(r.rows, d.start, d.bench, d.il, r.empty, d.later);
         if (stale.length) { await saveDay(c.lid, r); out.push({ date: d.date, ok: false, msg: "Yahoo now lists " + stale.join(", ") + " as out. Review the updated lineup." }); await report(); continue; }
         if (!changes) { out.push({ date: d.date, ok: true, changes: 0 }); await saveDay(c.lid, r); report(); continue; }
         const body = new URLSearchParams(); form.querySelectorAll('input[type=hidden]').forEach(i => body.append(i.name, i.value));

@@ -274,11 +274,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // one open day of the plan, made to match Yahoo: nobody out starts, nobody Yahoo shows without a game starts, a game-time
   // decision only takes a spot nobody healthy can fill, every empty spot gets the best healthy player with a game, and a player
   // whose game has started stays where Yahoo has him. What's left on d.start is exactly what "Set lineups" sends to Yahoo.
+  // Yahoo's out tag is about today. On a later day Basketball Monster's own lineup for that day decides: if it starts him, he starts (owner,
+  // 17 Dec: a one-day "O" on 14 Dec benched Tatum on 16, 18 and 20 Dec too, and he stayed benched after he was cleared)
+  const bbmStarts = (lid, date, n) => { if (!(date > usToday())) return false; const lu = ST['bbmlu:' + lid], b = lu && lu.days && lu.days[date]; return !!(b && !b.bad && rowIn(b.start || [], n)); };
   function resolveDay(d, y, act, slots, p, fixes) {
     if (!slots.length || !y || !y.rows) return;
     const yInfo = !!(act && act.rows && act.rows.some(r => r.hasGame)); const dayRows = act && act.rows ? act.rows : null;
     const newer = act && act.ts > (y.ts || 0) ? act.rows : y.rows, older = newer === y.rows ? dayRows : y.rows;
-    const statusOf = n => { const r = rowIn(newer, n) || rowIn(older, n) || byId(newer, n) || byId(older, n); return tag(r && r.inj); };
+    const statusOf = n => { const r = rowIn(newer, n) || rowIn(older, n) || byId(newer, n) || byId(older, n); const t = tag(r && r.inj); return HARD_OUT.test(t) && bbmStarts(y.lid, d.date, n) ? '' : t; };
     // by name, else through the Yahoo id ↔ Basketball Monster id map the panel keeps (a name spelt differently on each site)
     const MI = modelFor(league()); const idm = ST.idmap || {};
     const byId = (rows, n) => MI ? (rows || []).find(r => { const id = idm[r.pid]; return id && MI.P[id] && sameName(MI.P[id].n, n); }) : null;
@@ -372,7 +375,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // Basketball Monster projects (its projections can lag Yahoo's injury news), so the planner picks who plays in his place
     if (!isNext && y) { const yo = yOut(y); const outIds = new Set((y.rows || []).filter(r => HARD_OUT.test(tag(r.inj)) && idmap[r.pid]).map(r => idmap[r.pid])); const meS = s.swap ? 1 : 0;
       if (yo.size) model = Object.assign({}, model, { players: model.players.map(pl => { if (pl.side !== meS || pl.type === 'fa') return pl; const t = yo.get(K(pl.name)) || (pl.bbm && outIds.has(pl.bbm) ? 'O' : null);
-        return t ? Object.assign({}, pl, { inj: t, games: pl.games.map(g => g ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
+        return t ? Object.assign({}, pl, { inj: t, games: pl.games.map((g, i) => g && !bbmStarts(y.lid, (m.days[i] || {}).date, pl.name) ? Object.assign({}, g, { zero: true }) : g) }) : pl; }) }); }
     // who starts (owner, 29 Nov): Basketball Monster's Team Lineup Schedule (bbmlu:, its active players each day); a day it hasn't
     // given keeps Yahoo's starters for that day. Sixth Man ranks nobody.
     if (!isNext && y) { const lu = ST['bbmlu:' + y.lid]; opts.bbmLu = lu && lu.days ? lu.days : null; opts.yStart = {};
@@ -854,6 +857,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Do this today (Stitch 2.1.0): the first thing that needs doing as the headline with its button, the rest as a short numbered list
   // Do this today: one list of items for the phone card (briefHtml) and the desktop's to-do list (desk.js); k = what kind of item,
   // the other fields are the same facts as the words
+  // open days whose lineup on Yahoo differs from the plan, and the planned starters sitting on the bench there
+  function lineupTodo(p, y) { if (!p || !y) return []; const t = usToday(); return (p.nowDays || p.days || []).filter(d => d.open && d.date >= t).map(d => { const c = dayCheck(d, actualFor(y.lid, d.date)); return { date: d.date, n: c.known ? c.changes : 0, benched: c.start.filter(x => x.moveIn).map(x => x.name) }; }).filter(x => x.n); }
+  // an alert is over once its player is dealt with or his game has started: out = no longer in a starting spot; benched = no longer on the bench
+  function alertOpen(a, yRow) { const [, who, kind] = String(a.key || '').split('|'); if (!who || !kind) return true; return who.split('+').some(n => { const r = yRow(n); if (!r) return kind !== 'benched'; return !r.locked && (kind === 'benched' ? r.slot === 'BN' : r.slot !== 'BN' && !/^IL/.test(r.slot || '')); }); }
   function briefItems(p, lg, M) {
     const y = yrFor(lg); const t = usToday(); const items = []; // { lead, cap, go, line }
     const d = (p.nowDays || p.days).find(x => x.date === t); const due = p.moves.filter(x => x.date <= t), nxt = p.moves.filter(x => x.date > t);
@@ -867,14 +874,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     else if (nxt.length) items.push({ k: 'addlater', add: nxt[0].add, drop: nxt[0].drop || null, date: nxt[0].date, later: true, line: `Add <b>${esc(nxt[0].add)}</b> on ${esc(fmtD(nxt[0].date))}` });
     // the add limit (Yahoo's weekly limit, or the add you keep for injuries): the best pickup is named with the reason it can't be made today
     else if (p.bd && p.bd.worth && p.bd.wait) items.push({ k: 'wait', add: p.bd.add, drop: p.bd.dropName || null, why: addConstraint(p.adds), later: true, line: `Best pickup <b>${esc(p.bd.add)}</b> (${p.bd.dropName ? 'for ' + esc(p.bd.dropName) : 'into your empty spot'}): ${esc(addConstraint(p.adds).toLowerCase())}` });
-    // 2 the lineup
+    // 2 the lineup (a player out whose game has started can't be moved any more: said plainly, never "set" or "check him")
+    const yRow = n => y ? rowIn((actualFor(y.lid, t) || y).rows, n) : null; const stuck = d ? d.start.filter(x => { const r = yRow(x.name); return r && r.locked && HARD_OUT.test(tag(r.inj)); }) : [];
     if (due.length) items.push({ k: 'luafter', later: true, line: 'Set lineup after pickup' });
     else if (d && d.open && (d.start.length + d.bench.length)) { const c = dayCheck(d, y ? actualFor(y.lid, t) : null);
       if (c.known && c.changes) items.push({ k: 'lineup', n: c.changes, lead: `${c.changes} lineup change${c.changes > 1 ? 's' : ''} to make`, cap: '', go: goTab('team', 'Open Lineup'), line: `<b>${c.changes}</b> lineup change${c.changes > 1 ? 's' : ''} to make` });
+      else if (stuck.length) items.push({ k: 'lulocked', later: true, quiet: true, line: `<b>${esc(stuck.map(x => x.name).join(', '))}</b> ${stuck.length > 1 ? 'are' : 'is'} out, and the spot locked at tip-off` });
       else items.push({ k: c.known ? 'luok' : 'luchk', later: true, quiet: true, line: c.known ? 'Your lineup on Yahoo matches the plan' : 'Checking today’s lineup on Yahoo…' }); }
     else items.push({ k: 'nogame', later: true, quiet: true, line: 'Nobody plays today' });
-    if (M && d && !due.length) d.start.forEach(x => { const inj = injFor(y, M, x.name); if (inj && /^(Q|D|GTD|O|OUT|DTD)/i.test(inj)) items.push({ k: 'inj', who: x.name, inj: injWord(inj), lead: `Check <span class="dp">${esc(x.name)}</span>`, cap: `Listed ${esc(injWord(inj))}, starts today`, go: goTab('team', 'Open Lineup'), line: `<b>${esc(x.name)}</b> is listed <span class="bd"${injA(x.name)}>${esc(injWord(inj))}</span> and starts today` }); });
-    (ST.alerts || []).filter(a => a.league === lg && Date.now() - a.ts < 12 * 3600e3 && (!/^\d{4}-\d\d-\d\d\|/.test(a.key || '') || a.key.startsWith(t + '|'))).forEach(a => items.push({ k: 'alert', msg: a.msg, lead: esc(a.msg), cap: '', go: goTab('team', 'Open Lineup'), line: esc(a.msg) }));
+    // the other days left this week that Yahoo has wrong: named now, not on the day
+    { const L = lineupTodo(p, y).filter(x => x.date > t); if (L.length) { const w = L.find(x => x.benched.length); items.push({ k: 'lulater', later: true, dates: L.map(x => x.date), who: w ? w.benched : [], whoDate: w ? w.date : null,
+      line: `Lineups to set: <b>${L.map(x => esc(fmtD(x.date).split(',')[0])).join(', ')}</b>${w ? ` (${esc(w.benched.join(', '))} on your bench ${esc(fmtD(w.date).split(',')[0])})` : ''}` }); } }
+    if (M && d && !due.length) d.start.forEach(x => { const inj = injFor(y, M, x.name); if (inj && !(yRow(x.name) || {}).locked && /^(Q|D|GTD|O|OUT|DTD)/i.test(inj)) items.push({ k: 'inj', who: x.name, inj: injWord(inj), lead: `Check <span class="dp">${esc(x.name)}</span>`, cap: `Listed ${esc(injWord(inj))}, starts today`, go: goTab('team', 'Open Lineup'), line: `<b>${esc(x.name)}</b> is listed <span class="bd"${injA(x.name)}>${esc(injWord(inj))}</span> and starts today` }); });
+    (ST.alerts || []).filter(a => a.league === lg && Date.now() - a.ts < 12 * 3600e3 && (!/^\d{4}-\d\d-\d\d\|/.test(a.key || '') || a.key.startsWith(t + '|')) && alertOpen(a, yRow)).forEach(a => items.push({ k: 'alert', msg: a.msg, lead: esc(a.msg), cap: '', go: goTab('team', 'Open Lineup'), line: esc(a.msg) }));
     if (y) y.rows.filter(r => /^IL/.test(r.slot) && !/^(O|INJ|OUT|IL|NA|SUSP)/i.test(r.inj || '')).forEach(r => items.push({ k: 'ilback', who: r.name, later: true, line: `<b>${esc(r.name)}</b> is back from injury but still on the injured list` }));
     // 3 the best realistic swap (the same list as the Trades page)
     const ss = seasonState(lg);
@@ -895,7 +907,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const fmtCat = (c, v) => v == null ? '–' : /%/.test(c.label) ? (v <= 1 ? (v * 100).toFixed(1) : (+v).toFixed(1)) + '%' : (+v).toFixed(v >= 100 ? 0 : 1);
   const catCls = v => v > 0.6 ? 'cs-a' : v >= 0.4 ? 'cs-c' : 'cs-b';
   const fewer = c => /turnover/i.test(c.label) || c.c === 'to';
-  const STEP_PAGE = { add: 'players', over: 'players', addlater: 'players', wait: 'players', luafter: 'team', lineup: 'team', luok: 'team', luchk: 'team', nogame: 'team', inj: 'team', alert: 'team', ilback: 'team', trade: 'trades', offer: 'trades', shut: 'trades' };
+  const STEP_PAGE = { add: 'players', over: 'players', addlater: 'players', wait: 'players', luafter: 'team', lineup: 'team', lulater: 'team', lulocked: 'team', luok: 'team', luchk: 'team', nogame: 'team', inj: 'team', alert: 'team', ilback: 'team', trade: 'trades', offer: 'trades', shut: 'trades' };
   const PAGE_NAME = { players: 'Free agents', team: 'Roster', trades: 'Trades' };
   function mobMatch(q, p, live, items, pThis) {
     const cs = q.cats.slice().sort((a, b) => b.p - a.p); const nG = cs.filter(c => c.p > 0.6).length, nR = cs.filter(c => c.p < 0.4).length;
@@ -2253,7 +2265,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function luSheets(lg, M, h) { if (!M) return h; let i = 0;
     return h.replace(/<div class="lrow([^"]*)">(<span class="lnmw">[\s\S]*?)<\/div>/g, (a, cls, inner) => { const m = inner.match(/<b>([^<]*)<\/b>/); const name = m ? unesc(m[1]) : ''; const id = name && M.find(name); i++;
       if (!id) return a; return `<details class="shx-d lrw" data-k="lu${esc(id)}"><summary class="lrow${cls}" data-sht="${esc(name)}" data-shs="${esc(pSheetSub(lg, M, id))}">${inner}</summary><div class="ld">${pSheetBody(lg, M, id)}</div></details>`; }); }
-  function weekDays(pl) { const t = usToday(); const il = (pl.moves || []).filter(x => x.type === 'il'); return pl.days.filter(d => d.date >= t && (d.start.length || d.bench.length || il.length)).map(d => ({ date: d.date, start: d.start, bench: d.bench, il: il.filter(x => x.date <= d.date).map(x => x.il) })); }
+  function weekDays(pl) { const t = usToday(); const il = (pl.moves || []).filter(x => x.type === 'il'); return pl.days.filter(d => d.date >= t && (d.start.length || d.bench.length || il.length)).map(d => ({ date: d.date, later: d.date > t, start: d.start, bench: d.bench, il: il.filter(x => x.date <= d.date).map(x => x.il) })); }
   // lineups for the rest of the week: through the Yahoo API when connected (no tab needed), else through an open Yahoo tab
   async function sendWeek(y, pl, onlyDate, retry) {
     // exactly the lineup the panel shows for each day (resolveDay already settled injuries, games and free spots against Yahoo):
@@ -2323,7 +2335,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     let asked = false; try { const r = await browser.runtime.sendMessage({ target: 'bg', cmd: force ? 'syncNow' : 'syncDue', now: !!now }); asked = !!(r && r.ok); } catch (e) {}
     if (!asked && window.SYNC) { syncing = true; syncBar(); try { await window.SYNC.auto(force, m => { ST.syncProgress = { msg: m, ts: Date.now() }; syncBar(); }, { by: 'panel', lightMin: 15, now: !!now }); } catch (e) { console.error(e); } }
     else if (force) { const t0 = Date.now(); await new Promise(z => { const iv = setInterval(() => { const lk = ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3; if ((!lk && Date.now() - t0 > 4000) || Date.now() - t0 > 8 * 60e3) { clearInterval(iv); z(); } }, 1000); }); }
-    syncing = false; ST = await browser.storage.local.get(null); DV++; render(); if (force) { toast('Synced with Yahoo and Basketball Monster', 'ok'); syncTick(); }
+    syncing = false; ST = await browser.storage.local.get(null); DV++; render(); if (force) { const L = lineupTodo(planNow[league()], yrFor(league())); toast(L.length ? `Synced. Your lineup isn't set on Yahoo yet for ${L.map(x => fmtD(x.date).split(',')[0]).join(', ')}: press Set lineups on Roster` : 'Synced with Yahoo and Basketball Monster', L.length ? 'bad' : 'ok'); syncTick(); }
   }
   function render() {
     if (!started && Object.keys(ST).length) { started = true; const p0 = uiPrefs().start; if (DESK && uiTab === 'week' && ['lgpage', 'team', 'players'].includes(p0)) uiTab = p0; }

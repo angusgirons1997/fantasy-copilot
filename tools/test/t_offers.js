@@ -85,10 +85,10 @@ console.log('✓ completed trades: who went to which team, each kept once for th
       w2.SIXTH.render(); await settle(600); out.again = txt(); } });
   assert.ok(!r.errors.length, r.errors.join('\n'));
   assert.ok(out.todo, 'a received offer is a to-do on Matchup'); console.log('✓ Matchup: "Trade offer from …" with Review');
-  assert.ok(/Pending transactions/.test(out.page) && /proposed a trade to you/.test(out.page) && /Respond on Yahoo/.test(out.page), 'Offers tab shows the offer: ' + out.page.slice(0, 300));
+  assert.ok(/Pending transactions/.test(out.page) && /proposed a trade to you/.test(out.page) && /Reject/.test(out.page), 'Offers tab shows the offer: ' + out.page.slice(0, 300));
   assert.ok(calls.length === 1 && calls[0].give.length === 1 && calls[0].get.length === 1, 'one ask, one player a side: ' + JSON.stringify(calls));
   assert.ok(/You \+4/.test(out.again), 'Trade Monster\'s answer shows: ' + out.again.slice(0, 400));
-  console.log('✓ Offers: sides from the rosters, one Trade Monster ask, its answer shown, Respond on Yahoo');
+  console.log('✓ Offers: sides from the rosters, one Trade Monster ask, its answer shown, Reject');
   // 4 "Test in Trade Monster": the click leaves exactly that deal, and tmopen.js fills it in on Trade Monster's page one load at a time
   assert.ok(/trademonster\.aspx$/.test(out.href) && out.job.give.length === 1 && out.job.give[0].id === calls[0].give[0] && out.job.get[0].id === calls[0].get[0] && out.job.them === calls[0].them, JSON.stringify(out.job));
   const code = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/tmopen.js'), 'utf8'); const job = { ts: Date.now(), league: 'League One', them: 'Team B', give: [{ id: '7', n: 'My Guy' }], get: [{ id: '8', n: 'Their Guy' }] };

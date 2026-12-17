@@ -1053,5 +1053,33 @@ from Sixth Man without opening Yahoo; other fantasy sites later. Stays a Firefox
     takes effect, adds used) and changes nothing; posting `stage=3` makes the move. "Don't drop anyone" posts `stage=3` straight away.
   - The background opens its own Yahoo tab for each step. State is `yMove`, written before sending; history `ymoves:<lid>`. Done only when the roster
     for that date shows it; otherwise refused (Yahoo's words) or "Check Yahoo". Never sent twice; a different wording or a review over 10 minutes old is not sent.
-  - Not in it yet: waiver claims (the window links to Yahoo), drop only (its review page hasn't been read), moves that need an injured-list move first, the phone.
-  - The last step (`stage=3`) has not been seen live: the first real one is a move the owner wants.
+  - Waiver claims, drops, the injured list and trades came next (below).
+  - Seen live 17 Dec in the practice league (run with the add-on's own `ymove.js` in the browser pane): add with a drop, add into an open spot, double
+    Confirm sent once, player taken between review and Confirm refused with nothing sent, waiver player never confirmable. Yahoo answers with
+    `Alert-confirmation` "You have successfully added …". Not yet seen in Firefox itself.
+  - Not released yet: `&mid=<tid>` on the add page and a check that Yahoo opened it for your team (someone with two teams in a league got a
+    "select manager" page instead).
+- **Practice league "Sixth Man Test"** (Yahoo 294444, owner's account, owner OK'd test moves there, never in the real leagues): 4 teams, all the
+  owner's (tid 1–4), no add/trade limits, no trade review, 1-day waivers, offline draft entered 17 Dec, scoring from 21 Dec. Can't be deleted now it's
+  drafted. Basketball Monster doesn't have it.
+- **Steps 2 to 4 (18 Dec, released as 9.16.0): waiver claims, drops, the injured list and trades**, all through the same Confirm window on the desktop.
+  - `ymove.js` `kind`: add (a waiver player makes it a claim), drop, unclaim, il (`on` / `off` together, so a swap works with a full roster), offer,
+    accept, reject, cancel. Each reads Yahoo's page again before sending and posts once. Claims and trades are checked on Yahoo's Pending Transactions
+    box (`YPARSE(...).pend`, kept on `yr:<lid>`), everything else on the roster.
+  - A trade that leaves you over the roster limit returns `needdrop`: the window lists who Yahoo lets you drop; nothing is sent or accepted until you pick.
+  - Where: Drop and injured list on the player card and Roster (`ilCard`), Drop on Who to drop, "Your waiver claims" with Cancel on Free agents and Offers
+    (`claimsCard`), "Send this offer" in Build a trade, Accept / Reject / Counter / Cancel on Offers. Counter opens Build a trade; it doesn't answer theirs.
+  - Still on Yahoo: waiver bids (neither league uses them), the order of several claims, the phone.
+  - Found on the way: the Offers line was cut when Yahoo puts the wording inside the link (it does, read live); the page didn't redraw when offers changed.
+- **Yahoo's pages, read live 18 Dec:** drop = `GET /<tid>/dropplayer?dpid=`, post the same form. Claim = the add form's stage 3; id `<tid>_<add>_<drop, 0 for none>`;
+  cancel = `viewwaiver?claim_id=` → `/editwaiver`. Offer = `proposetrade?stage=1&mid2=` → 3 → (4, drops `dpids[]`) → 5. Answer = `viewtrade?trid=` →
+  `/accepttrade`, `/rejecttrade`, `/canceltrade`; accept when over asks for `dpids2[]`. Trades give no message, so the pending list decides. Injured list =
+  the team page's `editroster` form for a date; a change carries forward to later days. Error #160 = over the roster size, #245 = claiming a player you dropped.
+- **Tests:** `t_dash_moves [rounds]` clicks the real desktop page through every move and failure against a pretend Yahoo (`fixtures/fake_yahoo.js`) and checks that
+  Yahoo's own state. Each step was also made by hand on real Yahoo in the practice league.
+- **Live run, 18 Dec (practice league, the finished `ymove.js` loaded into the Yahoo page in the browser pane, owner at the PC):** plain adds, add with a drop
+  (Confirm pressed five times at once, posted once), drop, injured list on (two at once), off refused when full (Yahoo's own words), the on/off swap, a waiver
+  claim, the same claim again refused unsent, cancel claim, cancelling an already cancelled claim refused; offers sent with a message, cancelled, rejected,
+  accepted; an uneven offer that asked who to drop before sending; accepting when over the limit stopped at "who goes" and accepted only with the drop.
+  Found: in this league a player dropped before scoring starts goes straight to free agents, and Sixth Man made it a plain add as it should.
+  Not yet done: the same moves started from the dashboard window inside Firefox.

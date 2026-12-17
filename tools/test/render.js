@@ -25,7 +25,7 @@ async function render(store, opt) { opt = opt || {};
     class FakeDate extends D0 { constructor(...a) { if (a.length) super(...a); else super(D0.now() + off); } static now() { return D0.now() + off; } }
     w.Date = FakeDate; }
   const pick = keys => keys == null ? JSON.parse(JSON.stringify(ST)) : Object.fromEntries((Array.isArray(keys) ? keys : typeof keys === 'string' ? [keys] : Object.keys(keys)).filter(k => k in ST).map(k => [k, JSON.parse(JSON.stringify(ST[k]))]));
-  w.browser = { storage: { local: { get: async k => pick(k), set: async o => { Object.entries(o).forEach(([k, v]) => { ST[k] = v; writes[k] = v; }); }, remove: async k => { [].concat(k).forEach(x => delete ST[x]); } }, onChanged: { addListener: f => listeners.push(f) } },
+  w.browser = { storage: { local: { get: async k => pick(k), set: async o => { const ch = {}; Object.entries(o).forEach(([k, v]) => { ch[k] = { oldValue: ST[k], newValue: v }; ST[k] = v; writes[k] = v; }); if (opt.live) listeners.forEach(f => f(JSON.parse(JSON.stringify(ch)), 'local')); }, remove: async k => { [].concat(k).forEach(x => delete ST[x]); } }, onChanged: { addListener: f => listeners.push(f) } },
     runtime: { getManifest: () => JSON.parse(fs.readFileSync(path.join(FF, 'manifest.json'), 'utf8')), sendMessage: async () => ({ ok: true }), getURL: p => 'moz-extension://test/' + p },
     tabs: { create: async () => ({}), query: async () => [], update: async () => ({}), remove: async () => {} }, notifications: { create: async () => '' }, windows: { create: async () => ({}) } };
   w.fetch = async () => { throw new Error('offline test: no network'); }; w.scrollTo = () => {}; w.CSS = w.CSS || {}; if (!w.CSS.escape) w.CSS.escape = s => String(s).replace(/["\\]/g, '\\$&');

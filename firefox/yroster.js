@@ -2,6 +2,12 @@
 if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
 (function () {
   const txt = el => (el ? el.textContent.replace(/ /g, ' ').replace(/\s+/g, ' ').trim() : '');
+  // Yahoo's Pending Transactions box: your waiver claims ({ claim, line }) and trades ({ trid, line, dir: in / out while it's only an offer,
+  // null once it's accepted and waiting on the league })
+  function pending(doc) { const out = []; doc.querySelectorAll('a[href*="viewwaiver"], a[href*="viewtrade"]').forEach(a => { const h = a.getAttribute('href') || '', c = h.match(/claim_id=([\w-]+)/), t = h.match(/trid=([^&#]+)/); if (!c && !t) return; if (out.some(x => c ? x.claim === c[1] : x.trid === t[1])) return;
+      // the line is inside the link itself (read live, 18 Dec), or beside a plain "View Proposed Trade" link
+      const own = e => txt(e).replace(/View (Details|Proposed Trade|Trade)/gi, '').trim(); let row = a; while (row.parentElement && row !== doc.body && !/\b(add|drop|trade)\b/i.test(own(row))) row = row.parentElement; const line = row === doc.body || own(row).length > 500 ? '' : own(row);
+      out.push(c ? { claim: c[1], line } : { trid: t[1], line, dir: /proposed a trade to you/i.test(line) ? 'in' : /you have proposed a trade/i.test(line) ? 'out' : null }); }); return out; }
   function parse(doc) {
     const form = doc.querySelector('form[action*="/editroster"]'); if (!form) return null;
     const am = form.getAttribute('action').match(/\/nba\/(\d+)\/(\d+)\/editroster/); if (!am) return null;
@@ -30,7 +36,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const em = bt.match(/You are over the max roster size[^(]{0,240}\(Error #\d+\)/i) || bt.match(/[A-Z][^.!?()]{10,200}[.!]?\s*\(Error #\d+\)/); const illegal = em ? em[0].replace(/\s+/g, ' ').trim() : null;
     const card = doc.querySelector('#team-card-matchup'); const ca = card && card.querySelector('a[href*="/nba/"]'); const wk = card && txt(card).match(/Week (\d+)/);
     const om = ca && (ca.getAttribute('href') || '').match(/\/nba\/\d+\/(\d+)/);
-    return { lid: am[1], tid: am[2], date, league: tm ? tm[1] : '', teamName: tm ? tm[2] : '', rows, empty, adds: am2 ? { used: +am2[1], max: +am2[2] } : null, il: il2 ? { used: +il2[1], max: +il2[2] } : null, waiverPriority: wp ? +wp[1] : null, illegal, week: wk ? +wk[1] : null, oppTid: om ? om[1] : null, oppName: ca ? txt(ca) : null, ts: Date.now(), url: (doc.location || {}).href || '' };
+    return { lid: am[1], tid: am[2], date, league: tm ? tm[1] : '', teamName: tm ? tm[2] : '', rows, empty, adds: am2 ? { used: +am2[1], max: +am2[2] } : null, il: il2 ? { used: +il2[1], max: +il2[2] } : null, waiverPriority: wp ? +wp[1] : null, illegal, pend: pending(doc), week: wk ? +wk[1] : null, oppTid: om ? om[1] : null, oppName: ca ? txt(ca) : null, ts: Date.now(), url: (doc.location || {}).href || '' };
   }
   // the visible alert Yahoo shows after a lineup post (e.g. why a move was refused)
   function yahooMsg(doc) { const el = [...doc.querySelectorAll('.Alert-critical, .Alert-warning, .Alert-error, .errors, .ysf-error, .Alert')].find(e => !e.classList.contains('Hidden') && txt(e.querySelector('.Message') || e).length > 3);

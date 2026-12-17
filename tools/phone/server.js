@@ -8,7 +8,7 @@ const CHECKS = require('../checks.js');
 const PORT = 8770, FF = path.join(__dirname, '..', '..', 'firefox'), SHIM = path.join(__dirname, 'shim.js');
 const DIR = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'fantasy-copilot'), STORE = path.join(DIR, 'phone-store.json');
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' };
-const SECRET = /auth|pass|token|secret|cookie|cred/i; // same rule as the panel's test-data download
+const SECRET = /auth|pass|token|secret|cookie|cred|^yapi/i; // same rule as the panel's test-data download
 // the evidence archive's PC copy (Performance phase): private, outside the repo, read only by the add-on and the offline report
 const EVF = path.join(DIR, 'evidence', 'evidence.jsonl'); let EVSEEN = null;
 const evIds = () => { if (EVSEEN) return EVSEEN; EVSEEN = new Set(); try { fs.readFileSync(EVF, 'utf8').split('\n').forEach(l => { if (!l) return; try { EVSEEN.add(JSON.parse(l).e.recordId); } catch (e) {} }); } catch (e) {} return EVSEEN; };

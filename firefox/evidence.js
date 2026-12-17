@@ -27,7 +27,7 @@ function hash(v) {
 }
 // NBA season of a date: Oct-Jun belongs to the season that started in October ('2026-27')
 function seasonOf(date) { const y = +String(date || '').slice(0, 4), m = +String(date || '').slice(5, 7); if (!y) return null; const s = m >= 8 ? y : y - 1; return s + '-' + String((s + 1) % 100).padStart(2, '0'); }
-const SECRET = /auth|pass|token|secret|cookie|cred/i;
+const SECRET = /auth|pass|token|secret|cookie|cred|^yapi/i;
 const keyOf = (type, lid, key) => P + type + ':' + (lid || '*') + ':' + key;
 
 // ---- what a record holds (02-DATA-AND-REPLAY.md, evidence envelope) ----

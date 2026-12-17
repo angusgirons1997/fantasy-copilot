@@ -51,7 +51,7 @@ pages contradict each other before 7.32.0.
   categories, or surplus in locked ones.
 - Trades are evaluated one at a time. Never recommend specific player-for-player deals: give the profile
   (category strengths, market tier) and the players who fit it.
-- The app never makes roster changes. Never change BBM's punt settings unless asked. Restore BBM page
+- Sixth Man can make roster moves on Yahoo (owner, 17 Dec; see "Yahoo replacement" at the end). Never change BBM's punt settings unless asked. Restore BBM page
   settings after postbacks.
 - UI: no abbreviations, light and dark themes, plain colour-coded words plus the primitive numbers.
 
@@ -1034,3 +1034,24 @@ Supersedes "lineups are never pushed without the click". Still never an add, a d
 - Settings → Lineups → "Set my lineups automatically" (`uiprefs.autolu`, per computer, on by default). Roster says it's on, the last change and days you changed.
 - Basketball Monster's lineup is read hourly and at once after a new or cleared injury tag (`bbmlu.tags`).
 - Limits: Firefox must be open and signed in on a computer that's awake. Not yet seen live. Test: t_autolu.
+
+## Yahoo replacement (owner, 17 Dec 2026: "remove the 'sixth man doesn't do moves itself' rule entirely", step 1 released as 9.15.0)
+Supersedes every older line saying Sixth Man never adds, drops, trades or moves injured-list players. Goal: the owner runs their Yahoo leagues
+from Sixth Man without opening Yahoo; other fantasy sites later. Stays a Firefox add-on (it has the Yahoo and Basketball Monster sign-ins).
+- **Who decides:** an add, drop, waiver claim, trade or injured-list move is sent only when the owner presses Confirm on that exact move. Never
+  automatic, never from a suggestion by itself. Automatic lineups stay automatic.
+- **How a move is sent:** once. Before it: re-read the roster and Yahoo's own page (he is still free, the drop is still yours, adds left). After it:
+  re-read the roster; only that says "done". An unclear result says "check Yahoo" and is never sent again by itself.
+- **Order:** 1 add and drop, 2 waiver claims (place, cancel), 3 injured list, 4 trades (send, accept, reject, cancel), 5 what is still only on Yahoo
+  (player search and news, league messages, settings), 6 other sites: put everything Yahoo-specific behind one interface first.
+- Built from Yahoo's real pages, never from guessed forms. Yahoo's developer service supports all of these, but its apps need approval:
+  the owner's app (`yapi.js`) was refused for that in November; use it once approved.
+- Sign-in data: `yapi` (the owner's Yahoo app codes and tokens) is now left out of the phone copy, the test-data download and the evidence archive.
+- **Step 1 (17 Dec, released as 9.15.0): add with a drop, and an add into an open spot** (`ymove.js`, test `t_move`). Desktop only. Every add button
+  (`addBtn` in desk.js) opens one window: Yahoo's own review of the move, the drop (changeable, with its Win%), then Confirm.
+  - Yahoo's add form, read live 17 Dec: `POST /nba/<lid>/<tid>/addplayer`, `stage=2` + `dpid` returns a review (`stage=3`, its wording, the date it
+    takes effect, adds used) and changes nothing; posting `stage=3` makes the move. "Don't drop anyone" posts `stage=3` straight away.
+  - The background opens its own Yahoo tab for each step. State is `yMove`, written before sending; history `ymoves:<lid>`. Done only when the roster
+    for that date shows it; otherwise refused (Yahoo's words) or "Check Yahoo". Never sent twice; a different wording or a review over 10 minutes old is not sent.
+  - Not in it yet: waiver claims (the window links to Yahoo), drop only (its review page hasn't been read), moves that need an injured-list move first, the phone.
+  - The last step (`stage=3`) has not been seen live: the first real one is a move the owner wants.

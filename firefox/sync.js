@@ -361,7 +361,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return { updated: log, err: cur.err || null };
   }
   // ---------- Yahoo ----------
-  async function yTeam(lid, tid, label) { const d = html(await req(`${YH}/nba/${lid}/${tid}/team`, null, label || 'Yahoo team page')); const r = root.YPARSE(d); if (!r) { trace(label || 'Yahoo team page', false, 'no roster form (signed out, or not your team)'); return null; } r.src = 'sync'; return r; }
+  async function yTeam(lid, tid, label, date) { const d = html(await req(`${YH}/nba/${lid}/${tid}/team${date ? '?date=' + date : ''}`, null, label || 'Yahoo team page')); const r = root.YPARSE(d); if (!r) { trace(label || 'Yahoo team page', false, 'no roster form (signed out, or not your team)'); return null; } r.src = 'sync'; return r; }
   async function yOpp(lid, tid, week) {
     try { const t = await req(`${YH}/nba/${lid}/matchup?week=${week}&mid1=${tid}`, null, 'Yahoo next opponent');
       const m = t.match(new RegExp('mid1=' + tid + '(?:&|&amp;)mid2=(\\d+)')) || t.match(new RegExp('mid2=(\\d+)(?:&|&amp;)mid1=' + tid)); trace('Yahoo next opponent', !!m, m ? 'team ' + m[1] : 'not found'); return m ? m[1] : null; } catch (e) { return null; }

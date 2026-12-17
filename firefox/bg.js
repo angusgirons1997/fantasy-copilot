@@ -42,7 +42,7 @@
   browser.notifications.onClicked.addListener(id => { if (SIGNIN[id]) browser.tabs.create({ url: SIGNIN[id] }); });
   // phone page (tools/phone/server.js on this PC): a copy without sign-in data every 5 minutes; nothing listening, nothing happens
   const toPhone = () => L.get(null).then(a => fetch('http://127.0.0.1:8770/store', { method: 'POST', body: JSON.stringify({ at: new Date().toISOString(),
-    store: Object.fromEntries(Object.entries(a).filter(([k]) => !/auth|pass|token|secret|cookie|cred/i.test(k))) }) })).then(r => r.json()).then(j => j && j.checks ? L.set({ pcchecks: j.checks }) : null).catch(() => {});
+    store: Object.fromEntries(Object.entries(a).filter(([k]) => !/auth|pass|token|secret|cookie|cred|^yapi/i.test(k))) }) })).then(r => r.json()).then(j => j && j.checks ? L.set({ pcchecks: j.checks }) : null).catch(() => {});
   // the PC's own daily checks (tools/checks.js, 16 Dec): one notification a day when one failed or none finished for a day and a half.
   // The first hour after Firefox opens is left alone, so a PC that was off can catch up first.
   const warnChecks = () => L.get(['pcchecks', 'pcchecksSaid']).then(st => { const c = st.pcchecks; if (!c || performance.now() < 3600e3) return; const day = new Date().toDateString(); if (st.pcchecksSaid === day) return;
@@ -77,6 +77,9 @@
     if (m.cmd === 'syncNow') return run(true).then(() => ({ ok: true }));
     if (m.cmd === 'syncDue') return run(false, { lightMin: 15, by: 'panel', now: !!m.now }).then(() => ({ ok: true }));
     if (m.cmd === 'update') return browser.runtime.requestUpdateCheck().then(r => r && r.status, () => null);
+    // a roster move: Yahoo's review of it, then your Confirm on that review (ymove.js)
+    if (m.cmd === 'moveReview') return window.YMOVE.review(m.move);
+    if (m.cmd === 'moveConfirm') return window.YMOVE.confirm(m.id);
     if (m.cmd === 'bbmLogin') return window.SYNC.bbmLogin().then(r => r);
   });
 })();

@@ -7,6 +7,7 @@ const steps = [
   ['t_tags', 'node', ['tools/test/t_tags.js']],
   ['t_advice', 'node', ['tools/test/t_advice.js']],
   ['t_names', 'node', ['tools/test/t_names.js']],
+  ['t_move', 'node', ['tools/test/t_move.js']],
   ['t_yahoo', 'node', ['tools/test/t_yahoo.js']],
   ['t_phone', 'node', ['tools/test/t_phone.js']],
   ['t_bbm', 'node', ['tools/test/t_bbm.js']],

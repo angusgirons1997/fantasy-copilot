@@ -100,6 +100,7 @@
   // every 5 minutes and after each sync (bg.js). Resolves { tagged } when an out tag changed, so Basketball Monster's lineup is read again
   function check() { if (busy) return busy; busy = (async () => { const o = await L.get(['uiprefs', 'yWeek']); if (!on(o.uiprefs)) return { off: true };
     if (o.yWeek && !o.yWeek.done && Date.now() - o.yWeek.id < 15 * 60e3) return { waiting: true }; // the button is at work
+    if (root.YMOVE && root.YMOVE.busy()) return { waiting: true }; // a roster move is under way
     const keys = Object.keys(await L.get(null)).filter(k => k.startsWith('yr:')), res = { tagged: false };
     for (const k of keys) { try { const r = await league(k.slice(3)); if (r && r.tagged) res.tagged = true; } catch (e) { console.error('automatic lineups', k, e); } }
     return res; })().finally(() => { busy = null; }); return busy; }

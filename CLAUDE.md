@@ -6,34 +6,21 @@ build: don't make one, mention one or add steps for one.
 
 The tool must work for any league, roster, build or punt. Nothing may be specific to the owner's own teams.
 
-## The one measure (every page reads it)
+## Where every number comes from (rewritten 19 Dec 2026)
 
-Expected categories won per week over the rest of the season, through the end of the playoffs, against
-every other team in the league. It comes from BBM rest-of-season projections (`ros` view: games × per-game
-stats), with punted categories held at a usual loss. It is `H2H.board` in `h2h.js`, memoized per league in
-`boardFor(lg)` in `season.js`.
+Sixth Man has no valuation model of its own. `H2H.board` (expected categories won), the planner's odds, category bands, anchors and "top half is
+never droppable" are retired. Where an older section below still describes them, it is history; the latest dated section wins.
 
-- **Player value to you** = what the number loses without him (`board.mine[].val`).
-- **Pickup** = not this measure since 7.52.0: Basketball Monster's Trade Monster (see "Pickups from Find Free Agents" below).
-- **Trade** = not this measure: every trade number is Basketball Monster's Trade Monster (see "Trades from Trade Monster" below).
-- **Empty roster spot** (7.39.0): `openSpots` in `season.js` (Yahoo's starting spots + bench, less players not on the injured
-  list). When one is open, every pickup is a plain add (`board.list[].drop` is null) on every page: Players, Week, Team, Best
-  moves, Yahoo's add page, and the trade companion's roster size. The planner adds without a drop.
-- **Same pickup everywhere:** the planner gets the board's pick even when Matchup Monster's free-agent list lacks him (filled in
-  from Basketball Monster's projections), and Yahoo's add page never offers a drop the board keeps.
-- **Never droppable:** players in injured-list spots, players the user chose to keep, players added in the
-  last 2 weeks, and anyone in the top half of all rostered players (another team would claim them).
-- **Sell** = a one-for-one trade at the player's BBM value (lv from −0.1 to +0.03) clears the trade bar
-  (`readsFor`). A player who holds up a category never clears it.
-- **Labels (`readsFor`):**
-  - costs = a top-10 free agent clears the pickup bar in his place
-  - holds/wasted = sell
-  - small = bottom third by value to you
-  - fits = otherwise
-- **This week and next** are timing only (`H2H.timing`): they produce "Wait until Monday" and never
-  reorder anything.
-- The planner (`engine.js` `E.plan`) gets `opts.board`. It only picks the day and plans the lineup for the
-  pickup the board chose.
+- **Pickups and who to drop:** Basketball Monster's Find Free Agents and Analyze Add/Drop: your Win% change in points, over the range picked.
+- **Trades:** Trade Monster (Find Trades, Analyze Trade): both teams' Win% change in points.
+- **The matchup:** Matchup Monster's chance per category and their sum. Yahoo for the live score and every league fact.
+- **Standings and builds:** Analysis Monster.
+- **Who starts:** Basketball Monster's Team Lineup Schedule; today, Yahoo's out tags come first. A spot it leaves free goes to the benched player
+  with a game and the highest rest-of-season value, healthy before questionable.
+- **Suggested drops:** never a player you protect or one on the injured list. Nobody else is off limits.
+- **Empty roster spot:** `openSpots` in `season.js`. When one is open, every pickup is a plain add.
+
+A new feature that values a player uses Basketball Monster's own number. A second way of valuing a player is a bug.
 
 **Player names (7.41.0):** one rule in `firefox/names.js` (`NAMES.key`, `same`, `pick`) for every page, the sync and Set lineups.
 Same key (accents, dots, Jr/III dropped, known nicknames like Moe → Moritz), else same surname with one first name the start of
@@ -1083,3 +1070,35 @@ from Sixth Man without opening Yahoo; other fantasy sites later. Stays a Firefox
   accepted; an uneven offer that asked who to drop before sending; accepting when over the limit stopped at "who goes" and accepted only with the drop.
   Found: in this league a player dropped before scoring starts goes straight to free agents, and Sixth Man made it a plain add as it should.
   Not yet done: the same moves started from the dashboard window inside Firefox.
+
+## iPhone widget "Matchup Tally" (owner, 18 Dec 2026, not released)
+- A Claude iPhone widget (private artifact "Matchup Tally"; source in `tools/phone/ios-widget/`, built with the iphone-widget-builder skill): this week's
+  category score in each league, each category won / tied / lost on Yahoo's live totals, Matchup Monster's expected categories, a link to Yahoo's matchup.
+- Tailscale is off for good (owner, 18 Dec: "I don't want it running"), so the phone page is dead. The scores reach the widget through one secret
+  GitHub gist: the phone server builds the feed (`tools/phone/widget.js`, also `GET /widget` locally) from each 5-minute copy and sends it when the
+  scores change (`tools/phone/gist.js`), through the PC's own GitHub CLI sign-in (`gh api`; Sixth Man never holds that token) or a key typed by the
+  owner on http://127.0.0.1:8770/widget-setup (this PC only). State in `%LOCALAPPDATA%\fantasy-copilot\gist.json` (the real one, not the Claude app's copy).
+- Never type a GitHub key for the owner. The gist is unlisted, readable by anyone with its address: scores, team names, category totals only.
+- Restart the phone server from the owner's own terminal (`wscript` on the Startup .vbs): one started inside the Claude app reads the app's private
+  %LOCALAPPDATA% copy (seen 18 Dec: a 10 Dec store). Test: t_gist.
+
+## Your own lineup change is protected (owner, 19 Dec 2026, released as 9.16.1)
+Supersedes "until someone who was out when you changed it is cleared" in the automatic lineups section.
+- **The bug (G01):** `track` in autolu.js dropped the protection whenever the roster list changed, so an idle bench player joining or leaving undid
+  the owner's choice.
+- **The rule (owner):** a starter you put in stands until you press Set lineups and it reaches Yahoo for that day, his injury status gets worse,
+  the player you took out for him is cleared, he can't legally start, or he leaves your roster. Locked players are never moved. Kept by Yahoo
+  id: `autolu:<lid>.days[date]` = `{ map, man: { in, solo, off, tags, gap } }`; a 9.16.0 copy (names) is converted, protection kept.
+  Others stay automatic around him: an out starter is replaced, and a spot left by someone who went is filled.
+- **Lineup commands that reached Yahoo** are kept per league and day in `lurun:<lid>` (written before the post, confirmed after the re-read). Only
+  these tell a Set or an automatic change from yours; a failed Set, or one for another league or day, releases nothing.
+- **One change at a time (G03):** `yWeek` / `yCmd` are one slot for both leagues, so runs could overwrite each other. Now a run stops when a newer
+  command exists, never writes over its result, and checks right before it starts and before each post. `yRun` (`YTURN` in yroster.js) is a turn
+  taken by each lineup day and by a roster move's final step. The automatic run sends nothing if the lineup on Yahoo isn't the one it looked at
+  (`was`), and lineups are only posted on a page showing the right league, team and date.
+- **Roster page against automatic lineup (G02):** same starters and slots on 4,000 made-up days. Intended differences: an out starter nobody can
+  replace stays put automatically (Set benches him); your own change is held automatically (Set replaces it). Not intended, not changed: on a later
+  day the page uses the newest roster's injury tags, the automatic run that day's own copy (up to 2 hours old) (KNOWN-1); a name the two
+  sites spell so differently that only the saved id map joins them is found by the page only (KNOWN-2).
+- `t_stand` fails on both cases, on 9.16.0 too: it looks for headings the 9.0.1 redesign changed. The table itself draws. Not fixed.
+- Not yet seen live. Tests: t_autolu_manual_guard, t_lineup_policy_parity, t_yahoo_action_interleave (shared pretend Yahoo: `fixtures/lineup_world.js`).

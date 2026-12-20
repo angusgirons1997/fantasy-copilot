@@ -74,8 +74,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     lockedRows.forEach(r => { asg[r.pid] = r.slot; });
     return { asg, changes, stale };
   }
-  if (typeof module !== 'undefined') { module.exports = { parse, assign, yahooMsg }; return; }
-  if (/^(moz|chrome)-extension:/.test(location.protocol)) { globalThis.YPARSE = parse; globalThis.YASSIGN = assign; return; }
+  // one change to your Yahoo roster at a time: a lineup day (read, post, read again) or a roster move being sent. Both send whole pages back to
+  // Yahoo, so two at once would undo each other. A turn that was never given back (Firefox closed) runs out by itself
+  const turn = { async take(L, id, ms, max, onWait) { const t0 = Date.now();
+      for (;;) { const r = (await L.get('yRun')).yRun; if (!r || r.id === id || r.until < Date.now()) { await L.set({ yRun: { id, until: Date.now() + ms } }); await new Promise(z => setTimeout(z, 120)); const q = (await L.get('yRun')).yRun; if (q && q.id === id) return true; }
+        if (Date.now() - t0 > max) return false; if (onWait) await onWait(); await new Promise(z => setTimeout(z, 500)); } },
+    async end(L, id) { const r = (await L.get('yRun')).yRun; if (r && r.id === id) await L.set({ yRun: null }); } };
+  if (typeof module !== 'undefined') { module.exports = { parse, assign, yahooMsg, turn }; return; }
+  if (/^(moz|chrome)-extension:/.test(location.protocol)) { globalThis.YPARSE = parse; globalThis.YASSIGN = assign; globalThis.YTURN = turn; return; }
   // Firefox: content.fetch runs as the page (same origin, cookies, referer); Chrome content scripts already do
   const pfetch = (typeof content !== 'undefined' && content && content.fetch) ? content.fetch.bind(content) : fetch.bind(window);
   // each day's lineup as Yahoo now has it goes straight to the panel, so its day markers turn green as each day is done
@@ -86,29 +92,42 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // are kept, only the rest are done
     const prev = (await browser.storage.local.get('yWeek')).yWeek; const prior = prev && prev.id === c.ts ? (prev.results || []).filter(r => r.ok) : [];
     const out = prior.slice(); const base = location.origin; const todo = c.days.filter(d => !prior.some(r => r.date === d.date));
-    const report = () => browser.storage.local.get('yWeek').then(o => browser.storage.local.set({ yWeek: Object.assign({}, o.yWeek && o.yWeek.id === c.ts ? o.yWeek : {}, { id: c.ts, lid: c.lid, days: c.days.map(d => d.date), done: out.length >= c.days.length, results: out.slice().sort((a, b) => a.date < b.date ? -1 : 1), beat: Date.now() }) }));
-    report();
-    for (const d of todo) {
-      try {
+    const L = browser.storage.local, me = c.ts + ':' + Math.random().toString(36).slice(2); const starts = (rows, slotOf) => rows.filter(x => x.hasGame && /^(?!BN|IL)./.test(slotOf(x) || '')).map(x => String(x.pid)).sort();
+    // stop as soon as a newer command (you pressed Set lineups), or the one that sent this, has moved on
+    const live = async () => { const o = await L.get(['yWeek', 'yCmd']), w = o.yWeek; return !(w && w.id > c.ts) && !(o.yCmd && o.yCmd.ts > c.ts) && !(w && w.id === c.ts && w.done); };
+    // what reached Yahoo, day by day and per league: the automatic lineup tells its own changes and your Set from what you change on Yahoo
+    const note = async (date, x) => { const k = 'lurun:' + c.lid, all = Object.assign({}, (await L.get(k))[k] || {}); Object.keys(all).forEach(d => { all[d] = all[d].filter(y => Date.now() - y.ts < 8 * 864e5 && !(d === date && y.run === x.run)); if (!all[d].length) delete all[d]; });
+      all[date] = (all[date] || []).concat([x]).slice(-8); await L.set({ [k]: all }); };
+    const report = async () => !await live() ? null : browser.storage.local.get('yWeek').then(o => browser.storage.local.set({ yWeek: Object.assign({}, o.yWeek && o.yWeek.id === c.ts ? o.yWeek : {}, { id: c.ts, lid: c.lid, days: c.days.map(d => d.date), done: out.length >= c.days.length, results: out.slice().sort((a, b) => a.date < b.date ? -1 : 1), beat: Date.now() }) }));
+    await report();
+    for (const d of todo) { if (!await live()) return;
+      const w0 = (await L.get('yWeek')).yWeek, did = w0 && w0.id === c.ts && (w0.results || []).find(r => r.date === d.date && r.ok); if (did) { out.push(did); await report(); continue; } // another Yahoo tab did it
+      let beat = Date.now(); if (!await turn.take(L, me, 45e3, 120e3, async () => { if (Date.now() - beat > 5e3) { beat = Date.now(); await report(); } })) { out.push({ date: d.date, ok: false, msg: 'another change to your roster was still going' }); await report(); continue; }
+      try { if (!await live()) return;
         const url = `${base}/nba/${c.lid}/${c.tid}/team?date=${d.date}`;
         const html = await (await pfetch(url, { credentials: 'include' })).text();
         const doc = new DOMParser().parseFromString(html, 'text/html'); const r = parse(doc); const form = doc.querySelector('form[action*="/editroster"]');
-        if (!r || !form || r.date !== d.date) { out.push({ date: d.date, ok: false, msg: 'could not open that day' }); report(); continue; }
+        if (!r || !form || r.date !== d.date || r.lid !== String(c.lid) || r.tid !== String(c.tid)) { out.push({ date: d.date, ok: false, msg: 'could not open that day' }); report(); continue; }
+        const pre = starts(r.rows, x => x.slot), run = { run: c.ts, auto: !!c.auto, pre };
+        // the automatic lineup was worked out on another lineup than Yahoo now has: you changed it meanwhile, so nothing is sent
+        if (d.was != null && pre.join() !== d.was) { await saveDay(c.lid, r); out.push({ date: d.date, ok: false, moved: true, msg: 'your lineup changed on Yahoo meanwhile' }); await report(); continue; }
         const { asg, changes, stale } = assign(r.rows, d.start, d.bench, d.il, r.empty, d.later);
         if (stale.length) { await saveDay(c.lid, r); out.push({ date: d.date, ok: false, msg: "Yahoo now lists " + stale.join(", ") + " as out. Review the updated lineup." }); await report(); continue; }
-        if (!changes) { out.push({ date: d.date, ok: true, changes: 0 }); await saveDay(c.lid, r); report(); continue; }
+        if (!changes) { out.push({ date: d.date, ok: true, changes: 0 }); await note(d.date, Object.assign(run, { ts: Date.now(), act: pre, ok: true })); await saveDay(c.lid, r); await report(); continue; }
         const body = new URLSearchParams(); form.querySelectorAll('input[type=hidden]').forEach(i => body.append(i.name, i.value));
         r.rows.forEach(x => { if (!x.locked) body.append(x.pid, asg[x.pid] || x.slot); });
+        if (!await live()) return;
+        await note(d.date, Object.assign(run, { ts: Date.now(), act: starts(r.rows, x => asg[x.pid] || x.slot), ok: null })); // written down first: a restart in between is told apart from a change of yours
         const res = await pfetch(new URL(form.getAttribute('action'), base).href, { method: 'POST', credentials: 'include', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
         let yErr = ''; try { const rd = new DOMParser().parseFromString(await res.text(), 'text/html'); yErr = yahooMsg(rd); } catch (e) {}
         // verify by re-reading the day
         const html2 = await (await pfetch(url, { credentials: 'include' })).text(); const r2 = parse(new DOMParser().parseFromString(html2, 'text/html'));
         const changed = r.rows.filter(x => !x.locked && asg[x.pid] && x.slot !== asg[x.pid]);
         const bad = r2 && r2.date === d.date ? changed.filter(x => !r2.rows.some(z => z.pid === x.pid && z.slot === asg[x.pid])).length : -1;
-        if (r2 && r2.date === d.date) await saveDay(c.lid, r2);
+        if (r2 && r2.date === d.date) { await note(d.date, Object.assign(run, { ts: Date.now(), act: starts(r2.rows, x => x.slot), ok: res.ok && bad === 0 })); await saveDay(c.lid, r2); }
         out.push({ date: d.date, ok: res.ok && bad === 0, changes, msg: bad < 0 ? 'Could not verify that day on Yahoo' : bad > 0 ? (yErr ? 'Yahoo said: ' + yErr : bad + ' slot(s) did not stick') : (res.ok ? '' : 'Yahoo refused (' + res.status + ')' + (yErr ? ': ' + yErr : '')) });
-      } catch (e) { out.push({ date: d.date, ok: false, msg: String(e.message || e) }); }
-      report(); await new Promise(z => setTimeout(z, 700));
+      } catch (e) { out.push({ date: d.date, ok: false, msg: String(e.message || e) }); } finally { await turn.end(L, me); }
+      await report(); await new Promise(z => setTimeout(z, 700));
     }
     if (out.some(x => x.date === (parse(document) || {}).date && x.changes)) setTimeout(() => location.reload(), 600);
   }
@@ -131,7 +150,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const d0 = (parse(document) || {}).date; if (d0) tell(d0); } }
   // several Yahoo tabs may be open: one is elected with a short storage lock to run the week
   function claimWeek(c) { const me = Math.random().toString(36).slice(2); const lid = c.ts + ':' + (c.rs || 0);
-    setTimeout(() => browser.storage.local.get('yLock').then(o => { if (o.yLock && o.yLock.id === lid) return; browser.storage.local.set({ yLock: { id: lid, who: me } }).then(() => setTimeout(() => browser.storage.local.get('yLock').then(o2 => { if (o2.yLock && o2.yLock.who === me) { browser.storage.local.set({ yCmd: Object.assign({}, c, { done: true }) }); setWeek(c); } }), 350)); }), Math.random() * 250); }
+    setTimeout(() => browser.storage.local.get('yLock').then(o => { if (o.yLock && o.yLock.id === lid) return; browser.storage.local.set({ yLock: { id: lid, who: me } }).then(() => setTimeout(() => browser.storage.local.get(['yLock', 'yCmd']).then(o2 => { if (o2.yLock && o2.yLock.who === me && !(o2.yCmd && o2.yCmd.ts > c.ts)) { browser.storage.local.set({ yCmd: Object.assign({}, c, { done: true }) }); setWeek(c); } }), 350)); }), Math.random() * 250); }
   // a page opened just to run a waiting job (the co-pilot opens one in the background when no Yahoo tab is open) picks it up on load
   browser.storage.local.get('yCmd').then(o => { const c = o.yCmd; if (c && !c.done && c.cmd === 'week' && c.tid && Date.now() - (c.rs || c.ts) < 90e3 && location.hostname === 'basketball.fantasysports.yahoo.com') claimWeek(c); }).catch(() => {});
   browser.storage.onChanged.addListener((ch, area) => {

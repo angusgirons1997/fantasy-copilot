@@ -173,13 +173,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // one background Yahoo tab of its own for each step, so the move runs in exactly one place
   async function ask(c) { const url = `https://basketball.fantasysports.yahoo.com/nba/${c.lid}/players`; let tab = null, win = null;
     for (let i = 0; i < 60; i++) { const w = (await L.get('yWeek')).yWeek; if (!w || w.done || Date.now() - w.id > 5 * 60e3) break; await wait(1000); } // a lineup being set finishes first
+    const me = 'move:' + Math.random().toString(36).slice(2), send = c.step === 'send'; if (send && !await root.YTURN.take(L, me, 100e3, 60e3)) throw oops('A lineup is still being set on Yahoo. Nothing was sent: try again in a minute.');
     try { const w = (await browser.windows.getAll({ windowTypes: ['normal'] }))[0]; if (w) tab = await browser.tabs.create({ url, active: false, windowId: w.id }); else { win = await browser.windows.create({ url, state: 'minimized' }); tab = win.tabs && win.tabs[0]; }
       let here = false; const t0 = Date.now(); while (tab && !here && Date.now() - t0 < 25e3) { await wait(400); here = await browser.tabs.sendMessage(tab.id, { ymove: 'ping' }).then(r => !!(r && r.here), () => false); }
       if (!here) throw oops('Couldn\'t open Yahoo. Check you\'re signed in to Yahoo in Firefox.');
       let a; try { a = await Promise.race([browser.tabs.sendMessage(tab.id, { ymove: 'run', c }), wait(60e3).then(() => null)]); } catch (e) { a = null; }
       if (!a) throw c.step === 'send' ? Object.assign(oops('The Yahoo page closed or stopped answering while sending.'), { sent: true }) : oops('Yahoo didn\'t answer.');
       if (a.err) throw oops(a.err, a.sent); return a.r; }
-    finally { try { if (win) await browser.windows.remove(win.id); else if (tab) await browser.tabs.remove(tab.id); } catch (e) { /* closed already */ } } }
+    finally { if (send) await root.YTURN.end(L, me); try { if (win) await browser.windows.remove(win.id); else if (tab) await browser.tabs.remove(tab.id); } catch (e) { /* closed already */ } } }
   root.YMOVE = mover({ get: k => L.get(k), set: o => L.set(o), ask, wait, now: () => Date.now(), today: () => root.SYNC.usToday(), team: (lid, tid, d) => root.SYNC.yTeam(lid, tid, 'Yahoo roster after a move', d),
     after: m => afterMove(L, root.SYNC)(m) });
   root.YMOVE.start().catch(e => console.error('roster move', e));

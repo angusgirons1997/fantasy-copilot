@@ -55,7 +55,9 @@ const lu = (...n) => ({ start: n.map(name => ({ name })) }); const so = a => a.s
     for (const k of Object.keys(store).filter(x => x.startsWith('yr:'))) { const y = store[k], lid = y.lid; const s = Object.assign({}, store, { activeLeague: y.league }); const r = await render(s, { now: at }); const plan = r.writes['plan:' + y.league] || store['plan:' + y.league]; const t = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(at)); const vals = Object.values(store['bx:' + lid].views.ros).map(p => ({ name: p.n, lv: p.lv }));
       for (const d of plan.days.filter(x => x.open && x.date >= t)) { const e = (store['ylu:' + lid] || {})[d.date]; if (!e || !e.rows.some(x => x.hasGame)) continue; const b = ((store['bbmlu:' + lid] || {}).days || {})[d.date];
         const m = decide(e.rows.map(x => Object.assign({}, x, { inj: (y.rows.find(z => z.name === x.name) || x).inj })), e.empty, b, nm => (NM.pick(vals, nm) || {}).lv, { later: d.date > t }); const key = a => so(a.filter(x => { const z = NM.pick(e.rows, x); return z && z.hasGame; }).map(x => NM.key(NM.pick(e.rows, x).name))); n++;
-        assert.strictEqual(key(m.start), key(d.start.map(x => x.name || x)), y.league + ' ' + d.date); } }
+        // the one intended difference: an out starter nobody can replace stays where he is (owner, 19 Dec)
+        const page = key(d.start.map(x => x.name || x)), stays = x => !page.split(',').includes(NM.key(x)) && !m.in.length && !m.out.length && /^(O|OUT|INJ|SUSP|NA|OFS)$/i.test(((NM.pick(y.rows, x) || {}).inj || '').split(' ')[0]);
+        const left = m.start.filter(stays); if (left.length) console.log('  ' + y.league + ' ' + d.date + ': out with nobody to replace him, left in: ' + left.join(', ')); assert.strictEqual(key(m.start.filter(x => !stays(x))), page, y.league + ' ' + d.date); } }
     assert.ok(n, 'no day to compare'); console.log(`✓ real leagues: the same starters as the Roster page on all ${n} days`); }
   console.log('\nt_autolu: all passed');
 })().catch(e => { console.error(e); process.exit(1); });

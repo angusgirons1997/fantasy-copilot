@@ -1101,4 +1101,6 @@ Supersedes "until someone who was out when you changed it is cleared" in the aut
   day the page uses the newest roster's injury tags, the automatic run that day's own copy (up to 2 hours old) (KNOWN-1); a name the two
   sites spell so differently that only the saved id map joins them is found by the page only (KNOWN-2).
 - `t_stand` fails on both cases, on 9.16.0 too: it looks for headings the 9.0.1 redesign changed. The table itself draws. Not fixed.
+- Found by the release check (21 Dec): a Set pressed while an automatic command was being picked up could be lost, since the older claim's lock
+  landed on top of the Set's and both gave up. `claimWeek` (yroster.js) now has the newer command try again (up to 5 times).
 - Not yet seen live. Tests: t_autolu_manual_guard, t_lineup_policy_parity, t_yahoo_action_interleave (shared pretend Yahoo: `fixtures/lineup_world.js`).

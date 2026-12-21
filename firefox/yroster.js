@@ -149,8 +149,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       document.addEventListener('change', e => { const t = e.target; if (t && t.tagName === 'SELECT' && t.name === 'date' && mine(t.value)) tell(dateOf(t.value)); }, true);
       const d0 = (parse(document) || {}).date; if (d0) tell(d0); } }
   // several Yahoo tabs may be open: one is elected with a short storage lock to run the week
-  function claimWeek(c) { const me = Math.random().toString(36).slice(2); const lid = c.ts + ':' + (c.rs || 0);
-    setTimeout(() => browser.storage.local.get('yLock').then(o => { if (o.yLock && o.yLock.id === lid) return; browser.storage.local.set({ yLock: { id: lid, who: me } }).then(() => setTimeout(() => browser.storage.local.get(['yLock', 'yCmd']).then(o2 => { if (o2.yLock && o2.yLock.who === me && !(o2.yCmd && o2.yCmd.ts > c.ts)) { browser.storage.local.set({ yCmd: Object.assign({}, c, { done: true }) }); setWeek(c); } }), 350)); }), Math.random() * 250); }
+  // an older command's claim landing on top of this one's (Set pressed while an automatic command was being picked up) makes this one try again,
+  // so neither is lost; the lock still lets only one tab run it
+  function claimWeek(c, n) { const me = Math.random().toString(36).slice(2); const lid = c.ts + ':' + (c.rs || 0);
+    setTimeout(() => browser.storage.local.get('yLock').then(o => { if (o.yLock && o.yLock.id === lid) return; browser.storage.local.set({ yLock: { id: lid, who: me } }).then(() => setTimeout(() => browser.storage.local.get(['yLock', 'yCmd']).then(o2 => { const k = o2.yLock, y = o2.yCmd;
+      if (k && k.who === me && !(y && y.ts > c.ts)) { browser.storage.local.set({ yCmd: Object.assign({}, c, { done: true }) }); setWeek(c); }
+      else if (k && k.id !== lid && parseFloat(k.id) < c.ts && y && y.ts === c.ts && !y.done && (n || 0) < 5) claimWeek(c, (n || 0) + 1); }), 350)); }), Math.random() * 250); }
   // a page opened just to run a waiting job (the co-pilot opens one in the background when no Yahoo tab is open) picks it up on load
   browser.storage.local.get('yCmd').then(o => { const c = o.yCmd; if (c && !c.done && c.cmd === 'week' && c.tid && Date.now() - (c.rs || c.ts) < 90e3 && location.hostname === 'basketball.fantasysports.yahoo.com') claimWeek(c); }).catch(() => {});
   browser.storage.onChanged.addListener((ch, area) => {

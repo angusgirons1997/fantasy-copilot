@@ -40,7 +40,7 @@ function world(o) { o = o || {}; const W = { ST: {}, notes: [], log: [], Y: {}, 
   // the Set lineups button: the command season.js sends
   W.set = async (lid, names, days) => { await sleep(3); const id = now() | 0 || now(); const ts = Math.round(now()); const ds = (days || [T, D2]).map(d => ({ date: d, later: d > T, start: names, bench: W.Y[lid].days[d].map(r => r.name).filter(n => !names.includes(n)), il: [] }));
     await set({ yWeek: { id: ts, lid, lg: 'L' + lid, done: false, days: ds.map(d => d.date), results: [] }, yCmd: { cmd: 'week', lid, tid: W.Y[lid].tid, days: ds, ts } }); return ts; };
-  W.done = async id => { for (let i = 0; i < 400; i++) { const w = W.ST.yWeek; if (w && w.id === id && w.done) return w; await sleep(250); } throw new Error('never finished: ' + JSON.stringify(W.ST.yWeek)); };
+  W.done = async id => { for (let i = 0; i < 400; i++) { const w = W.ST.yWeek; if (w && w.id === id && w.done) return w; await sleep(250); } throw new Error('never finished: ' + JSON.stringify({ yWeek: W.ST.yWeek, yCmd: W.ST.yCmd && Object.assign({}, W.ST.yCmd, { days: undefined }), yLock: W.ST.yLock, yRun: W.ST.yRun, now: now(), posts: W.log.length })); };
   W.man = (lid, d) => ((W.ST['autolu:' + lid] || { days: {} }).days[d || T] || {}).man || null;
   return W; }
 module.exports = { world, R, lu, T, D2, sleep, NM };

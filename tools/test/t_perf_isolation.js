@@ -15,7 +15,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
     'season.js': { 'fetch(': 4, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 9, 'tabs.create(': 2, 'XMLHttpRequest': 0 },
     'desk.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
     'context.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
-    'yroster.js': { 'fetch(': 3, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 12, 'tabs.create(': 0, 'XMLHttpRequest': 0 }, /* 19 Dec: a run checks it's still the newest command before each post; no new request */
+    'yroster.js': { 'fetch(': 3, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 11, 'tabs.create(': 0, 'XMLHttpRequest': 0 }, /* 19 Dec: a run checks it's still the newest command before each post; 21 Dec: a claim knocked out by an older one tries again; no new request */
     'content.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
     'autolu.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 5, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: automatic lineups, the Set lineups job only */
     'ymove.js': { 'fetch(': 1, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: an add or a swap you confirm */

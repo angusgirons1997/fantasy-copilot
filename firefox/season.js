@@ -40,6 +40,20 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     W.forEach(w => (w.by[u] ? [...w.by[u]] : []).forEach(d => { if (d >= from && (!to || d <= to)) out.add(d); }));
     (L || []).forEach(d => { if (d >= from && (!to || d <= to) && !inW(d)) out.add(d); }); return out; };
   const teamGames = (t, from, to, lg) => { const s = teamDays(t, from, to, lg); return s ? s.size : null; };
+  // recent games (owner, 22 Dec): Basketball Monster's own box score for each finished day (pjday:, read by the sync), newest first.
+  // A day read without him while his team played = did not play; his team's game day not read yet = said so, never left out.
+  const LOGC = ['g', 'p', '3', 'r', 'a', 's', 'b', 'fg', 'fga', 'ft', 'fta', 'to'];
+  function gameLog(lg, name, team, n) { const today = usToday(); const read = Object.keys(ST).filter(k => k.startsWith('pjday:') && k.slice(6) < today).map(k => k.slice(6)).sort();
+    if (!read.length) return null; const from = read[0]; const td = teamDays(team, from, addDayS(today, -1), lg) || new Set(); const days = [...new Set(read.concat([...td]))].sort().reverse(); const rows = [];
+    // a run of missed games is one row ("Did not play · 4 games"), so an injured player's card still reaches his last games
+    const miss = (d, why) => { const l = rows[rows.length - 1]; if (l && l.why === why) { l.n++; l.first = d; } else rows.push({ date: d, first: d, why, n: 1 }); };
+    for (const d of days) { if (rows.filter(r => r.st).length + rows.filter(r => r.why).length >= (n || 10)) break; const by = (ST['pjday:' + d] || {}).by; const plays = td.has(d);
+      if (!by) { if (plays) miss(d, 'Not read yet'); continue; }
+      const k = by[name] ? name : Object.keys(by).find(x => window.NAMES.same(x, name)); const v = k && by[k];
+      if (v) { const o = {}; LOGC.forEach((c, i) => { o[c] = v[i] == null ? null : +v[i]; }); o['fg%'] = o.fga ? o.fg / o.fga : null; o['ft%'] = o.fta ? o.ft / o.fta : null;
+        o['2d'] = [o.p, o.r, o.a, o.s, o.b].filter(x => x >= 10).length >= 2 ? 1 : 0; rows.push({ date: d, st: o }); }
+      else if (plays) miss(d, 'Did not play'); }
+    return { rows, from }; }
   const fmtD = date => new Date(date + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   let ST = {};
   // league rules: read from each league's own Yahoo settings page (nothing about any particular league is built in).
@@ -2370,7 +2384,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { gameLog, puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
     yLink, injFor, briefItems, tmDeals, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab, setPa: t => { paTab = t; if (uiTab === 'players') render(); else window.SIXTH.setTab('players'); } };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };

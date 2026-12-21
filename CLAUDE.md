@@ -1105,7 +1105,7 @@ Supersedes "until someone who was out when you changed it is cleared" in the aut
   landed on top of the Set's and both gave up. `claimWeek` (yroster.js) now has the newer command try again (up to 5 times).
 - Not yet seen live. Tests: t_autolu_manual_guard, t_lineup_policy_parity, t_yahoo_action_interleave (shared pretend Yahoo: `fixtures/lineup_world.js`).
 
-## Faster sync (owner, 21 Dec 2026, not released)
+## Faster sync (owner, 21 Dec 2026, released as 9.17.0)
 Found: a Mad dogs sync took 15 minutes (120 Analyze Add/Drop asks 7 min, Find Trades ranges 4, Trade Monster 2, Find Free Agents 1; everything
 the owner looks at after Sync under 1). The button spun the whole time with only a step name. Owner: "this cannot be this slow", Find Free Agents
 is the section used most.
@@ -1125,3 +1125,18 @@ is the section used most.
   menu (`bbmLeagues`); `leagues()`, the page's league list, automatic lineups and the roster-change trigger skip any league not on it. One found
   on Yahoo is read once (team page only), then left alone for a day (`notBbm`). The practice league wasn't being synced on 21 Dec.
 - Test: t_sync_speed.
+
+## Recent games on the player card (owner, 22 Dec 2026, released as 9.17.1)
+- The desktop player card shows "Recent games" under the stat tiles: the last 10 game days, newest first, in the league's categories
+  (`gameLog` in season.js, drawn in desk.js `card`). Source: Basketball Monster's daily box scores the sync already keeps (`pjday:`, every
+  player who played, from 22 Nov, kept 42 days). No new reads. No opponent or minutes: those pages don't give them.
+- His team played (schedule or Matchup Monster's grid) and the day's read has no line for him = "Did not play"; a run of them is one row
+  ("Did not play · 10 games"). His team's game day not read yet = "Not read yet". FG%/FT% from makes and attempts; "–" when the page gave
+  no attempts. The phone sheet doesn't have it. Test: t_gamelog.
+
+## Free agents: every drop pickable (owner, 22 Dec 2026, released as 9.17.1)
+- The desktop Free agents side panel's "Gain with each drop" lists your whole roster: each player's Win% change for that free agent
+  (Find Free Agents / Analyze Add/Drop, as stored), "Not tested" when it has none, tested ones by gain first; protected and injured-list
+  players say so. With an open spot, "Don't drop anyone" is first (its plain add).
+- Clicking a drop (`data-fadrop`, `SEL.fadrop`, per free agent) picks it: the gain at the top, "Category values against <him>" and the Add
+  button follow it. The button opens the Confirm window with that drop chosen (ymove.js); nothing is sent until Confirm. Test: t_fadrop.

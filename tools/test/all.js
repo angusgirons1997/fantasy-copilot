@@ -20,6 +20,7 @@ const steps = [
   ['t_one_reading', 'node', ['tools/test/t_one_reading.js']],
   ['t_horizon', 'node', ['tools/test/t_horizon.js']],
   ['t_c03', 'node', ['tools/test/t_c03.js']],
+  ['t_sync_speed', 'node', ['tools/test/t_sync_speed.js']],
   ['t_leagues', 'node', ['tools/test/t_leagues.js']],
   ['t_trade_done', 'node', ['tools/test/t_trade_done.js']],
   ['t_create', 'node', ['tools/test/t_create.js']],

@@ -136,7 +136,8 @@
   function check() { if (busy) return busy; busy = (async () => { const o = await L.get(['uiprefs', 'yWeek']); if (!on(o.uiprefs)) return { off: true };
     if (o.yWeek && !o.yWeek.done && Date.now() - o.yWeek.id < 15 * 60e3) return { waiting: true }; // the button is at work
     if (root.YMOVE && root.YMOVE.busy()) return { waiting: true }; // a roster move is under way
-    const keys = Object.keys(await L.get(null)).filter(k => k.startsWith('yr:')), res = { tagged: false };
+    // never a league Basketball Monster doesn't have (owner, 21 Dec: the practice league)
+    const all0 = await L.get(null), bn = (all0.bbmLeagues || {}).names, keys = Object.keys(all0).filter(k => k.startsWith('yr:') && (!root.SYNC || !root.SYNC.onBbm || root.SYNC.onBbm((all0[k] || {}).league, bn))), res = { tagged: false };
     for (const k of keys) { try { const r = await league(k.slice(3)); if (r && r.tagged) res.tagged = true; } catch (e) { console.error('automatic lineups', k, e); } }
     return res; })().finally(() => { busy = null; }); return busy; }
   root.AUTOLU = { decide, track, keepOf, actKey, check, on };

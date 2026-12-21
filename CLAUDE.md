@@ -1104,3 +1104,24 @@ Supersedes "until someone who was out when you changed it is cleared" in the aut
 - Found by the release check (21 Dec): a Set pressed while an automatic command was being picked up could be lost, since the older claim's lock
   landed on top of the Set's and both gave up. `claimWeek` (yroster.js) now has the newer command try again (up to 5 times).
 - Not yet seen live. Tests: t_autolu_manual_guard, t_lineup_policy_parity, t_yahoo_action_interleave (shared pretend Yahoo: `fixtures/lineup_world.js`).
+
+## Faster sync (owner, 21 Dec 2026, not released)
+Found: a Mad dogs sync took 15 minutes (120 Analyze Add/Drop asks 7 min, Find Trades ranges 4, Trade Monster 2, Find Free Agents 1; everything
+the owner looks at after Sync under 1). The button spun the whole time with only a step name. Owner: "this cannot be this slow", Find Free Agents
+is the section used most.
+- **Two parts** (`auto`, `runDeep` in sync.js): the quick part (Yahoo, lineups, Matchup Monster, Team Lineup Schedule, Analysis Monster,
+  league reads) runs for every league and the Sync button finishes there. The Basketball Monster lists are queued as tasks (`deep`, built in
+  `syncLeague`) and run after it, in order: Find Free Agents, the free-agent range (the one picked on Free agents first), more free agents,
+  Trade Monster, Find Trades ranges. Each task checks again when it runs whether it's due, by the old rules. Their trace is `syncDeep:<lid>`.
+- **A newer sync** (Sync pressed, a roster change, `now`) pauses the slow part between asks (`DEEP.stop`): the task in hand stores nothing and
+  runs again later. A scheduled sync waits for it instead (`skipped: 'busy'`).
+- **Side by side** (`each`): every ask of a list posts from the same page copy, so they don't depend on each other. The first list of a session
+  measures one ask alone, then four at once; four at once is kept only when it takes under twice one (`PAR`, `bbmPar`, re-measured every 6 h),
+  else one at a time as before. Find Free Agents answers (rest of season and ranges) now also pass `echoOk`. Not yet seen live: whether
+  Basketball Monster answers side by side (Basketball Monster isn't signed in on the in-app browser).
+- **Progress:** `syncProgress` = `{ deep, msg, left }` while the slow part runs ("Updating Free agents · Mad dogs and friends · 37 of 120 · about
+  4 min left"), shown in the status line; `left` = this list's pace, plus how long each waiting task took last time (`deepTimes`).
+- **Leagues Basketball Monster doesn't have** (owner: the practice league should never slow the others or show): `bbmOpen` saves its league
+  menu (`bbmLeagues`); `leagues()`, the page's league list, automatic lineups and the roster-change trigger skip any league not on it. One found
+  on Yahoo is read once (team page only), then left alone for a day (`notBbm`). The practice league wasn't being synced on 21 Dec.
+- Test: t_sync_speed.

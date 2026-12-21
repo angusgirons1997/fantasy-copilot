@@ -68,7 +68,8 @@ assert.equal(global.SYNC.parseFF(empty).length, 0);
 assert.equal(global.SYNC.parseFF(malformed), null);
 const asked = [];
 let retry = false;
-const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
+global.SYNC._par({ w: 1, ts: Date.now() }); // one ask at a time here, so the order asked is fixed (side by side: t_sync_speed)
+const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', { each: global.SYNC._each, echoOk: () => null,
   TM: 'fixture', trace: () => {}, parseFF: global.SYNC.parseFF, rosKept: () => true, ROS: () => ({ mode: 'ros' }), // fixture pages are rest-of-season answers
   Date: class extends Date { static now() { return now; } },
   bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),
@@ -101,7 +102,7 @@ const collect = vm.runInNewContext(sync.slice(start, end) + '\nbbmFAs', {
   console.log('Find Free Agents keeps earlier usable rows after partial sync and retries only missing rows');
   const tradeStart = sync.indexOf('  async function bbmTrades(');
   const tradeEnd = sync.indexOf('  // Trade Monster\'s "Analyze Trade" for one deal', tradeStart);
-  const tradeLists = vm.runInNewContext(sync.slice(tradeStart, tradeEnd) + '\n' + 'bbmTrades', {
+  const tradeLists = vm.runInNewContext(sync.slice(tradeStart, tradeEnd) + '\n' + 'bbmTrades', { each: global.SYNC._each,
     TM: 'fixture', trace: () => {}, parseTM: page => page, rosKept: () => true, ROS: () => ({ mode: 'ros' }),
     Date: class extends Date { static now() { return now; } },
     bbmOpen: async () => ({ querySelectorAll: () => ['1', '2', '3'].map(id => ({ getAttribute: () => 'DD1' + id })) }),

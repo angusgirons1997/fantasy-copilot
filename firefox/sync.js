@@ -25,6 +25,29 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // a sign-in problem (as opposed to a site or network problem): the sync stops asking and the panel shows one button to fix it
   const authErr = (site, msg) => { const e = new Error(msg); e.auth = site; return e; };
   const sleep = ms => new Promise(z => setTimeout(z, ms));
+  // ---------- Basketball Monster asks side by side (owner, 21 Dec: a sync took 15 minutes) ----------
+  // Find Free Agents, Find Trades and Analyze Add/Drop each post one ask per player from the same page copy, so the asks don't depend on
+  // each other. Each takes Basketball Monster about 3.5 seconds to work out. The first list of a session measures it: one ask alone, then four
+  // at once; four at once is kept only when it comes back in under twice the time of one (the site really answers them side by side),
+  // otherwise one at a time, as before. Measured again every 6 hours. Every answer still goes through its own checks (period, echo, player).
+  let PAR = null; // { w, t1, t4, ts }
+  let DEEP = null; // the slow part of a sync while it runs: { stop, tick }
+  const pauseErr = () => { const e = new Error('Paused for a newer sync'); e.pause = true; return e; };
+  async function each(items, fn) { const n = items.length; let done = 0; const tick = () => { done++; if (DEEP && DEEP.tick) DEEP.tick(done, n); };
+    const stop = () => { if (DEEP && DEEP.stop) throw pauseErr(); };
+    let i = 0; if (DEEP && DEEP.tick) DEEP.tick(0, n);
+    if ((!PAR || Date.now() - PAR.ts > 6 * 3600e3) && n >= 5) { stop(); let t = Date.now(); await fn(items[0], 0); tick(); const t1 = Date.now() - t;
+      stop(); t = Date.now(); await Promise.all([1, 2, 3, 4].map(k => fn(items[k], k).then(tick))); const t4 = Date.now() - t;
+      PAR = { w: t4 < 2 * t1 ? 4 : 1, t1, t4, ts: Date.now() }; i = 5;
+      trace('Basketball Monster side by side', true, (PAR.w > 1 ? 'four at once' : 'one at a time') + ': one ask ' + (t1 / 1000).toFixed(1) + ' s, four at once ' + (t4 / 1000).toFixed(1) + ' s');
+      try { await put({ bbmPar: PAR }); } catch (e) {} }
+    const w = PAR ? PAR.w : 1; let next = i;
+    const worker = async () => { while (next < n) { stop(); const k = next++; await fn(items[k], k); tick(); } };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(w, n - i)) }, worker)); }
+  // the leagues Basketball Monster has (its league menu, saved whenever one of its pages opens). A league it doesn't have gets nothing from
+  // Sixth Man (every number comes from it), so it is never synced or shown (owner, 21 Dec: the practice league). No list seen yet: every league.
+  let bbmNames = null;
+  const onBbm = (name, names) => { const s = strip(name); if (!s || !names || !names.length) return true; return names.some(n => n === s || s.indexOf(n) === 0 || n.indexOf(s) === 0); };
   // every request: 45 s timeout, up to 3 tries with a pause when a site is slow, down or busy (network, 5xx, 429, Yahoo's 999)
   async function req(url, opt, label) {
     const t0 = Date.now(); let r = null, text = '', lastErr = null;
@@ -241,6 +264,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     let d = html(await bbmGet(url, tag + ' open'));
     if (!d.querySelector('[name=pageTitleRowLeague]')) { trace(tag + ' open', false, 'no league menu on the page'); throw new Error(tag + ' page looks different (Basketball Monster may be updating)'); }
     const opts = [...d.querySelectorAll('[name=pageTitleRowLeague] option')].map(o => ({ id: o.getAttribute('value'), name: strip(o.textContent) }));
+    { const ns = opts.map(o => o.name).filter(Boolean).sort(); if (ns.length && ns.join('|') !== (bbmNames || []).join('|')) { bbmNames = ns; try { await put({ bbmLeagues: { ts: Date.now(), names: ns } }); } catch (e) {} } }
     const lo = opts.find(o => o.name === strip(league)) || opts.find(o => strip(league).indexOf(o.name) === 0 || o.name.indexOf(strip(league)) === 0);
     if (!lo) { trace(tag + ' league', false, 'BBM leagues: ' + opts.map(o => o.name).join(', ')); throw new Error('Basketball Monster has no league called "' + league + '"'); }
     if (val(d, 'pageTitleRowLeague') !== lo.id) d = await postAt(url, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: lo.id }, null, tag + ' league');
@@ -789,19 +813,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const mine = [...d0.querySelectorAll('select[name^="DD1"]')].map(s => s.getAttribute('name').slice(3)).filter(x => /^\d+$/.test(x)).slice(0, max || undefined); // every player (owner's review, 25 Nov: the old cap of 16 left the ones you'd shop unread)
     if (!mine.length) throw new Error('No roster players were available to check');
     const old = previous || {};
-    for (const id of mine) {
+    await each(mine, async id => {
       try {
         const pg = await postAt(TM, d0, Object.assign({ ['DD1' + id]: 'Trade', DD2: '0' }, dates), ['FINDTRADES', 'Find Trades'], tag + ' ' + id); const r = kept(pg, id) ? parseTM(pg) : null;
-        if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; periodBy[id] = period; continue; }
+        if (r && String(r.give) === id) { out[id] = r.rows; read[id] = Date.now(); inputsBy[id] = inputs; periodBy[id] = period; return; }
       } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); }
       pending.push(id);
-      if (!old.by || !Array.isArray(old.by[id])) continue;
-      const was = periodOf(old, id); if (!samePeriod(was, period)) { dropped.push(id); continue; } // another window, or none recorded: never filed under this one
+      if (!old.by || !Array.isArray(old.by[id])) return;
+      const was = periodOf(old, id); if (!samePeriod(was, period)) { dropped.push(id); return; } // another window, or none recorded: never filed under this one
       out[id] = old.by[id]; periodBy[id] = was;
       if (old.read && old.read[id]) read[id] = old.read[id];
       else batchRead[id] = (old.batchRead || {})[id] || old.ts;
       if (old.inputsBy && old.inputsBy[id]) inputsBy[id] = old.inputsBy[id];
-    }
+    });
     const fresh = mine.length - pending.length, retained = pending.filter(id => Object.hasOwn(out, id)).length;
     trace(tag, fresh > 0, fresh + ' of ' + mine.length + ' players' + (period.mode === 'range' ? ', ' + period.start + ' to ' + period.end : '') + (dropped.length ? ', ' + dropped.length + ' old lists dropped (another period)' : ''));
     const attempted = Date.now();
@@ -917,13 +941,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const priorMissing = new Set((old.coverage && old.coverage.pending) || []);
     const asked = mine.filter(id => !retryOnly || priorMissing.has(id) || !(read[id] || batchRead[id]) || now - (read[id] || batchRead[id]) >= FA_AGE);
     const pending = [];
-    for (const id of asked) {
+    await each(asked, async id => {
       let rows = null;
-      try { const pg = await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id); rows = rosKept(pg, 'Find Free Agents ' + id) ? parseFF(pg) : null; }
+      // asked side by side (21 Dec): an answer page showing another player set to Drop is refused, never filed under this one
+      try { const pg = await postAt(TM, d0, { ['DD1' + id]: 'Drop', DD2: '0' }, ['FINDFREEAGENTS', 'Find Free Agents'], 'Find Free Agents ' + id); rows = rosKept(pg, 'Find Free Agents ' + id) && echoOk(pg, { ['DD1' + id]: 'Drop' }) !== false ? parseFF(pg) : null; }
       catch (e) { if (e.auth) throw e; trace('Find Free Agents ' + id, false, e.message); }
-      if (!rows) { pending.push(id); continue; }
+      if (!rows) { pending.push(id); return; }
       by[id] = rows; read[id] = Date.now(); delete batchRead[id]; inputsBy[id] = inputs;
-    }
+    });
     const fresh = mine.filter(id => (read[id] || batchRead[id]) && !pending.includes(id)).length;
     trace('Find Free Agents', !pending.length, fresh + ' of ' + mine.length + ' drops checked');
     return { ts: Date.now(), fullAttempt: retryOnly ? old.fullAttempt : now, tx, period: ROS(), by, read, batchRead, inputsBy,
@@ -938,11 +963,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     return onRange(y0, start, end, tag, async (d, dates, kept) => { const out = {}, read = {}, pending = [];
       const mine = [...new Set([...d.querySelectorAll('select[name^="DD1"]')].map(x => x.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))];
       if (!mine.length) throw new Error('No roster players were available to check');
-      for (const id of mine) {
+      await each(mine, async id => {
         try { const r = await postAt(TM, d, Object.assign({ ['DD1' + id]: 'Drop', DD2: '0' }, dates), ['FINDFREEAGENTS', 'Find Free Agents'], tag + ' ' + id);
-          const rows = kept(r) ? parseFF(r) : null;
+          const rows = kept(r) && echoOk(r, { ['DD1' + id]: 'Drop' }) !== false ? parseFF(r) : null;
           if (rows) { out[id] = rows; read[id] = Date.now(); } else pending.push(id);
-        } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); pending.push(id); } }
+        } catch (e) { if (e.auth) throw e; trace(tag + ' ' + id, false, e.message); pending.push(id); } });
       trace(tag, !pending.length, (mine.length - pending.length) + ' of ' + mine.length + ' drops checked, ' + start + ' to ' + end);
       return { ts: Date.now(), days, start, end, period: po ? po.period : { mode: 'range', key: String(days), start, end, asked: start }, by: out, read, coverage: { expected: mine.length, fresh: mine.length - pending.length, retained: 0, pending } }; }); }
   // every free agent scored (owner, 8 Dec: "all FAs shown are scored, more reads of BBM are fine"). Find Free Agents keeps only its top
@@ -965,11 +990,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const want = [...new Set([...d.querySelectorAll('select[name^="DD0"]')].map(x => x.getAttribute('name').slice(3)).filter(id => /^\d+$/.test(id)))]
       .filter(id => !listed.has(id) && ros[id] && ros[id].g > 0 && ros[id].lv != null).sort((a, b) => ros[b].lv - ros[a].lv).slice(0, FA_MORE);
     const rows = [], miss = [];
-    for (const id of want) for (const dr of use) { const over = { ['DD0' + id]: 'To Team 1', ['DD1' + dr]: 'Drop' };
+    await each(want.flatMap(id => use.map(dr => [id, dr])), async ([id, dr]) => { const over = { ['DD0' + id]: 'To Team 1', ['DD1' + dr]: 'Drop' };
       try { const rd = await postAt(TM, d, over, ['AnalyzeChangesButton', 'Analyze Add/Drop'], 'Analyze Add/Drop ' + id); const v = echoOk(rd, over); const r = v === false || !rosKept(rd, 'Analyze Add/Drop ' + id) ? null : parseAnalyze(rd);
         // each answer keeps its own time, confirmation and source (review N06); only confirmed ones enter rankings (season.js faMore)
         if (r && Number.isFinite(r.before[me]) && Number.isFinite(r.after[me])) rows.push({ id, drop: dr, d: r.after[me] - r.before[me], after: r.after[me], ts: Date.now(), v, period: ROS(), src: 'Analyze Add/Drop' }); else miss.push(id + '|' + dr); }
-      catch (e) { if (e.auth) throw e; miss.push(id + '|' + dr); } }
+      catch (e) { if (e.auth) throw e; miss.push(id + '|' + dr); } });
     trace('Free agents beyond Find Free Agents', !miss.length, rows.length + ' of ' + want.length * use.length + ' answered (' + rows.filter(r => r.v === true).length + ' confirmed for the exact add) against ' + use.map(x => (ros[x] || {}).n || x).join(', '));
     return { ts: Date.now(), base: fa.ts, tx: fa.tx, drop, drops: use, rows, miss }; }
   // today to the last day of your fantasy playoffs, from Yahoo's settings ("ends <date>"); unknown or already over = no playoff period
@@ -1175,14 +1200,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (t) { const pv = t.prev || {}, cv = r.coverage || {}; if (!(pv.sig === sig && pv.moveSig === t.moveSig)) (cv.pending || []).forEach(id => { if (r.by[id]) { delete r.by[id]; if (cv.dropped && !cv.dropped.includes(id)) cv.dropped.push(id); } });
       r.moveSig = t.moveSig; r.teamSigs = {}; ((t.scan && t.scan.teams) || []).forEach(x => { if (x.players && x.players.length) r.teamSigs[String(x.tid)] = x.players.map(nk).sort().join('|'); });
       if (cv.expected && !cv.fresh) { r.sig = pv.sig; r.trySig = sig; } } if (r.behind) trace('Basketball Monster roster', false, 'still the old roster: asked again in an hour'); return r; }
-  async function syncLeague(y0, mode, onStep) {
+  async function syncLeague(y0, mode, onStep, deep) {
     if (lockBy) await put({ syncLock: { ts: Date.now(), by: lockBy } });
-    TR = []; const st = { lid: y0.lid, league: y0.league, mode, ts: Date.now(), ok: false }; const log = s => onStep && onStep((y0.league || 'league') + ': ' + s);
+    TR = []; const st = { lid: y0.lid, league: y0.league, mode, ts: Date.now(), ok: false }; const log = s => { if (DEEP) return; if (onStep) onStep((y0.league || 'league') + ': ' + s); };
     const all = await ST().get(null); st.via = 'pages';
     try {
       log('Yahoo'); let y;
       y = await yTeam(y0.lid, y0.tid);
       if (!y) { if (await yahooSignedOut()) throw authErr('yahoo', 'Yahoo signed you out'); throw new Error('Could not read your Yahoo team page'); }
+      // a league Basketball Monster doesn't have (owner, 21 Dec): nothing is stored for it and it isn't synced again for a day
+      if (!onBbm(y.league, (all.bbmLeagues || {}).names)) { trace('Not on Basketball Monster', true, y.league + ': not synced or shown');
+        await put({ notBbm: Object.assign({}, all.notBbm, { [y.lid]: { ts: Date.now(), league: y.league } }) }); TR = null; return { lid: y0.lid, league: y.league, skipped: true }; }
       st.yOk = true; st.league = y.league || st.league; await put({ ['yr:' + y.lid]: y });
       // Yahoo's week number on your team page, logged per day (15 Dec): the only verified source of matchup dates. A week starts the day
       // after a day logged as the week before; until that is seen, Monday. A matchup still on after its first 7 days (a two-week matchup)
@@ -1299,38 +1327,54 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const noNext = !o || !Object.keys(o.days || {}).some(d => d >= addDay(start, 7));
           if (team && (!o || Date.now() - o.ts >= 3600e3 || o.sig !== sig || (o.tags != null && o.tags !== tags) || (wkend && noNext && Date.now() - o.ts >= 20 * 60e3))) { try { log('Team Lineup Schedule'); const r = await bbmLineups(y, team); r.sig = sig; r.tags = tags; await put({ [k]: r }); } catch (e) { trace('Team Lineup Schedule', false, e.message); } } }
         if (old('bbmstand:' + y.lid, 12) || listDue(all['bbmstand:' + y.lid], mySig) || all['bbmstand:' + y.lid].moveSig !== moveSig) { try { log('projected standings'); const sd = Object.assign(await bbmStand(y), { sig: mySig, moveSig }); await put({ ['bbmstand:' + y.lid]: sd }); } catch (e) { trace('Analysis Monster standings', false, e.message); } } // never stops the rest of the sync
-        // before the free agents, so a roster change reaches the Trades pages first. Every 2.5 hours, and after any league move: a daily
-        // list showed +5 for a swap Analyze Trade scored -2 (owner, 10 Dec)
-        const tScan = (await ST().get('lgscan:' + y.lid))['lgscan:' + y.lid], tradesDue = (o, at) => listDue(o, mySig) || (o.moveSig !== moveSig && Date.now() - at >= 10 * 60e3) || Date.now() - at >= FA_AGE;
-        if (!all['bbmtm:' + y.lid] || tradesDue(all['bbmtm:' + y.lid], all['bbmtm:' + y.lid].attempted || all['bbmtm:' + y.lid].ts || 0)) { try { log('Trade Monster'); const tm = markRoster(await bbmTrades(y, undefined, all['bbmtm:' + y.lid], await resultInputs()), y, mySig, all, { prev: all['bbmtm:' + y.lid], scan: tScan, moveSig }); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { trace('Trade Monster', false, e.message); } }
-        // Find Trades over 7, 14 and 21 days and to the end of your fantasy playoffs (owner, 9 and 10 Dec: each its own list, bbmtmH:<lid>). The
-        // range picked on the Trades page is read first; two a pass, or every one after your roster changed
-        { const pk = 'bbmtmH:' + y.lid, PH = all[pk] || {}, poEndT = poEndOf(all['ysetp:' + y.lid], usToday()), pick = (all['sset:' + y.league] || {}).tpz;
+        // the slow Basketball Monster lists (owner, 21 Dec: "I don't open the app to sit there waiting for 15 minutes"). They are queued as tasks
+        // and run after the quick part of the sync (Yahoo, lineups, the matchup, the standings) for every league, so the Sync button finishes
+        // first. Free agents come first (the page used most), then the trade lists. Each task looks at the store again when it runs and only
+        // reads what is due, by the same rules as before. A newer sync pauses them between asks; a paused task stores nothing and runs again.
+        const tradesDue = (o, at) => listDue(o, mySig) || (o.moveSig !== moveSig && Date.now() - at >= 10 * 60e3) || Date.now() - at >= FA_AGE;
+        const halt = e => { if (e.auth || e.pause) throw e; };
+        const txSigOf_ = async () => { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || []; return (t0[0] ? t0[0].pid + '|' + t0[0].when : '') + '#' + mySig; };
+        const faDue = async A => { const fa0 = A['bbmfa:' + y.lid], txSig = await txSigOf_(); const full = !fa0 || Date.now() - (fa0.fullAttempt || fa0.ts || 0) >= FA_AGE || (txSig && fa0.tx !== txSig);
+          const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3; return { full, retry, txSig, fa0 }; };
+        const hzDue = A => { const H = A['bbmfaH:' + y.lid] || {}; const poEndNow = poEndOf(A['ysetp:' + y.lid], usToday()); const pick = String((A['sset:' + y.league] || {}).hz || '');
+          const due = [7, 14, 21, 'po'].filter(n => !H[n] || listDue(H[n], mySig) || (n === 'po' && H[n].end && poEndNow && H[n].end !== poEndNow) || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
+            .sort((a, b) => (String(b) === pick) - (String(a) === pick) || ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
+          const moved = due.filter(n => H[n] && listDue(H[n], mySig)); return moved.length ? moved : due.slice(0, 1); };
+        const ftDue = A => { const PH = A['bbmtmH:' + y.lid] || {}, poEndT = poEndOf(A['ysetp:' + y.lid], usToday()), pick = (A['sset:' + y.league] || {}).tpz;
           const due = RANGES.filter(k => { const o = PH[k]; if (!o) return true; const at = o.attempted || o.ts || 0; if (tradesDue(o, at)) return true; const p = o.period; return !!p && ((k === 'po' ? !!poEndT && p.end !== poEndT : p.start !== usToday()) && Date.now() - at >= 600e3); })
             .sort((a, b) => (b === pick) - (a === pick) || ((PH[a] || {}).attempted || 0) - ((PH[b] || {}).attempted || 0));
-          const moved = due.filter(k => PH[k] && listDue(PH[k], mySig));
-          for (const k of moved.length ? moved : due.slice(0, 2)) { let r; try { log('Find Trades ' + rangeW(k)); r = markRoster(await bbmTrades(y, undefined, PH[k], await resultInputs(), k), y, mySig, all, { prev: PH[k], scan: tScan, moveSig }); }
-            catch (e) { if (e.auth) throw e; trace('Find Trades ' + rangeW(k), false, e.message); r = Object.assign({}, PH[k] || {}, { attempted: Date.now(), err: e.message, trySig: mySig }); }
-            await put({ [pk]: Object.assign({}, (await ST().get(pk))[pk] || {}, { [k]: r }) }); } }
-        // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed) or any
-        // change to your own roster (a trade)
-        { const tk = 'tx:' + y.lid, t0 = ((await ST().get(tk))[tk] || {}).rows || [], txSig = (t0[0] ? t0[0].pid + '|' + t0[0].when : '') + '#' + mySig; const fa0 = all['bbmfa:' + y.lid];
-          const full = !fa0 || Date.now() - (fa0.fullAttempt || fa0.ts || 0) >= FA_AGE || (txSig && fa0.tx !== txSig);
-          const retry = !full && fa0.coverage && fa0.coverage.pending.length && Date.now() - fa0.ts >= 30 * 60e3;
-          if (full || retry) { try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, fa0, txSig, !!retry, await resultInputs()) }); }
-            catch (e) { trace('Find Free Agents', false, e.message); } }
+          const moved = due.filter(k => PH[k] && listDue(PH[k], mySig)); return moved.length ? moved : due.slice(0, 2); };
+        const tasks = [
+          // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed) or any
+          // change to your own roster (a trade)
+          { pri: 1, key: 'fa', label: 'Free agents', due: async A => { const f = await faDue(A); return !!(f.full || f.retry); },
+            run: async A => { const f = await faDue(A); if (!(f.full || f.retry)) return; try { log('Find Free Agents'); await put({ ['bbmfa:' + y.lid]: await bbmFAs(y, f.fa0, f.txSig, !!f.retry, await resultInputs()) }); }
+              catch (e) { halt(e); trace('Find Free Agents', false, e.message); } } },
+          // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days and to the end of the playoffs, each re-read after 12 hours, one a pass
+          // (the range picked on the Free agents page first), or every one after your roster changed
+          { pri: 2, key: 'fah', label: 'Free agents over your range', due: async A => hzDue(A).length > 0,
+            run: async A => { const hk = 'bbmfaH:' + y.lid; for (const n of hzDue(A)) { const tag = n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days';
+              try { log(tag); const r = markRoster(await bbmFAsRange(y, n), y, mySig, A); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign(r, { attempt: Date.now() }) }) }); }
+              catch (e) { halt(e); trace(tag, false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message, trySig: mySig }) }) }); } } } },
           // the free agents after its lists: every 12 hours, and again once Find Free Agents re-reads after a league add or drop
-          const fa1 = (await ST().get('bbmfa:' + y.lid))['bbmfa:' + y.lid], X0 = all['bbmfaX:' + y.lid];
-          if (fa1 && fa1.by && (!X0 || X0.tx !== fa1.tx || Date.now() - (X0.attempt || X0.ts || 0) >= 12 * 3600e3)) {
-            try { log('more free agents'); await put({ ['bbmfaX:' + y.lid]: Object.assign(await bbmFAsMore(y, fa1, Object.assign({}, all, { ['yr:' + y.lid]: y })), { attempt: Date.now() }) }); }
-            catch (e) { if (e.auth) throw e; trace('Free agents beyond Find Free Agents', false, e.message); await put({ ['bbmfaX:' + y.lid]: Object.assign({}, X0 || {}, { attempt: Date.now(), err: e.message }) }); } } }
-        // short-term Find Free Agents (owner, 7 Dec): 7, 14 and 21 days, each re-read after 12 hours, one horizon per sync pass
-        { const hk = 'bbmfaH:' + y.lid, H = all[hk] || {}; const poEndNow = poEndOf(all['ysetp:' + y.lid], usToday()); const due = [7, 14, 21, 'po'].filter(n => !H[n] || listDue(H[n], mySig) || (n === 'po' && H[n].end && poEndNow && H[n].end !== poEndNow) || Date.now() - (H[n].attempt || H[n].ts || 0) >= 12 * 3600e3 || H[n].start !== usToday() && Date.now() - (H[n].attempt || 0) >= 3600e3)
-            .sort((a, b) => ((H[a] || {}).ts || 0) - ((H[b] || {}).ts || 0));
-          // one range a pass, or every range at once after your roster changed
-          const moved = due.filter(n => H[n] && listDue(H[n], mySig)); for (const n of moved.length ? moved : due.slice(0, 1)) { try { log(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days'); const r = markRoster(await bbmFAsRange(y, n), y, mySig, all); const cur = ((await ST().get(hk))[hk]) || {};
-              await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign(r, { attempt: Date.now() }) }) }); }
-            catch (e) { if (e.auth) throw e; trace(n === 'po' ? 'Find Free Agents to end of playoffs' : 'Find Free Agents ' + n + ' days', false, e.message); const cur = ((await ST().get(hk))[hk]) || {}; await put({ [hk]: Object.assign({}, cur, { [n]: Object.assign({}, cur[n] || {}, { attempt: Date.now(), err: e.message, trySig: mySig }) }) }); } } }
+          { pri: 3, key: 'fax', label: 'More free agents', due: async A => { const fa1 = A['bbmfa:' + y.lid], X0 = A['bbmfaX:' + y.lid]; return !!(fa1 && fa1.by && (!X0 || X0.tx !== fa1.tx || Date.now() - (X0.attempt || X0.ts || 0) >= 12 * 3600e3)); },
+            run: async A => { const fa1 = A['bbmfa:' + y.lid], X0 = A['bbmfaX:' + y.lid]; if (!(fa1 && fa1.by && (!X0 || X0.tx !== fa1.tx || Date.now() - (X0.attempt || X0.ts || 0) >= 12 * 3600e3))) return;
+              try { log('more free agents'); await put({ ['bbmfaX:' + y.lid]: Object.assign(await bbmFAsMore(y, fa1, Object.assign({}, A, { ['yr:' + y.lid]: y })), { attempt: Date.now() }) }); }
+              catch (e) { halt(e); trace('Free agents beyond Find Free Agents', false, e.message); await put({ ['bbmfaX:' + y.lid]: Object.assign({}, X0 || {}, { attempt: Date.now(), err: e.message }) }); } } },
+          // trades: every 2.5 hours, and after any league move (a daily list showed +5 for a swap Analyze Trade scored -2, owner 10 Dec)
+          { pri: 4, key: 'tm', label: 'Trades', due: async A => { const o = A['bbmtm:' + y.lid]; return !o || tradesDue(o, o.attempted || o.ts || 0); },
+            run: async A => { const o = A['bbmtm:' + y.lid]; if (o && !tradesDue(o, o.attempted || o.ts || 0)) return; const tScan = A['lgscan:' + y.lid];
+              try { log('Trade Monster'); const tm = markRoster(await bbmTrades(y, undefined, o, await resultInputs()), y, mySig, A, { prev: o, scan: tScan, moveSig }); await put({ ['bbmtm:' + y.lid]: tm }); } catch (e) { halt(e); trace('Trade Monster', false, e.message); } } },
+          // Find Trades over 7, 14 and 21 days and to the end of your fantasy playoffs (owner, 9 and 10 Dec: each its own list, bbmtmH:<lid>). The
+          // range picked on the Trades page is read first; two a pass, or every one after your roster changed
+          { pri: 5, key: 'ft', label: 'Trades over your range', due: async A => ftDue(A).length > 0,
+            run: async A => { const pk = 'bbmtmH:' + y.lid, PH = A[pk] || {}, tScan = A['lgscan:' + y.lid];
+              for (const k of ftDue(A)) { let r; try { log('Find Trades ' + rangeW(k)); r = markRoster(await bbmTrades(y, undefined, PH[k], await resultInputs(), k), y, mySig, A, { prev: PH[k], scan: tScan, moveSig }); }
+                catch (e) { halt(e); trace('Find Trades ' + rangeW(k), false, e.message); r = Object.assign({}, PH[k] || {}, { attempted: Date.now(), err: e.message, trySig: mySig }); }
+                await put({ [pk]: Object.assign({}, (await ST().get(pk))[pk] || {}, { [k]: r }) }); } } }
+        ].map(t => Object.assign(t, { lid: y.lid, league: y.league }));
+        if (deep) deep.push(...tasks);
+        else for (const t of tasks) { const A = await ST().get(null); if (await t.due(A)) await t.run(A); } // a caller with no queue: as before, in the sync
       }
       // the league week by week: the regular-season schedule (once) and every team's category results for each finished week
       if (y.week) { try {
@@ -1379,7 +1423,29 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     await put(o); return st;
   }
   let running = null, lockBy = null;
-  async function syncAll(leagues, mode, onStep) { if (running) return running; running = (async () => { const out = []; for (const y of leagues) out.push(await syncLeague(y, mode || 'full', onStep)); return out; })(); try { return await running; } finally { running = null; } }
+  async function syncAll(leagues, mode, onStep, deep) { if (running) return running; running = (async () => { const out = []; for (const y of leagues) out.push(await syncLeague(y, mode || 'full', onStep, deep)); return out; })(); try { return await running; } finally { running = null; } }
+  // the slow part of a sync (21 Dec): the queued Basketball Monster lists, free agents first, every league, one task at a time. Progress
+  // ("Free agents · Mad dogs · 37 of 120") and the time left (this run's pace, else how long each task took last time) go to onStep as
+  // { deep: true, msg, left }; null when it ends. A newer sync sets DEEP.stop: the task in hand stops between asks and stores nothing.
+  let deepRun = null;
+  async function runDeep(q, onStep) {
+    q.sort((a, b) => a.pri - b.pri); const times = Object.assign({}, (await ST().get('deepTimes')).deepTimes); const D = DEEP = { stop: false }; const runs = {};
+    const tk = t => t.lid + ':' + t.key; const est = t => times[tk(t)] != null ? times[tk(t)] : 60e3; const wait = []; let cur = null, last = 0;
+    const emit = force => { if (!onStep || !cur || (!force && Date.now() - last < 1000)) return; last = Date.now(); const el = Date.now() - cur.t0;
+      let left = cur.n ? el / cur.n * (cur.of - cur.n) : Math.max(0, est(cur.t) - el); left += wait.reduce((s, t) => s + est(t), 0);
+      onStep({ deep: true, msg: cur.t.label + ' · ' + cur.t.league + (cur.of ? ' · ' + cur.n + ' of ' + cur.of : ''), left: Math.round(left) }); };
+    D.tick = (n, of) => { if (!cur) return; cur.n = n; cur.of = of; cur.asks = true; emit(n === 0); };
+    try {
+      { const A = await ST().get(null); for (const t of q) { try { if (await t.due(A)) wait.push(t); } catch (e) {} } }
+      for (const t of q) { if (D.stop) break; const A = await ST().get(null); let due = false; try { due = await t.due(A); } catch (e) {} const wi = wait.indexOf(t); if (wi >= 0) wait.splice(wi, 1); if (!due) continue;
+        cur = { t, t0: Date.now(), n: 0, of: 0 }; emit(true); TR = []; let err = null;
+        try { await t.run(A); } catch (e) { err = e; }
+        const rec = runs[t.lid] = runs[t.lid] || { ts: Date.now(), trace: [] }; rec.trace.push(...(TR || [])); TR = null;
+        if (err && err.pause) { rec.paused = t.label; break; }
+        if (err) { rec.err = err.message; rec.auth = err.auth || null; if (err.auth) break; }
+        if (cur.asks) times[tk(t)] = Date.now() - cur.t0; }
+    } finally { DEEP = null; cur = null; const o = { deepTimes: times }; Object.entries(runs).forEach(([lid, r]) => { r.ts = Date.now(); r.trace = r.trace.slice(-400); o['syncDeep:' + lid] = r; });
+      try { await put(o); } catch (e) {} if (onStep) onStep(null); } }
   // ---------- late-scratch alerts: a starter today ruled out in BBM news -> notification with the bench swap ----------
   const ALERT_RE = /^(OUT|OUT FOR SEASON|OUT INDEFINITELY|DOUBTFUL|SUSPENDED)$/;
   async function newsCheck(opt) {
@@ -1448,7 +1514,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // known: a fresh install that first saw one league's page found only that one, and never looked for the other (10 Dec 2026)
     const fage = Date.now() - (all.yFindTs || 0);
     if (Object.keys(seen).length ? (fage > 6 * 36e5 || (force && fage > 10 * 60e3)) : (force || !all.yFindTs || fage > 10 * 60e3)) { const f = await findLeagues(); f.forEach(l => add(l.lid, l.tid, '')); }
-    return Object.values(seen).sort((a, b) => (a.league || a.lid) < (b.league || b.lid) ? -1 : 1);
+    const names = (all.bbmLeagues || {}).names, nb = all.notBbm || {};
+    return Object.values(seen).filter(l => onBbm(l.league, names) && !(nb[l.lid] && Date.now() - nb[l.lid].ts < 864e5)).sort((a, b) => (a.league || a.lid) < (b.league || b.lid) ? -1 : 1);
   }
   async function findLeagues() {
     const t0 = TR; TR = []; let out = [];
@@ -1483,12 +1550,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   async function auto(force, onStep, opt) {
     opt = opt || {}; const all = await ST().get(null);
     const lk = all.syncLock; if (lk && Date.now() - lk.ts < 4 * 60e3 && !running) return { skipped: 'busy' };
+    // the slow part of the last sync still running: a scheduled sync waits for it; Sync pressed (or a roster change) pauses it, runs the quick
+    // part, and starts the slow part again (a paused task stored nothing, so it is due again)
+    if (deepRun) { if (!force && !opt.now) return { skipped: 'busy' }; if (DEEP) DEEP.stop = true; try { await deepRun; } catch (e) {} }
     // quiet while you're asleep (1–6 am on this computer's clock), as long as there was a sync in the last 8 hours
     if (!force && !opt.now && opt.by === 'background') { const h = new Date().getHours();
       const lastAny = Math.max(0, ...Object.keys(all).filter(k => k.startsWith('sync:')).map(k => (all[k] || {}).ts || 0));
       if (h >= 1 && h < 6 && Date.now() - lastAny < 8 * 3600e3) return { skipped: 'quiet hours' }; }
     if (!all.tidyTs || Date.now() - all.tidyTs > 864e5) { try { await tidy(all); } catch (e) {} }
-    const ls = await leagues(all, force); if (!ls.length) return { skipped: 'no leagues' };
+    let ls = await leagues(all, force); if (!ls.length) return { skipped: 'no leagues' };
     const lastFull = Math.min(...ls.map(l => all['fullsync:' + l.lid] || 0));
     const mode = force || Date.now() - lastFull > 6 * 3600e3 ? 'full' : 'light';
     const every = (opt.lightMin || 15) * 60e3; const st = l => all['sync:' + l.lid]; const H = all.health || {};
@@ -1498,7 +1568,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const backingOff = ls.some(l => st(l) && !st(l).ok && Date.now() < dueAt(l));
     if (!force && !opt.now && ((mode === 'light' && Date.now() < nextDue) || (mode === 'full' && backingOff))) { if (all.nextDue !== nextDue) await put({ nextDue }); return { skipped: mode === 'full' ? 'waiting to retry' : 'fresh' }; }
     lockBy = opt.by || 'panel'; await put({ syncLock: { ts: Date.now(), by: lockBy } });
-    try { const res = await syncAll(ls, mode, onStep);
+    const deep = [];
+    try { const res = await syncAll(ls, mode, onStep, deep); ls = ls.filter(l => !res.some(r => r && r.skipped && r.lid === l.lid)); if (!ls.length) return { mode, res };
       // Performance phase: copy what this sync read into the evidence archive (no extra reads; a failure never stops the sync)
       if (root.EVID && root.EVID.local && root.EVID.local()) { try { const all1 = await ST().get(null); await root.EVID.afterSync(all1, put);
         // the decision snapshot in the background (owner, 10 Dec): what Find Free Agents tested, each league, whether or not a page opens
@@ -1510,10 +1581,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (now.length && root.NOTIFY) root.NOTIFY('selftest', 'Co-pilot: a page didn\'t read properly', now.map(c => c.name).join(', ') + '. Using the last good copy; details in the panel.'); } catch (e) {} }
       try { const a2 = await ST().get(null); const H2 = a2.health || {}; const due = ls.map(l => { const s0 = a2['sync:' + l.lid]; if (!s0) return Date.now(); if (s0.ok) return s0.ts + every; const n = Math.max(1, (H2.fails || {})[l.lid] || 1); return s0.ts + Math.min(60, 5 * Math.pow(2, n - 1)) * 60e3; }); await put({ nextDue: Math.min(...due) }); } catch (e) {}
       return { mode, res }; }
-    finally { lockBy = null; await put({ syncLock: null }); }
+    finally { lockBy = null; await put({ syncLock: null });
+      // the quick part is done (the Sync button stops here); the slow lists carry on in the background with their own progress line
+      if (deep.length && !deepRun) { const p = runDeep(deep, onStep); deepRun = p; p.catch(e => console.error('slow part of the sync', e)).finally(() => { if (deepRun === p) deepRun = null; }); } }
   }
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { yTeam, yOffers, rangeTable, bbmRange, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

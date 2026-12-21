@@ -27,9 +27,11 @@
     deskWin = w.id; });
   if (browser.windows && browser.windows.onRemoved) browser.windows.onRemoved.addListener(id => { if (id === deskWin) deskWin = null; });
   let lastStep = 0;
-  const step = m => { if (Date.now() - lastStep > 1500) { lastStep = Date.now(); L.set({ syncProgress: { msg: m, ts: Date.now() } }); } };
+  // progress: a step name while the quick part runs; { deep, msg, left } while the slow lists run after it (21 Dec); null when done
+  const step = m => { if (m === null) { lastStep = 0; L.set({ syncProgress: null }); return; } const o = typeof m === 'object' ? m : { msg: m };
+    if (Date.now() - lastStep > 1000) { lastStep = Date.now(); L.set({ syncProgress: Object.assign({ ts: Date.now() }, o) }); } };
   const run = (force, opt) => window.SYNC.auto(!!force, step, Object.assign({ by: 'background', lightMin: 15 }, opt || {}))
-    .catch(e => console.error('co-pilot sync', e)).finally(() => { L.set({ syncProgress: null }); autoLu(); });
+    .catch(e => console.error('co-pilot sync', e)).finally(() => { if (!window.SYNC.deepBusy()) L.set({ syncProgress: null }); autoLu(); });
   // automatic lineups (autolu.js): every 5 minutes and after each sync. A player newly tagged out or cleared: Basketball Monster's lineup is
   // read again at once, and the lineup looked at again after it
   const autoLu = () => window.AUTOLU.check().then(r => { if (r && r.tagged) run(false, { now: true }); }).catch(e => console.error('automatic lineups', e));
@@ -70,8 +72,8 @@
     L.get('health').then(o => { const a = (o.health || {}).auth || {}; if ((ch.ypage && a.yahoo) || (ch.bbmSeen && a.bbm)) run(false, { now: true }); }); });
   // your Yahoo roster changed outside a sync (a trade, an add): sync at once, so swaps and free agents are asked again on the new one (10 Dec)
   browser.storage.onChanged.addListener((ch, area) => { if (area !== 'local' || !window.SYNC) return; const sg = v => v && v.rows ? window.SYNC.rosterSig(v.rows) : null;
-    if (!Object.keys(ch).some(k => k.startsWith('yr:') && sg(ch[k].oldValue) && sg(ch[k].newValue) && sg(ch[k].oldValue) !== sg(ch[k].newValue))) return;
-    L.get('syncLock').then(o => { if (!(o.syncLock && Date.now() - o.syncLock.ts < 4 * 60e3)) run(false, { now: true }); }); });
+    const ks = Object.keys(ch).filter(k => k.startsWith('yr:') && sg(ch[k].oldValue) && sg(ch[k].newValue) && sg(ch[k].oldValue) !== sg(ch[k].newValue)); if (!ks.length) return;
+    L.get(['syncLock', 'bbmLeagues']).then(o => { if (!ks.some(k => window.SYNC.onBbm(ch[k].newValue.league, (o.bbmLeagues || {}).names))) return; /* a league Basketball Monster doesn't have (21 Dec) */ if (!(o.syncLock && Date.now() - o.syncLock.ts < 4 * 60e3)) run(false, { now: true }); }); });
   browser.runtime.onMessage.addListener(m => {
     if (!m) return;
     if (m.cmd === 'syncNow') return run(true).then(() => ({ ok: true }));

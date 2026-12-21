@@ -67,7 +67,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function leaguesKnown() { const seen = {};
     Object.keys(ST).filter(k => k.startsWith('yr:') && ST[k] && ST[k].lid).map(k => ST[k]).forEach(y => { seen[y.lid] = { lid: y.lid, tid: y.tid, league: y.league }; });
     (ST.leagueList || []).forEach(l => { if (!seen[l.lid] && l.league) seen[l.lid] = { lid: l.lid, tid: l.tid, league: l.league }; });
-    return Object.values(seen).sort((a, b) => a.league < b.league ? -1 : 1); }
+    // never a league Basketball Monster doesn't have (owner, 21 Dec: the practice league)
+    const bn = (ST.bbmLeagues || {}).names, ok = l => !window.SYNC || !window.SYNC.onBbm || window.SYNC.onBbm(l.league, bn);
+    return Object.values(seen).filter(ok).sort((a, b) => a.league < b.league ? -1 : 1); }
   function league() { const ls = leaguesKnown(); if (ST.activeLeague && ls.some(l => l.league === ST.activeLeague)) return ST.activeLeague; const y = ST.yrLast && ST['yr:' + ST.yrLast]; if (y && y.league) return y.league; return ls[0] ? ls[0].league : ST.mmLast; }
   function weeks(lg) { return Object.keys(ST).filter(k => k.startsWith('mmw:' + lg + ':') && ST[k] && ST[k].start).map(k => ST[k]).sort((a, b) => a.start < b.start ? -1 : 1); }
   const addDay = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -2317,11 +2319,13 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     clearTimeout(window.__tickT); window.__tickT = setTimeout(() => { delete sb.dataset.tick; sb.classList.remove('done'); syncBar(); }, 1600); }
   function syncBar() {
     const lg = league(); const y = leaguesKnown().find(l => l.league === lg); const st = y && ST['sync:' + y.lid]; const lk = ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3;
-    const pr = ST.syncProgress && Date.now() - ST.syncProgress.ts < 3 * 60e3 ? ST.syncProgress.msg : '';
+    const P = ST.syncProgress && Date.now() - ST.syncProgress.ts < 3 * 60e3 ? ST.syncProgress : null, pr = P && !P.deep ? P.msg : '';
+    // the slow lists after the quick part (21 Dec): what is being read, how far, and about how long is left; the Sync button has already finished
+    const dms = P && P.deep ? P.left - (Date.now() - P.ts) : 0, deepTxt = P && P.deep ? 'Updating ' + P.msg + (P.left == null ? '' : dms > 90e3 ? ' · about ' + Math.ceil(dms / 60e3) + ' min left' : ' · about a minute left') : '';
     const good = y ? (lastGood(y.lid) || (st && st.ok ? st.ts : 0)) : 0;
     // one status line: what's happening, or the most important thing that's late (amber: it fixes itself; details in Settings)
     const H = healthNow[lg] || { iss: [] }; const top = H.iss.find(i => i[0] === 'bad') || H.iss.find(i => i[0] === 'warn') || H.iss[0];
-    const left = syncing || lk ? `<span>${esc(pr ? 'Syncing ' + pr + '…' : 'Syncing…')}</span>` : top ? `<button class="stl" id="healthB" title="${esc(H.iss.map(i => i[1]).join('\n'))}"><i class="dot ${top[0] === 'bad' ? 'd-warn' : ''}"></i>${esc(top[1])}${H.iss.length > 1 ? ` <span class="muted">+${H.iss.length - 1}</span>` : ''}</button>` : `<span>${good ? 'Updated ' + ago(good) : 'Not synced yet'}</span>`;
+    const left = syncing || lk ? `<span>${esc(pr ? 'Syncing ' + pr + '…' : 'Syncing…')}</span>` : deepTxt ? `<span class="deepsync">${esc(deepTxt)}</span>` : top ? `<button class="stl" id="healthB" title="${esc(H.iss.map(i => i[1]).join('\n'))}"><i class="dot ${top[0] === 'bad' ? 'd-warn' : ''}"></i>${esc(top[1])}${H.iss.length > 1 ? ` <span class="muted">+${H.iss.length - 1}</span>` : ''}</button>` : `<span>${good ? 'Updated ' + ago(good) : 'Not synced yet'}</span>`;
     $('syncbar').innerHTML = left;
     // the sync button sits in the top bar: just the arrows (spinning while a sync runs), a green tick for a moment when one finishes
     // (8.2.0) arrows round a basketball: orange and spinning while a sync runs, red after a failed sync, green otherwise
@@ -2340,7 +2344,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   async function runSync(force, now) {
     if (syncing) return; syncing = !!force; if (force) syncBar();
     let asked = false; try { const r = await browser.runtime.sendMessage({ target: 'bg', cmd: force ? 'syncNow' : 'syncDue', now: !!now }); asked = !!(r && r.ok); } catch (e) {}
-    if (!asked && window.SYNC) { syncing = true; syncBar(); try { await window.SYNC.auto(force, m => { ST.syncProgress = { msg: m, ts: Date.now() }; syncBar(); }, { by: 'panel', lightMin: 15, now: !!now }); } catch (e) { console.error(e); } }
+    if (!asked && window.SYNC) { syncing = true; syncBar(); try { await window.SYNC.auto(force, m => { ST.syncProgress = m && typeof m === 'object' ? Object.assign({ ts: Date.now() }, m) : m ? { msg: m, ts: Date.now() } : null; syncBar(); }, { by: 'panel', lightMin: 15, now: !!now }); } catch (e) { console.error(e); } }
     else if (force) { const t0 = Date.now(); await new Promise(z => { const iv = setInterval(() => { const lk = ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3; if ((!lk && Date.now() - t0 > 4000) || Date.now() - t0 > 8 * 60e3) { clearInterval(iv); z(); } }, 1000); }); }
     syncing = false; ST = await browser.storage.local.get(null); DV++; render(); if (force) { const L = lineupTodo(planNow[league()], yrFor(league())); toast(L.length ? `Synced. Your lineup isn't set on Yahoo yet for ${L.map(x => fmtD(x.date).split(',')[0]).join(', ')}: press Set lineups on Roster` : 'Synced with Yahoo and Basketball Monster', L.length ? 'bad' : 'ok'); syncTick(); }
   }

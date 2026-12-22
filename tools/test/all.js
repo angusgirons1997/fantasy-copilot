@@ -14,6 +14,7 @@ const steps = [
   ['t_move_once_restart', 'node', ['tools/test/t_move_once_restart.js']],
   ['t_trade_whole', 'node', ['tools/test/t_trade_whole.js']],
   ['t_records', 'node', ['tools/test/t_records.js']],
+  ['t_projlog', 'node', ['tools/test/t_projlog.js']],
   ['t_yahoo', 'node', ['tools/test/t_yahoo.js']],
   ['t_phone', 'node', ['tools/test/t_phone.js']],
   ['t_bbm', 'node', ['tools/test/t_bbm.js']],

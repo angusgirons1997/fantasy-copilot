@@ -1119,18 +1119,32 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       try { if (home && val(d, 'pageTitleRowLeague') !== home) d = await postAt(RANK, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: home }, null, 'Player rankings restore league'); await back(d, orig); }
       catch (e) { trace('Player rankings restore', false, e.message); } }
     trace('Player rankings ' + start + '→' + end, !!out, out ? Object.keys(out.by).length + ' players' : why); return out; }
+  // Both sites' forecasts under one spelling (22 Dec: the exact match dropped 12 to 18 players a week, Jokić and Dončić among them): each
+  // Yahoo player is found among Basketball Monster's by the names.js rule and both rows are filed under Basketball Monster's name, which
+  // the week's results use too. A Yahoo player it can't place keeps Yahoo's name and is listed in `miss`, never guessed.
+  function pairProj(yh, rows) { const out = { bbm: {}, yh: {}, miss: [] }, used = new Set(), left = [];
+    const file = (v, r) => { used.add(r); out.bbm[r.name] = r.v; out.yh[r.name] = v; };
+    const ex = new Map(); rows.forEach(r => { const q = nk(r.name); ex.set(q, ex.has(q) ? null : r); }); // the same name first, so a looser fit never takes another player's row
+    Object.entries(yh).forEach(([n, v]) => { const r = ex.get(nk(n)); if (r && !used.has(r)) file(v, r); else left.push([n, v]); });
+    left.forEach(([n, v]) => { const r = NM.pick(rows.filter(x => !used.has(x)), n); if (r) file(v, r); else { out.yh[n] = v; out.miss.push(n); } });
+    return out; }
+  // the days Yahoo's "Next 7 Days" covers: its own today (it moves on at about 3 am New York time) and the six after
+  const yahooNext7 = now => { const d = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(now - 3 * 3600e3)); return { from: d, to: addDay(d, 6) }; };
   // before a Monday (the Saturday and Sunday before it): log both projections; after a Sunday: log what happened (one week per sync)
   async function projLog(y, all, log) { const t0 = usToday(); const mon = addDay(mondayOf(t0), 7); const k = 'pjlog:' + y.lid + ':' + mon;
     if (t0 >= addDay(mon, -2) && (!all[k] || Date.now() - all[k].ts > 12 * 3600e3)) { const bx = all['bx:' + y.lid] || {}; const V = bx.views || {}; const nx = V.next || V.rest, ros = V.ros || {};
-      if (nx) { log('projection scorecard'); const bbm = {}; const teams = ((all['ystand:' + y.lid] || {}).teams || []).length || 12; const yh = await yProj(y.lid, teams); const want = new Set(Object.keys(yh));
-        Object.entries(nx).forEach(([id, r]) => { const n = (ros[id] || {}).n || r.n; if (!n || !want.has(n) || !r.st) return; const st = r.st; bbm[n] = [r.g || 0].concat(PJ.map(q => r3(q === 'fg' && st.fg == null && st.fgp != null ? st.fgp * (st.fga || 0) : q === 'ft' && st.ft == null && st.ftp != null ? st.ftp * (st.fta || 0) : st[q] || 0))); });
-        if (Object.keys(yh).length > 30) await put({ [k]: { ts: Date.now(), start: mon, bbm, yh } }); } }
+      if (nx) { log('projection scorecard'); const rows = []; const win = yahooNext7(Date.now()); const teams = ((all['ystand:' + y.lid] || {}).teams || []).length || 12; const yh = await yProj(y.lid, teams);
+        Object.entries(nx).forEach(([id, r]) => { const n = (ros[id] || {}).n || r.n; if (!n || !r.st) return; const st = r.st; rows.push({ name: n, v: [r.g || 0].concat(PJ.map(q => r3(q === 'fg' && st.fg == null && st.fgp != null ? st.fgp * (st.fga || 0) : q === 'ft' && st.ft == null && st.ftp != null ? st.ftp * (st.fta || 0) : st[q] || 0))) }); });
+        // `yhFrom`/`yhTo`: Yahoo's game count is for these days, not the Monday-to-Sunday week that Basketball Monster's is for
+        const pr = pairProj(yh, rows); if (Object.keys(yh).length > 30) await put({ [k]: { ts: Date.now(), start: mon, end: addDay(mon, 6), bbm: pr.bbm, yh: pr.yh, miss: pr.miss, yhFrom: win.from, yhTo: win.to } }); } }
     const want = new Set(Object.keys(all).filter(q => q.startsWith('pjlog:' + y.lid + ':')).map(q => q.split(':').pop()));
     // the advice backtest needs the 4 weeks after each logged decision, whether or not the scorecard logged them
     (((all['advlog:' + y.lid] || {}).log) || []).forEach(e => { if (e.weekEnd) for (let i = 0; i < 4; i++) want.add(addDay(e.weekEnd, 1 + 7 * i)); });
-    const done = [...want].filter(st => addDay(st, 6) < t0 && (!all['pjact:' + st] || redo(all['pjact:' + st]))).sort((a, b) => !!all['pjact:' + a] - !!all['pjact:' + b] || (all['pjactTry:' + a] || 0) - (all['pjactTry:' + b] || 0) || (a < b ? -1 : 1));
+    // only once the Sunday's late games are over; a copy taken before that (14 Dec's missed Pacers v Clippers) is read again
+    const early = st => !!all['pjact:' + st] && !dayOver(addDay(st, 6), all['pjact:' + st].ts || 0) && (all['pjact:' + st].again || 0) < 5;
+    const done = [...want].filter(st => dayOver(addDay(st, 6), Date.now()) && (!all['pjact:' + st] || early(st) || redo(all['pjact:' + st]))).sort((a, b) => !!all['pjact:' + a] - !!all['pjact:' + b] || (all['pjactTry:' + a] || 0) - (all['pjactTry:' + b] || 0) || (a < b ? -1 : 1));
     if (done.length) { const st = done[0]; const tk = 'pjactTry:' + st; if (all[tk] && Date.now() - all[tk] < 6 * 3600e3) return; log('last week\'s results');
-      const r = await bbmRange(st, addDay(st, 6)); await put(r && Object.keys(r.by).length ? { ['pjact:' + st]: better(all['pjact:' + st], r, { start: st }), [tk]: Date.now() } : { [tk]: Date.now() }); } }
+      const r = await bbmRange(st, addDay(st, 6)); await put(r && Object.keys(r.by).length ? { ['pjact:' + st]: better(all['pjact:' + st], r, { start: st }, early(st)), [tk]: Date.now() } : { [tk]: Date.now() }); } }
   // Finished days still missing a record (16 Dec): never-tried days first, newest first, then the one tried longest ago; a day that
   // failed waits 12 hours. Before this only the two newest failures were retried, in turn, so older days never came back.
   const RETRY = 12 * 3600e3;
@@ -1138,7 +1152,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // results already kept that lack a column (free throw attempts): read again up to 5 times, never replaced by a worse read
   const lacks = v => { const L = Object.values((v && v.by) || {}); return L.length ? [8, 10].filter(i => L.every(r => r[i] == null)).length : 0; };
   const redo = v => !!v && lacks(v) > 0 && (v.again || 0) < 5;
-  const better = (old, r, extra) => { const v = Object.assign({ ts: Date.now() }, extra, { by: r.by }); if (!old) return v; return lacks(v) < lacks(old) && Object.keys(v.by).length >= Object.keys(old.by || {}).length * 0.9 ? v : Object.assign({}, old, { again: (old.again || 0) + 1 }); };
+  const better = (old, r, extra, early) => { const v = Object.assign({ ts: Date.now() }, extra, { by: r.by }); if (!old) return v; return (early ? lacks(v) <= lacks(old) : lacks(v) < lacks(old)) && Object.keys(v.by).length >= Object.keys(old.by || {}).length * 0.9 ? v : Object.assign({}, old, { again: (old.again || 0) + 1 }); };
   // Yahoo moves on to the next day at about 3 am New York time and then no longer shows the old day's lineup in a form that can be read (22 Dec:
   // nothing had been saved since the wait until 4 am came in on 16 Dec). So the last copy taken before that is the finished lineup, once it can't
   // change any more: taken after midnight, every game of your players over, and every starter with a game locked.
@@ -1631,5 +1645,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

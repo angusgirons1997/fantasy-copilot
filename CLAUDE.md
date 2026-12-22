@@ -1168,3 +1168,13 @@ Five fixes from the 22 Dec assessment. No new advice, numbers or settings.
   Needs a look at the real page.
 - Tests: t_records, t_move_exact_readback, t_move_once_restart, t_trade_whole, t_yahoo, t_lineup_policy_parity. Practice league checks still to
   do, each with the owner's OK: `handoff/practice-league-checklist.md`.
+
+## The weekly forecast log (owner "fix it", 22 Dec 2026, released as 9.18.1)
+Found by the research thread (F-001). Measurement only: no advice reads it.
+- `pjlog:` kept a Basketball Monster row only when the spelling matched Yahoo's exactly, so 12 to 18 rostered players a week were dropped (Jokić, Dončić,
+  Şengün, Anunoby). `pairProj` (sync.js) matches by names.js and files both sites' rows under Basketball Monster's name, as the results are. A Yahoo player
+  it can't place is listed in `miss`, never guessed. On the real store all 177 of 177 (and every other week) are placed. Weeks already logged stay as they are.
+- Yahoo's "Next 7 Days" starts on Yahoo's own today: `yhFrom` / `yhTo` give its days. Its game count is never the Monday-to-Sunday week's; per-game rates compare as before.
+- A week's results (`pjact:`) are read only once the Sunday's games are over (4 am New York); a copy taken earlier is read again, up to 5 times, and
+  never replaced by a clearly shorter read or one missing more columns.
+- Test: t_projlog.

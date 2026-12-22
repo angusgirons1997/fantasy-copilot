@@ -3,29 +3,22 @@
 // and picks up straight away when you sign back in to Yahoo or Basketball Monster.
 (function () {
   const L = browser.storage.local;
-  // ---- updates: new versions are signed and listed on GitHub. Firefox installs them by itself (it checks about once a day, or
-  // hourly with extensions.update.interval set to 3600). This also checks the list every hour, asks Firefox to look straight away
-  // where it can, and tells the panel when a newer version exists so it can be installed in one tap. No listener on
-  // onUpdateAvailable, so Firefox applies a downloaded update immediately. ----
+  // ---- updates: new versions are signed and listed on GitHub. Firefox installs them by itself, but only looks about once a day (hourly with
+  // extensions.update.interval set to 3600 in about:config) and an add-on can't ask it to look sooner. This checks the list every hour and
+  // tells the panel when a newer version exists so it can be installed in one tap. No listener on onUpdateAvailable, so Firefox applies a
+  // downloaded update immediately. ----
   const UPD = 'https://raw.githubusercontent.com/angusgirons1997/fantasy-copilot/main/updates.json';
   const vnum = v => String(v || '0').split('.').map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
   async function checkUpdate() { try {
-      if (browser.runtime.requestUpdateCheck) { try { await browser.runtime.requestUpdateCheck(); } catch (e) {} }
       const r = await fetch(UPD + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const j = await r.json();
       const id = (browser.runtime.getManifest().browser_specific_settings || {}).gecko; const list = ((j.addons || {})[id && id.id] || {}).updates || [];
       const top = list.slice().sort((a, b) => vnum(b.version) - vnum(a.version))[0]; const cur = browser.runtime.getManifest().version;
       await L.set({ updAvail: top && vnum(top.version) > vnum(cur) ? { version: top.version, link: top.update_link, ts: Date.now() } : null });
     } catch (e) {} }
   setTimeout(checkUpdate, 20e3); setInterval(checkUpdate, 60 * 60e3);
-  // ---- the desktop dashboard (owner, 8 Dec): the toolbar button opens desk.html in its own window, the left half of the screen
-  // (Yahoo goes in the other half); pressed again, it brings that window to the front instead of opening a second one ----
-  let deskWin = null;
-  if (browser.browserAction) browser.browserAction.onClicked.addListener(async () => {
-    if (deskWin != null) { try { await browser.windows.update(deskWin, { focused: true }); return; } catch (e) { deskWin = null; } }
-    const W = (window.screen && screen.availWidth) || 1920, H = (window.screen && screen.availHeight) || 1080;
-    const w = await browser.windows.create({ url: browser.runtime.getURL('desk.html'), type: 'popup', left: 0, top: 0, width: Math.round(W / 2), height: H });
-    deskWin = w.id; });
-  if (browser.windows && browser.windows.onRemoved) browser.windows.onRemoved.addListener(id => { if (id === deskWin) deskWin = null; });
+  // ---- the desktop dashboard (owner, 8 Dec): the toolbar button opens desk.html in its own window, where it was last left (deskwin.js);
+  // pressed again, it brings that window to the front instead of opening a second one ----
+  if (browser.browserAction) browser.browserAction.onClicked.addListener(() => window.DESKWIN.open().catch(e => console.error('Sixth Man window', e)));
   let lastStep = 0;
   // progress: a step name while the quick part runs; { deep, msg, left } while the slow lists run after it (21 Dec); null when done
   const step = m => { if (m === null) { lastStep = 0; L.set({ syncProgress: null }); return; } const o = typeof m === 'object' ? m : { msg: m };

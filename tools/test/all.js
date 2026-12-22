@@ -15,6 +15,7 @@ const steps = [
   ['t_trade_whole', 'node', ['tools/test/t_trade_whole.js']],
   ['t_records', 'node', ['tools/test/t_records.js']],
   ['t_projlog', 'node', ['tools/test/t_projlog.js']],
+  ['t_deskwin', 'node', ['tools/test/t_deskwin.js']],
   ['t_yahoo', 'node', ['tools/test/t_yahoo.js']],
   ['t_phone', 'node', ['tools/test/t_phone.js']],
   ['t_bbm', 'node', ['tools/test/t_bbm.js']],

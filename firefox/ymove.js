@@ -212,7 +212,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   async function ask(c) { const url = `https://basketball.fantasysports.yahoo.com/nba/${c.lid}/players`; let tab = null, win = null;
     for (let i = 0; i < 60; i++) { const w = (await L.get('yWeek')).yWeek; if (!w || w.done || Date.now() - w.id > 5 * 60e3) break; await wait(1000); } // a lineup being set finishes first
     const me = 'move:' + Math.random().toString(36).slice(2), send = c.step === 'send'; if (send && !await root.YTURN.take(L, me, 100e3, 60e3)) throw oops('A lineup is still being set on Yahoo. Nothing was sent: try again in a minute.');
-    try { const w = (await browser.windows.getAll({ windowTypes: ['normal'] }))[0]; if (w) tab = await browser.tabs.create({ url, active: false, windowId: w.id }); else { win = await browser.windows.create({ url, state: 'minimized' }); tab = win.tabs && win.tabs[0]; }
+    try { const w = root.DESKWIN ? await root.DESKWIN.other() : (await browser.windows.getAll({ windowTypes: ['normal'] }))[0]; if (w) tab = await browser.tabs.create({ url, active: false, windowId: w.id }); else { win = await browser.windows.create({ url, state: 'minimized' }); tab = win.tabs && win.tabs[0]; }
       let here = false; const t0 = Date.now(); while (tab && !here && Date.now() - t0 < 25e3) { await wait(400); here = await browser.tabs.sendMessage(tab.id, { ymove: 'ping' }).then(r => !!(r && r.here), () => false); }
       if (!here) throw oops('Couldn\'t open Yahoo. Check you\'re signed in to Yahoo in Firefox.');
       let a; try { a = await Promise.race([browser.tabs.sendMessage(tab.id, { ymove: 'run', c }), wait(60e3).then(() => null)]); } catch (e) { a = null; }

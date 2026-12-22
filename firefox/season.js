@@ -827,9 +827,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     syncBar(); return updHtml() + authHtml(); // sign-in prompts are the only status that sits in the page: they need you
   }
   const healthNow = {};
-  // a newer signed version than the one running: Firefox installs it by itself; until it has, one tap here installs it
+  // a newer signed version than the one running: Firefox installs it by itself within a day; until it has, one tap here installs it
   const vnum = v => String(v || '0').split('.').map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
-  const updHtml = () => { const u = ST.updAvail; const cur = browser.runtime.getManifest().version; return u && u.version && vnum(u.version) > vnum(cur) && u.link ? `<button class="updbar" id="updNow"><b>Version ${esc(u.version)} is ready</b><span>Tap to install now · otherwise Firefox installs it by itself</span></button>` : ''; };
+  const updHtml = () => { const u = ST.updAvail; const cur = browser.runtime.getManifest().version; return u && u.version && vnum(u.version) > vnum(cur) && u.link ? `<button class="updbar" id="updNow"><b>Version ${esc(u.version)} is ready</b><span>Tap to install now · otherwise Firefox installs it by itself within a day</span></button>` : ''; };
   const ICON = { sync: '<i class="ms spin" aria-hidden="true">sync</i>' };
 
   // ---- Basketball Monster sign-in, saved so the co-pilot can sign back in by itself ----
@@ -2117,7 +2117,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     o.querySelectorAll('[data-block]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const id = b.dataset.block; const L = (s0.block || []).slice(); const i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else L.push(id); s0.block = L; saveS(lg); render(); requestAnimationFrame(() => document.querySelectorAll(`[data-block="${CSS.escape(id)}"]`).forEach(x => x.classList.add(i >= 0 ? 'popoff' : 'popon'))); const nm0 = M.P[id] ? M.P[id].n : 'Player'; toast(i >= 0 ? `${nm0} taken off the trade block` : `${nm0} is on the trade block`, i >= 0 ? '' : 'ok'); }); }
   // links that open a trade on Yahoo: in the Yahoo tab you're looking at (a new tab only if that isn't possible)
   function wireTrades(lg, M) { const o = $('out');
-    o.querySelectorAll('[data-yurl]').forEach(b => b.onclick = e => { if (!browser.tabs || !browser.tabs.query) return; e.preventDefault(); browser.tabs.query({ active: true, currentWindow: true }).then(ts => { const t = ts && ts[0]; if (t && /fantasysports\.yahoo\.com/.test(t.url || '')) return browser.tabs.update(t.id, { url: b.dataset.yurl }); return browser.tabs.create({ url: b.dataset.yurl }); }).catch(() => window.open(b.dataset.yurl, '_blank')); }); }
+    o.querySelectorAll('[data-yurl]').forEach(b => b.onclick = e => { if (!browser.tabs || !browser.tabs.query) return; e.preventDefault(); if (window.DESKWIN) { window.DESKWIN.out(b.dataset.yurl).catch(() => window.open(b.dataset.yurl, '_blank')); return; } browser.tabs.query({ active: true, currentWindow: true }).then(ts => { const t = ts && ts[0]; if (t && /fantasysports\.yahoo\.com/.test(t.url || '')) return browser.tabs.update(t.id, { url: b.dataset.yurl }); return browser.tabs.create({ url: b.dataset.yurl }); }).catch(() => window.open(b.dataset.yurl, '_blank')); }); }
   // a link that opens the player on Yahoo: the add page when his Yahoo id is known, Yahoo's player search otherwise
   function yLink(lg, name) { const l = leaguesKnown().find(x => x.league === lg); if (!l) return null; const M = modelFor(lg); const id = M && M.find(name);
     const yid = id ? Object.keys(ST.yidmap || {}).find(k => ST.yidmap[k] === id) : null; const tr = (ST['ytrend:' + l.lid] || {}).players || {}; const t = Object.entries(tr).find(([n]) => K(n) === K(name));
@@ -2307,7 +2307,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // 2.5 s, the co-pilot opens your team page in a background tab, lets it do the job, and closes it afterwards
   function bgRun(lid, tid, id) {
     setTimeout(async () => { const c0 = (await browser.storage.local.get('yCmd')).yCmd; if (!c0 || c0.ts !== id || c0.done) return;
-      let tab = null; try { tab = await browser.tabs.create({ url: `https://basketball.fantasysports.yahoo.com/nba/${lid}/${tid}/team`, active: false }); } catch (e) {}
+      let tab = null; try { const ow = window.DESKWIN ? await window.DESKWIN.other() : null; tab = await browser.tabs.create(Object.assign({ url: `https://basketball.fantasysports.yahoo.com/nba/${lid}/${tid}/team`, active: false }, ow ? { windowId: ow.id } : {})); } catch (e) {}
       if (tab) { const w = (await browser.storage.local.get('yWeek')).yWeek; if (w && w.id === id) await browser.storage.local.set({ yWeek: Object.assign({}, w, { tab: tab.id }) }); }
       const t0 = Date.now(); const iv = setInterval(async () => { const w = (await browser.storage.local.get('yWeek')).yWeek; const c1 = (await browser.storage.local.get('yCmd')).yCmd;
         const finished = w && w.id === id && w.done; const stuck = Date.now() - t0 > (c1 && c1.done ? 4 * 60e3 : 25e3);

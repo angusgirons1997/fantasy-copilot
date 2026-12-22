@@ -91,7 +91,7 @@
     await L.set({ yWeek: { id, lid: y.lid, lg: y.league, done: false, days: days.map(d => d.date), results: [], retry: true, auto: true }, yCmd: { cmd: 'week', lid: y.lid, tid: y.tid, days, ts: id, auto: true } });
     await wait(2500); let tab = null, win = null; const c0 = (await L.get('yCmd')).yCmd;
     if (c0 && c0.ts === id && !c0.done) { const url = `https://basketball.fantasysports.yahoo.com/nba/${y.lid}/${y.tid}/team`;
-      try { const w = (await root.browser.windows.getAll({ windowTypes: ['normal'] }))[0]; if (w) tab = await root.browser.tabs.create({ url, active: false, windowId: w.id }); else win = await root.browser.windows.create({ url, state: 'minimized' }); } catch (e) { /* reported below */ } }
+      try { const w = root.DESKWIN ? await root.DESKWIN.other() : (await root.browser.windows.getAll({ windowTypes: ['normal'] }))[0]; if (w) tab = await root.browser.tabs.create({ url, active: false, windowId: w.id }); else win = await root.browser.windows.create({ url, state: 'minimized' }); } catch (e) { /* reported below */ } }
     const t0 = Date.now(); let w = null, c = null;
     for (;;) { await wait(1000); const s = await L.get(['yWeek', 'yCmd']); w = s.yWeek; c = s.yCmd; if (!w || w.id !== id || w.done) break; if (Date.now() - t0 > (c && c.done ? 4 * 60e3 : 25e3)) break; }
     // Set lineups pressed meanwhile: this run stops, and the tab stays open until that one is done (it may be the one doing it)

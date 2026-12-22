@@ -1178,3 +1178,13 @@ Found by the research thread (F-001). Measurement only: no advice reads it.
 - A week's results (`pjact:`) are read only once the Sunday's games are over (4 am New York); a copy taken earlier is read again, up to 5 times, and
   never replaced by a clearly shorter read or one missing more columns.
 - Test: t_projlog.
+
+## The desktop window and updates (owner, 22 Dec 2026, released as 9.18.2)
+- The Sixth Man window was a Firefox pop-up (`type: 'popup'`): Windows' maximise button is off on those, so no snap layouts, and it always opened at the top left
+  of the main screen. Now a normal Firefox window (`deskwin.js`), so it has Firefox's tab and address bar. Never go back to a pop-up.
+- `deskpos` (this computer) keeps its place, maximised too; the first time it takes the left half of its screen. Firefox counts places in units of the screen
+  the window is on, so `scale` is kept (the owner has a 100% screen above a 150% one); `fit` keeps all of it on the screen.
+- Being a normal window, it would catch Yahoo tabs: links and the background Yahoo pages (lineups, moves) go to another Firefox window (`DESKWIN.other` / `out`).
+- Updates: Firefox has no `runtime.requestUpdateCheck`; it looks once a day (`extensions.update.interval`, 86400) and then installs at once. The add-on can't
+  ask sooner. An update restarts the add-on; the window comes back by itself if it was open.
+- Checked in real Firefox on both screens. Test: t_deskwin.

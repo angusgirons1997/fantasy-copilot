@@ -6,13 +6,15 @@ const assert = require('assert'); const { render } = require('./render.js'), { f
 const J = x => JSON.parse(JSON.stringify(x)); const TX = s => String(s || '').replace(/\s+/g, ' ').trim(); const ROUNDS = Math.max(1, +process.argv[2] || 1); let n = 0;
 const FA = ['1104', '1105', '1106']; // the three best free agents
 // the pretend Yahoo built from the same made-up league as the dashboard's store; edit(store, Yahoo) changes both before the page opens
-async function dash(name, edit, steps) { const { at, store } = fakeLeague(); const ros = store['bx:1'].views.ros; const teams = {};
+// PART=i/n runs every nth scenario from i, so the suite can be split over several processes (all of them when unset)
+const [PI, PN] = (process.env.PART || '0/1').split('/').map(Number); let seq = 0;
+async function dash(name, edit, steps) { if (seq++ % PN !== PI) return; const { at, store } = fakeLeague(); const ros = store['bx:1'].views.ros; const teams = {};
   store['lgscan:1'].teams.forEach(t => { teams[t.tid] = { name: t.name, rows: t.tid === '1' ? J(store['yr:1'].rows) : t.players.map((p, i) => { const id = t.yids[p]; return { pid: id, name: p, slot: i < 12 ? 'BN' : 'IL', elig: ['Util', 'BN'], team: ros[id].t, pos: ros[id].pos.replace(/ /g, ','), inj: i < 12 ? '' : 'O', game: '7:00 pm vs BOS' }; }) }; });
   const held = new Set(Object.values(teams).flatMap(t => t.rows.map(r => r.pid))); const free = Object.fromEntries(Object.keys(ros).filter(i => !held.has(i)).map(i => [i, { pid: i, name: ros[i].n, elig: ['Util', 'BN'], team: ros[i].t, pos: ros[i].pos.replace(/ /g, ','), inj: '', game: '7:00 pm vs BOS' }]));
   const Y = fakeYahoo({ lid: '1', league: 'Test League', today: '2026-11-23', teams, free, adds: { used: 0, max: 3 } }); store['yr:1'].pend = []; store.yidmap = Object.fromEntries(Object.keys(ros).map(i => [i, i])); if (edit) edit(store, Y, ros);
   const nm = p => ros[p].n; let H = null;
   const r = await render(store, { now: at, page: 'desk.html', live: true, stub: w => { w.fetch = (u, o) => Y.fetch(u, o); const L = w.browser.storage.local;
-      const env = { get: k => L.get(k), set: o => L.set(o), now: () => w.Date.now() + (H ? H.skew : 0), wait: async () => {}, today: () => w.SYNC.usToday(), team: (l, t, d) => w.SYNC.yTeam(l, t, 'roster', d), after: afterMove(L, w.SYNC),
+      const env = { get: k => L.get(k), set: o => L.set(o), now: () => w.Date.now() + (H ? H.skew : 0), wait: async () => {}, today: () => w.SYNC.usToday(), team: (l, t, d) => w.SYNC.yTeam(l, t, 'roster', d), doc: async p => new w.DOMParser().parseFromString(await (await Y.fetch(p)).text(), 'text/html'), after: afterMove(L, w.SYNC),
         ask: c => run(c, { fetch: Y.fetch, parse: h => new w.DOMParser().parseFromString(h, 'text/html'), roster: d => w.YPARSE(d), base: 'https://basketball.fantasysports.yahoo.com' }).catch(e => { throw Object.assign(new Error(e.plain ? e.message : 'Yahoo could not be reached (' + e.message + ').'), { sent: !!e.sent }); }) };
       const mv = mover(env); H = { mv, env, L, skew: 0 }; w.browser.runtime.sendMessage = async m => J(m.cmd === 'moveReview' ? await mv.review(J(m.move)) : m.cmd === 'moveConfirm' ? await mv.confirm(m.id) : { ok: true }); },
     after: async (w, settle) => { const D = w.document, $ = s => D.querySelector(s), $$ = s => [...D.querySelectorAll(s)];

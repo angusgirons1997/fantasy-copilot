@@ -88,7 +88,13 @@ const standings = scanned.map(({ tid }) => ({ tid }));
 assert.equal(global.SYNC.completeRosterScan(scanned, standings, 1, 10), true);
 assert.equal(global.SYNC.completeRosterScan(scanned.slice(1), standings, 1, 10), false);
 assert.equal(global.SYNC.completeRosterScan(scanned, standings, 5, 10), false);
-assert.equal(global.SYNC.completeRosterScan(scanned.map((t, i) => i ? t : { ...t, slots: 9, players: t.players.slice(0, 9) }), standings, 1, 10), false);
+// 22 Dec: teams keep different numbers of players, and your own page (the editable one) has no roster table to count; no real scan ever passed before
+{ const C = global.SYNC.completeRosterScan, cut = (k, o) => scanned.map((t, i) => i === k ? { ...t, ...o } : t), mine = Object.values(scanned[0].yids);
+  assert.equal(C(cut(1, { slots: 9, players: scanned[1].players.slice(0, 8) }), standings, 1, 10, null, 6), true, 'open spots are fine');
+  assert.equal(C(cut(0, { slots: 0 }), standings, 1, 10, mine, 6), true, 'your own team, matching your roster form');
+  assert.equal(C(cut(0, { slots: 0 }), standings, 1, 10, null, 6), false); assert.equal(C(cut(0, { slots: 0 }), standings, 1, 10, mine.slice(1), 6), false); assert.equal(C(cut(0, { slots: 0 }), standings, 1, 10, mine.slice(1).concat('999'), 6), false);
+  assert.equal(C(cut(1, { slots: 0 }), standings, 1, 10, mine, 6), false, 'another team without its table'); assert.equal(C(cut(1, { slots: 9 }), standings, 1, 10, mine, 6), false, 'a player outside the table'); assert.equal(C(cut(1, { slots: 5, players: scanned[1].players.slice(0, 5) }), standings, 1, 10, mine, 6), false, 'starting spots missing');
+  assert.equal(C(cut(1, { players: [] }), standings, 1, 10, mine, 6), false); assert.equal(C(scanned, standings, 1, 9, mine, 6), false, 'over the league size'); assert.equal(C(cut(1, { err: 'x' }), standings, 1, 10, mine, 6), false); }
 scanned[3].yids[scanned[3].players[0]] = '1';
 assert.equal(global.SYNC.completeRosterScan(scanned, standings, 1, 10), false);
 console.log('Yahoo pickup availability: timestamp, expiry, missing player and scan coverage checks passed');

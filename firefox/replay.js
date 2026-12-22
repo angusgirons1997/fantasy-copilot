@@ -92,7 +92,8 @@ function actualTotals(tl, week) { const W = tl.weekDates[week]; if (!W) return {
 function reconcileWeek(tl, week) { const m = tl.matchups[week]; if (!m) return { status: 'unscoreable', reason: 'no-official-matchup' }; const off = (m.teams[tl.tid] || {}).st; if (!off) return { status: 'unscoreable', reason: 'no-official-totals' };
   const A = actualTotals(tl, week); if (!A.complete) return { status: 'incomplete', reason: A.reason || 'missing-days', miss: A.miss };
   const est = off.est || []; const P = prims(tl.cats).filter(p => off[p] != null && !est.includes(p)); const diffs = P.filter(p => A.tot[p] == null || Math.abs(A.tot[p] - off[p]) > 1e-9).map(p => ({ prim: p, replay: A.tot[p], official: off[p] }));
-  return { status: diffs.length ? 'mismatch' : 'exact', diffs, checked: P, absentTreatedAsDidNotPlay: A.miss.absentActive.length, starts: A.starts }; }
+  // totals Yahoo didn't show, or that are worked out from a percentage, can't be checked: a match on the rest is 'part-checked', never 'exact' (22 Dec)
+  const unchecked = prims(tl.cats).filter(p => !P.includes(p)); return { status: diffs.length ? 'mismatch' : unchecked.length ? 'part-checked' : 'exact', diffs, unchecked, checked: P, absentTreatedAsDidNotPlay: A.miss.absentActive.length, starts: A.starts }; }
 
 // ---- scoring: one side's totals against the observed opponent's, per category (lower turnovers win; ratios from makes/attempts) ----
 function catValue(st, c) { if (!st) return null; if (RATIO[c]) { const [m, a] = RATIO[c]; if (st.est && st.est.includes(a) && st[c] != null) return st[c]; if (st[m] == null || st[a] == null) return st[c] != null && st[m] == null ? st[c] : null; return st[a] > 0 ? st[m] / st[a] : null; } return st[c] != null ? st[c] : null; }
@@ -166,7 +167,7 @@ function scoreWeek(tl, week, cf, extra) { const m = tl.matchups[week]; const me 
   const flips = Object.keys(A.per).filter(c => B.per[c] && A.per[c].res !== B.per[c].res).map(c => ({ cat: c, assisted: A.per[c].res, baseline: B.per[c].res }));
   const full = A.complete && B.complete && !tl.unsupported.length;
   const status = !cf.complete ? 'partial' : rec.status === 'exact' ? (full ? 'complete' : 'partial') : (full ? 'conditional' : 'partial');
-  const reasons = []; if (!cf.complete) reasons.push('counterfactual-days-missing'); if (rec.status !== 'exact') reasons.push('actual-path-' + rec.status); if (!full) reasons.push('category-unscoreable:' + B.unscoreable.concat(tl.unsupported).join('|'));
+  const reasons = []; if (!cf.complete) reasons.push('counterfactual-days-missing'); if (rec.status !== 'exact') reasons.push('actual-path-' + rec.status + (rec.status === 'part-checked' ? ':' + rec.unchecked.join('|') : '')); if (!full) reasons.push('category-unscoreable:' + B.unscoreable.concat(tl.unsupported).join('|'));
   return Object.assign({ week, status, reasons, assisted: { points: A.points, w: A.w, l: A.l, t: A.t }, baseline: { points: B.points, w: B.w, l: B.l, t: B.t }, delta: A.points - B.points,
     flips, sensitive: Object.keys(A.per).filter(c => A.per[c].sensitive || (B.per[c] && B.per[c].sensitive)), reconciliation: rec.status, cats: tl.cats.length, flags: cf.flags, starts: cf.starts, bench: cf.bench, prim: cf.delta, log: cf.log }, extra || {}); }
 

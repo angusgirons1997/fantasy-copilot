@@ -439,13 +439,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const rosterRows = roster ? [...roster.querySelectorAll('tbody tr')].filter(tr => tr.cells.length > 1) : [];
     const slots = rosterRows.filter(tr => links.some(a => tr.contains(a)) || /^\(?empty\)?$/i.test(sq(tr.cells[1].textContent))).length;
     return { players: [...new Set(names)].slice(0, 30), ranks: parseRanks(d), yids, slots }; }
-  function completeRosterScan(teams, standings, me, slots) {
+  // every team in the standings read whole: each page's own roster table accounts for every player found on it, nobody is on two teams, every starting
+  // spot (min) is there, filled or empty, and no team is over the league's roster size. Teams keep different numbers of players (empty spots, unused injured-list spots: 22 Dec, this used
+  // to ask for exactly the full size, so no scan ever passed). Your own page is the editable one, with no such table: it must match your
+  // roster as read from its form (mine: Yahoo ids).
+  function completeRosterScan(teams, standings, me, slots, mine, min) {
     if (!(slots > 0) || !teams || !standings || standings.length < 4 || teams.length !== standings.length) return false;
     const expected = new Set(standings.map(t => String(t.tid)));
     if (expected.size !== standings.length || !expected.has(String(me))) return false;
     const ids = new Set();
     for (const team of teams) {
-      if (!expected.delete(String(team.tid)) || team.err || team.slots !== slots || team.players.length >= 30) return false;
+      if (!expected.delete(String(team.tid)) || team.err || !team.players.length || team.players.length > slots) return false;
+      const own = String(team.tid) === String(me) && !team.slots, tids = team.players.map(n => String((team.yids || {})[n]));
+      if (own ? !mine || mine.length !== tids.length || !mine.every(p => tids.includes(String(p))) : !(team.slots >= team.players.length && team.slots >= (min || 1))) return false;
       for (const name of team.players) {
         const id = (team.yids || {})[name];
         if (!id || ids.has(id)) return false;
@@ -611,7 +617,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // without a week number Yahoo opens the current week, so live totals keep coming even when the roster read had no week
     const d = html(await req(`${YH}/nba/${y.lid}/matchup?${y.week ? 'week=' + y.week + '&' : ''}mid1=${y.tid}`, null, 'Yahoo matchup page')); const teams = parseLive(d, y.lid);
     const wk = y.week || (() => { const m = ((d.querySelector('#matchup-wall-header, .matchup-nav, [class*="week"]') || d.body || {}).textContent || '').match(/Week\s+(\d+)/); return m ? +m[1] : null; })();
-    if (!teams) { trace('Yahoo live totals', false, 'category table not found'); return null; }
+    if (!teams) { trace('Yahoo live totals', false, 'category table not found; tables: ' + ([...d.querySelectorAll('table')].map(t => (t.id ? '#' + t.id + ' ' : '') + t.querySelectorAll('tbody tr').length + ' rows [' + sq((t.querySelector('thead') || {}).textContent || '').slice(0, 60) + ']').slice(0, 8).join(' ') || 'none')); return null; }
     const me = teams.find(t => String(t.tid) === String(y.tid)), op = teams.find(t => String(t.tid) !== String(y.tid)); if (!me || !op) return null;
     trace('Yahoo live totals', true, 'week ' + wk + ' · ' + Object.keys(me.st).length + ' stats · ' + me.score + '–' + op.score); return { me, op, week: wk };
   }
@@ -1082,34 +1088,37 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       by[n] = [g, v('pts'), v('3'), v('reb'), v('ast'), v('stl'), v('blk'), made('fg%', 'fga', 'fg'), v('fga'), made('ft%', 'fta', 'ft'), v('fta'), v('to')]; });
     return { by, missing, core: CORE.every(has) }; }
   async function bbmRange(start, end) { let d = html(await bbmGet(RANK, 'Player rankings open'));
-    const orig = { DateFilterControl: val(d, 'DateFilterControl'), PlayerFilterControl: val(d, 'PlayerFilterControl'), StatDisplayType: val(d, 'StatDisplayType'), DataSetControl: val(d, 'DataSetControl'), s: val(d, 'DateFilterControlSTART'), e: val(d, 'DateFilterControlEND') };
-    const cur = (d.querySelector('[name=DataSetControl] option') || {}).getAttribute ? d.querySelector('[name=DataSetControl] option').getAttribute('value') : null; let out = null, swapped = null, why = '';
+    const now = x => ({ DateFilterControl: val(x, 'DateFilterControl'), PlayerFilterControl: val(x, 'PlayerFilterControl'), StatDisplayType: val(x, 'StatDisplayType'), DataSetControl: val(x, 'DataSetControl'), s: val(x, 'DateFilterControlSTART'), e: val(x, 'DateFilterControlEND') });
+    const o1 = d.querySelector('[name=DataSetControl] option'), cur = o1 ? o1.getAttribute('value') : null; const orig = now(d), home = val(d, 'pageTitleRowLeague'); let out = null, why = '';
+    const kept = x => val(x, 'DateFilterControlSTART') === start && val(x, 'DateFilterControlEND') === end && val(x, 'StatDisplayType') === 'Total';
+    const set = async (x, k, v, label) => val(x, k) === v || v == null ? x : postAt(RANK, x, { __EVENTTARGET: k, [k]: v }, null, label);
+    // this season, the dates, every player, totals: on whichever league the page shows (switching league can bring back that league's own view)
+    const view = async x => { x = await set(x, 'DataSetControl', cur, 'Player rankings this season');
+      x = await set(x, 'DateFilterControl', 'DateRange', 'Player rankings date range'); x = await set(x, 'PlayerFilterControl', 'AllPlayers', 'Player rankings all players'); x = await set(x, 'StatDisplayType', 'Total', 'Player rankings totals');
+      return kept(x) ? x : postAt(RANK, x, { DateFilterControlSTART: start, DateFilterControlEND: end }, ['pageTitleRowRefresh', ''], 'Player rankings ' + start); };
+    // the page as it was, in reverse
+    const back = async (x, o) => { x = await set(x, 'StatDisplayType', o.StatDisplayType, 'Player rankings restore stats'); x = await set(x, 'PlayerFilterControl', o.PlayerFilterControl, 'Player rankings restore players');
+      if (o.DateFilterControl === 'DateRange' && o.s) x = await postAt(RANK, x, { DateFilterControlSTART: o.s, DateFilterControlEND: o.e }, ['pageTitleRowRefresh', ''], 'Player rankings restore dates');
+      else x = await set(x, 'DateFilterControl', o.DateFilterControl, 'Player rankings restore view');
+      return set(x, 'DataSetControl', o.DataSetControl, 'Player rankings restore season'); };
     try {
-      if (cur && orig.DataSetControl !== cur) d = await postAt(RANK, d, { __EVENTTARGET: 'DataSetControl', DataSetControl: cur }, null, 'Player rankings this season');
-      if (orig.DateFilterControl !== 'DateRange') d = await postAt(RANK, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: 'DateRange' }, null, 'Player rankings date range');
-      if (orig.PlayerFilterControl !== 'AllPlayers') d = await postAt(RANK, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: 'AllPlayers' }, null, 'Player rankings all players');
-      if (orig.StatDisplayType !== 'Total') d = await postAt(RANK, d, { __EVENTTARGET: 'StatDisplayType', StatDisplayType: 'Total' }, null, 'Player rankings totals');
-      d = await postAt(RANK, d, { DateFilterControlSTART: start, DateFilterControlEND: end }, ['pageTitleRowRefresh', ''], 'Player rankings ' + start);
-      const kept = x => val(x, 'DateFilterControlSTART') === start && val(x, 'DateFilterControlEND') === end && val(x, 'StatDisplayType') === 'Total';
+      d = await view(d);
       if (kept(d)) { let t = rangeTable(d);
-        // Basketball Monster shows each league's own columns: a league that doesn't count free throw percentage has no ft% or fta, and
-        // another league of yours may need them (16 Dec: weeks of results were thrown away whenever such a league was the one last picked)
-        if (t && t.missing.length) { const home = val(d, 'pageTitleRowLeague'); const others = [...d.querySelectorAll('[name=pageTitleRowLeague] option')].map(o => o.getAttribute('value')).filter(v => v && v !== home);
-          for (const id of others) { swapped = home; d = await postAt(RANK, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: id }, null, 'Player rankings another league');
-            if (!kept(d)) d = await postAt(RANK, d, { DateFilterControlSTART: start, DateFilterControlEND: end }, ['pageTitleRowRefresh', ''], 'Player rankings ' + start + ' (again)');
-            const u = kept(d) ? rangeTable(d) : null; if (u && Object.keys(u.by).length && u.missing.length < t.missing.length) t = u; if (!t.missing.length) break; } }
-        if (t && t.core) { out = t.by; if (t.missing.length) trace('Player rankings columns', true, 'not shown for any of your leagues: ' + t.missing.join(', ')); }
+        // Basketball Monster shows each league's own columns: a league that doesn't count free throw percentage has no ft% or fta, and another
+        // league of yours may need them. 22 Dec: 17 of 26 days had no free throw attempts because the other league didn't keep the dates and totals
+        if (t && t.missing.length) { const others = [...d.querySelectorAll('[name=pageTitleRowLeague] option')].map(o => o.getAttribute('value')).filter(v => v && v !== home); const tried = [];
+          for (const id of others) { try { d = await postAt(RANK, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: id }, null, 'Player rankings another league'); const his = now(d);
+              try { d = await view(d); const u = kept(d) ? rangeTable(d) : null; tried.push(u ? Object.keys(u.by).length + ' players, missing ' + (u.missing.join(' ') || 'nothing') : 'dates or totals not kept');
+                if (u && u.core && Object.keys(u.by).length && u.missing.length < t.missing.length) t = u; } finally { d = await back(d, his); } }
+            catch (e) { if (e.auth) throw e; tried.push(e.message); } if (!t.missing.length) break; }
+          trace('Player rankings another league', !t.missing.length, tried.join(' | ')); }
+        if (t && t.core) { out = { by: t.by, missing: t.missing }; if (t.missing.length) trace('Player rankings columns', true, 'not shown for any of your leagues: ' + t.missing.join(', ')); }
         else why = t ? 'columns missing: ' + t.missing.join(', ') : 'no table'; }
       else why = 'the page did not keep the dates';
-    } finally { // put your page settings back, in reverse
-      try { if (swapped) d = await postAt(RANK, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: swapped }, null, 'Player rankings restore league');
-        if (orig.StatDisplayType && orig.StatDisplayType !== 'Total') d = await postAt(RANK, d, { __EVENTTARGET: 'StatDisplayType', StatDisplayType: orig.StatDisplayType }, null, 'Player rankings restore stats');
-        if (orig.PlayerFilterControl && orig.PlayerFilterControl !== 'AllPlayers') d = await postAt(RANK, d, { __EVENTTARGET: 'PlayerFilterControl', PlayerFilterControl: orig.PlayerFilterControl }, null, 'Player rankings restore players');
-        if (orig.DateFilterControl === 'DateRange' && orig.s) d = await postAt(RANK, d, { DateFilterControlSTART: orig.s, DateFilterControlEND: orig.e }, ['pageTitleRowRefresh', ''], 'Player rankings restore dates');
-        else if (orig.DateFilterControl && orig.DateFilterControl !== 'DateRange') d = await postAt(RANK, d, { __EVENTTARGET: 'DateFilterControl', DateFilterControl: orig.DateFilterControl }, null, 'Player rankings restore view');
-        if (orig.DataSetControl && cur && orig.DataSetControl !== cur) await postAt(RANK, d, { __EVENTTARGET: 'DataSetControl', DataSetControl: orig.DataSetControl }, null, 'Player rankings restore season');
-      } catch (e) { trace('Player rankings restore', false, e.message); } }
-    trace('Player rankings ' + start + '→' + end, !!out, out ? Object.keys(out).length + ' players' : why); return out; }
+    } finally { // put your league and page settings back
+      try { if (home && val(d, 'pageTitleRowLeague') !== home) d = await postAt(RANK, d, { __EVENTTARGET: 'pageTitleRowLeague', pageTitleRowLeague: home }, null, 'Player rankings restore league'); await back(d, orig); }
+      catch (e) { trace('Player rankings restore', false, e.message); } }
+    trace('Player rankings ' + start + '→' + end, !!out, out ? Object.keys(out.by).length + ' players' : why); return out; }
   // before a Monday (the Saturday and Sunday before it): log both projections; after a Sunday: log what happened (one week per sync)
   async function projLog(y, all, log) { const t0 = usToday(); const mon = addDay(mondayOf(t0), 7); const k = 'pjlog:' + y.lid + ':' + mon;
     if (t0 >= addDay(mon, -2) && (!all[k] || Date.now() - all[k].ts > 12 * 3600e3)) { const bx = all['bx:' + y.lid] || {}; const V = bx.views || {}; const nx = V.next || V.rest, ros = V.ros || {};
@@ -1119,22 +1128,36 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const want = new Set(Object.keys(all).filter(q => q.startsWith('pjlog:' + y.lid + ':')).map(q => q.split(':').pop()));
     // the advice backtest needs the 4 weeks after each logged decision, whether or not the scorecard logged them
     (((all['advlog:' + y.lid] || {}).log) || []).forEach(e => { if (e.weekEnd) for (let i = 0; i < 4; i++) want.add(addDay(e.weekEnd, 1 + 7 * i)); });
-    const done = [...want].filter(st => addDay(st, 6) < t0 && !all['pjact:' + st]).sort();
+    const done = [...want].filter(st => addDay(st, 6) < t0 && (!all['pjact:' + st] || redo(all['pjact:' + st]))).sort((a, b) => !!all['pjact:' + a] - !!all['pjact:' + b] || (all['pjactTry:' + a] || 0) - (all['pjactTry:' + b] || 0) || (a < b ? -1 : 1));
     if (done.length) { const st = done[0]; const tk = 'pjactTry:' + st; if (all[tk] && Date.now() - all[tk] < 6 * 3600e3) return; log('last week\'s results');
-      const r = await bbmRange(st, addDay(st, 6)); await put(r && Object.keys(r).length ? { ['pjact:' + st]: { ts: Date.now(), start: st, by: r } } : { [tk]: Date.now() }); } }
+      const r = await bbmRange(st, addDay(st, 6)); await put(r && Object.keys(r.by).length ? { ['pjact:' + st]: better(all['pjact:' + st], r, { start: st }), [tk]: Date.now() } : { [tk]: Date.now() }); } }
   // Finished days still missing a record (16 Dec): never-tried days first, newest first, then the one tried longest ago; a day that
   // failed waits 12 hours. Before this only the two newest failures were retried, in turn, so older days never came back.
   const RETRY = 12 * 3600e3;
   function dueDays(days, tries, now) { return days.filter(d => now - (tries[d] || 0) > RETRY).sort((a, b) => (tries[a] || 0) - (tries[b] || 0) || (a < b ? 1 : -1)); }
-  // a day is over for good at 4 am New York time the next morning (about 09:00 UTC)
+  // results already kept that lack a column (free throw attempts): read again up to 5 times, never replaced by a worse read
+  const lacks = v => { const L = Object.values((v && v.by) || {}); return L.length ? [8, 10].filter(i => L.every(r => r[i] == null)).length : 0; };
+  const redo = v => !!v && lacks(v) > 0 && (v.again || 0) < 5;
+  const better = (old, r, extra) => { const v = Object.assign({ ts: Date.now() }, extra, { by: r.by }); if (!old) return v; return lacks(v) < lacks(old) && Object.keys(v.by).length >= Object.keys(old.by || {}).length * 0.9 ? v : Object.assign({}, old, { again: (old.again || 0) + 1 }); };
+  // Yahoo moves on to the next day at about 3 am New York time and then no longer shows the old day's lineup in a form that can be read (22 Dec:
+  // nothing had been saved since the wait until 4 am came in on 16 Dec). So the last copy taken before that is the finished lineup, once it can't
+  // change any more: taken after midnight, every game of your players over, and every starter with a game locked.
+  const settled = (d, e) => { if (!e || !e.rows || !e.rows.length || !(e.ts - Date.parse(d + 'T00:00:00Z') >= 29 * 3600e3)) return false;
+    return e.rows.filter(r => r.hasGame).every(r => /^[WLT]\b/.test(String(r.game || '').trim()) && (r.locked || /^(BN|IL)/.test(r.slot))); };
+  // copies already kept that meet that rule: 34 days from 22 Nov to 20 Dec came back this way
+  function settleDays(lineups) { const out = {}; Object.entries(lineups || {}).forEach(([d, e]) => { if (e && !e.final && settled(d, e)) out[d] = Object.assign({}, e, { final: true }); }); return out; }
+  // finished days (the last n) without a finished lineup or full player results: said out loud
+  function dayGaps(lineups, all, today, n) { const first = Object.keys(lineups || {}).sort()[0], out = { lineup: [], results: [] }; if (!first) return out;
+    for (let i = 2; i <= n + 1; i++) { const d = addDay(today, -i); if (d < first) break; const e = lineups[d]; if (!e || !e.final) out.lineup.push(d); const p = all['pjday:' + d]; if (!p || lacks(p)) out.results.push(d); } return out; }
+  // player results are read once the day is over for good: 4 am New York time the next morning (about 09:00 UTC)
   const dayOver = (d, now) => now - Date.parse(d + 'T00:00:00Z') >= 33 * 3600e3;
   // Yahoo's lineup as it stood for a finished day (an earlier preview cannot prove who started), back to your first recorded day
   function finishedLineupDates(today, lineups, tries, now) { const first = Object.keys(lineups).sort()[0]; if (!first) return []; const need = [];
     for (let i = 1; i <= 42; i++) { const d = addDay(today, -i); if (d < first) break; if ((!lineups[d] || !lineups[d].final) && dayOver(d, now)) need.push(d); }
     return dueDays(need, tries || {}, now); }
   function dailyResultDates(today, all, now) { const cutoff = addDay(today, -42), need = new Set();
-    Object.keys(all).filter(k => k.startsWith('ylu:')).forEach(k => Object.keys(all[k] || {}).forEach(d => { if (d >= cutoff && d < today && dayOver(d, now) && !all['pjday:' + d]) need.add(d); }));
-    return dueDays([...need], all.pjdayTries || {}, now); }
+    Object.keys(all).filter(k => k.startsWith('ylu:')).forEach(k => Object.keys(all[k] || {}).forEach(d => { if (d >= cutoff && d < today && dayOver(d, now) && (!all['pjday:' + d] || redo(all['pjday:' + d]))) need.add(d); }));
+    const due = dueDays([...need], all.pjdayTries || {}, now); return due.filter(d => !all['pjday:' + d]).concat(due.filter(d => all['pjday:' + d])); }
   // the player card's periods (owner, 8 Dec): Basketball Monster's Player Rankings, per game, all players, this season, for the last
   // week, two weeks, three weeks and the full season: its own stats, category values and Rank for each. Twice a day at most, for every
   // league at once (the rankings page isn't tied to a league). A period whose page doesn't confirm the filter, or whose games exceed the
@@ -1166,6 +1189,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         if (orig.DataSetControl && cur && orig.DataSetControl !== cur) await postAt(RANK, d, { __EVENTTARGET: 'DataSetControl', DataSetControl: orig.DataSetControl }, null, 'Player rankings restore season');
       } catch (e) { trace('Player rankings restore', false, e.message); } }
     if (Object.keys(out).length) await put({ bbmpast: Object.assign({ ts: Date.now() }, out) }); }
+  const winner = (c, a, b) => a == null || b == null ? null : c === 'to' ? (a < b ? 1 : a > b ? 0 : 0.5) : (a > b ? 1 : a < b ? 0 : 0.5);
+  // past weeks kept with a category missing, from Yahoo's final totals: the week whose dates hold this start, against that week's own opponent
+  function trackFix(all, lid, league, wl) { const out = {}; const me0 = String((all['yr:' + lid] || {}).tid);
+    Object.keys(all).filter(k => k.startsWith('track:' + league + ':')).forEach(k => { const t = all[k], cats = Object.keys((t.first || t.last || {}).cats || {}), start = k.split(':').pop(); if (!t.actual || !cats.length || cats.every(c => t.actual[c] != null)) return;
+      const W = Object.keys(all).filter(q => q.startsWith('lgweek:' + lid + ':')).map(q => all[q]); let w = W.find(x => { const sp = SYNC_weekSpan(wl, x.week); return sp && start >= sp.start && start <= sp.end; });
+      // before the week log (16 Dec): the only week against that opponent whose totals were read after this start
+      if (!w) { const c = W.filter(x => x.ts > Date.parse(start) + 6 * 864e5 && !SYNC_weekSpan(wl, x.week) && String(((x.teams || {})[me0] || {}).opp) === String(t.oppTid)); if (c.length === 1) w = c[0]; } if (!w) return;
+      const me = (w.teams || {})[me0], op = me && w.teams[String(me.opp)]; if (!op || String(me.opp) !== String(t.oppTid)) return;
+      const actual = {}; cats.forEach(c => { const v = winner(c, (me.st || {})[c], (op.st || {})[c]); if (v != null) actual[c] = v; });
+      if (cats.every(c => actual[c] != null)) out[k] = Object.assign({}, t, { actual, final: Object.assign({}, t.final, { me: me.st, op: op.st, score: [me.score, op.score] }), ts2: Date.now() }); }); return out; }
   // how many category totals other teams have and one lacks (a percentage with its makes and attempts isn't missing)
   function weekGaps(L) { const T = Object.values((L && L.teams) || {}).map(t => t.st || {}); const keys = new Set(T.flatMap(s => Object.keys(s).filter(k => k !== 'est')));
     return T.reduce((n, s) => n + [...keys].filter(k => s[k] == null && !(k === 'fg%' && s.fg != null && s.fga != null) && !(k === 'ft%' && s.ft != null && s.fta != null)).length, 0); }
@@ -1173,11 +1206,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (now - (all.pjdayTry || 0) < 3600e3) return;
     const dates = dailyResultDates(usToday(), all, now).slice(0, 3); if (!dates.length) return; let tries = Object.assign({}, all.pjdayTries);
     for (const date of dates) { tries = Object.assign({}, tries, { [date]: Date.now() }); await put({ pjdayTry: Date.now(), pjdayTries: tries });
-      log('daily player results'); const by = await bbmRange(date, date); if (!by) continue;
+      log('daily player results'); const r = await bbmRange(date, date); if (!r) continue; const by = r.by;
       // no games on the page: kept as an empty day only when none of your players had a game either
       const played = Object.keys(all).some(k => k.startsWith('ylu:') && (((all[k] || {})[date] || {}).rows || []).some(r => r.hasGame));
       if (!Object.keys(by).length && played) { trace('Daily player results ' + date, false, 'no results listed on a day your players had games'); continue; }
-      tries = Object.assign({}, tries); delete tries[date]; await put({ ['pjday:' + date]: { ts: Date.now(), date, by }, pjdayTries: tries }); }
+      const v = better(all['pjday:' + date], r, { date }); tries = Object.assign({}, tries); if (!redo(v)) delete tries[date]; await put({ ['pjday:' + date]: v, pjdayTries: tries }); }
   }
   // ---- roster changes (owner, 10 Dec: an approved trade showed on his own team only) ----
   // rosterSig: your Yahoo roster by name; txSigOf: the league's newest move or trade on Yahoo's transactions page
@@ -1223,17 +1256,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // 2 hours or after a roster change. Day copies that went stale were what started injured players (8.0.5).
       try { const k = 'ylu:' + y.lid, d0 = y.date || usToday(), up = {}; const sig = rows => (rows || []).map(r => r.name).sort().join('|'), ySig = sig(y.rows), old = all[k] || {};
         const luRow = x => ({ name: x.name, slot: x.slot, pid: x.pid, locked: !!x.locked, hasGame: !!x.hasGame, game: x.game || '', inj: x.inj || '', elig: x.elig || [], team: x.team || '' });
-        if (y.date) up[y.date] = { ts: Date.now(), rows: y.rows.map(luRow), empty: y.empty || [] };
+        Object.assign(up, settleDays(old)); if (Object.keys(up).length) trace('Finished lineups kept', true, Object.keys(up).sort().join(', '));
+        if (y.date) { const e = { ts: Date.now(), rows: y.rows.map(luRow), empty: y.empty || [] }; up[y.date] = settled(y.date, e) ? Object.assign(e, { final: true }) : e; }
         for (let d = addDay(d0, 1); d <= end; d = addDay(d, 1)) { const e = old[d]; if (e && sig(e.rows) === ySig && Date.now() - e.ts < 2 * 3600e3) continue;
           try { const r = root.YPARSE(html(await req(`${YH}/nba/${y.lid}/${y.tid}/team?date=${d}`, null, 'Yahoo lineup ' + d))); if (r && r.date === d && r.rows.length) up[d] = { ts: Date.now(), rows: r.rows.map(luRow), empty: r.empty || [] }; }
           catch (e) { if (e.auth) throw e; trace('Yahoo lineup ' + d, false, e.message); } }
         const retryKey = 'yluFinalTry:' + y.lid;
         const attempt = all[retryKey] || {}; const tries = Object.assign({}, attempt.tries);
-        const finished = Date.now() - (attempt.ts || 0) >= 3600e3 ? finishedLineupDates(usToday(), old, tries, Date.now()).slice(0, 4) : [];
+        const finished = Date.now() - (attempt.ts || 0) >= 3600e3 ? finishedLineupDates(usToday(), Object.assign({}, old, up), tries, Date.now()).slice(0, 4) : [];
         for (const day of finished) { tries[day] = Date.now(); await put({ [retryKey]: { ts: Date.now(), date: day, tries: Object.assign({}, tries) } });
           try {
             const r = root.YPARSE(html(await req(`${YH}/nba/${y.lid}/${y.tid}/team?date=${day}`, null, 'Yahoo finished lineup ' + day)));
             if (r && r.date === day && r.rows.length) { up[day] = { ts: Date.now(), rows: r.rows.map(luRow), empty: r.empty || [], final: true }; delete tries[day]; }
+            else trace('Yahoo finished lineup ' + day, false, r ? 'Yahoo showed ' + (r.date || 'no date') + ', ' + r.rows.length + ' players' : 'no lineup that can be read on that day\'s page');
           } catch (e) { if (e.auth) throw e; trace('Yahoo finished lineup ' + day, false, e.message); }
         }
         if (Object.keys(up).length) {
@@ -1274,7 +1309,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (tl.length) teams = await yLeague(y.lid, tl);
           const settings = all['ysetp:' + y.lid];
           const slots = settings && settings.slots && settings.slots.length ? settings.slots.length + (settings.bench || 0) + (settings.ilSlots || 0) : 0;
-          const complete = completeRosterScan(teams, standings, y.tid, slots);
+          const complete = completeRosterScan(teams, standings, y.tid, slots, y.rows.map(r => String(r.pid)), slots && settings.slots.length);
           // a scan where most teams came back short (Yahoo changed the page) never replaces the last good one
           const okScan = teams && teams.filter(t => t.players.length >= 10).length >= Math.max(4, teams.length - 1);
           // loud: with no Current rank every trade's Yahoo check is skipped (never fall back to Pre-Season)
@@ -1285,9 +1320,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (mode === 'full') {
         // last week's result for the track record (once, after the week ends)
         const pw = SYNC_weekSpan(wl, y.week - 1); const prev = (y.weeks || []).find(w => w.end === addDay(start, -1)) || (pw && pw.startSure && pw.end === addDay(start, -1) ? pw : null); const pStart = prev ? prev.start : addDay(start, -7), pEnd = prev ? prev.end : addDay(start, -1), tk = 'track:' + m.league + ':' + pStart;
-        if (all[tk] && !all[tk].actual) { try { log('last week result'); const lw = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: all[tk].oppTid, start: pStart, end: pEnd, noImport: true }, 'Last week');
+        if (all[tk] && !all[tk].actual && !all[tk].bbmTry) { try { log('last week result'); const lw = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: all[tk].oppTid, start: pStart, end: pEnd, noImport: true }, 'Last week');
           const me = lw.totals[lw.me] || {}, op = lw.totals[lw.opp] || {}; const actual = {}; lw.cats.forEach(c => { if (me[c] == null || op[c] == null) return; actual[c] = c === 'to' ? (me[c] < op[c] ? 1 : me[c] > op[c] ? 0 : 0.5) : (me[c] > op[c] ? 1 : me[c] < op[c] ? 0 : 0.5); });
-          await put({ [tk]: Object.assign({}, all[tk], { actual, final: { me, op }, ts2: Date.now() }) }); } catch (e) { trace('Last week', false, e.message); } }
+          // a category missing = not the final result: Yahoo's own totals settle it below
+          const want = Object.keys((all[tk].first || all[tk].last || {}).cats || {}), whole = want.length > 0 && want.every(c => actual[c] != null); all[tk] = Object.assign({}, all[tk], whole ? { actual, final: { me, op }, ts2: Date.now() } : { bbmTry: Date.now() }); await put({ [tk]: all[tk] }); } catch (e) { trace('Last week', false, e.message); } }
       }
       // transactions (adds this week, opponent moves), live totals, settings, the league table and trends come from Yahoo's pages
       {
@@ -1311,8 +1347,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
             if (lw && Object.keys(lw.me.st).length >= 5) { const cats = Object.keys((all[tk].first || all[tk].last || {}).cats || {}); const actual = {};
               const val = (st, c) => c === 'fg%' ? (st['fg%'] != null ? st['fg%'] : st.fga ? st.fg / st.fga : null) : c === 'ft%' ? (st['ft%'] != null ? st['ft%'] : st.fta ? st.ft / st.fta : null) : st[c];
               cats.forEach(c => { const a = val(lw.me.st, c), b = val(lw.op.st, c); if (a == null || b == null) return; actual[c] = c === 'to' ? (a < b ? 1 : a > b ? 0 : 0.5) : (a > b ? 1 : a < b ? 0 : 0.5); });
-              if (Object.keys(actual).length >= cats.length - 1) { await put({ [tk]: Object.assign({}, all[tk], { actual, final: { me: lw.me.st, op: lw.op.st, score: [lw.me.score, lw.op.score], meGames: lw.me.games || null, opGames: lw.op.games || null }, ts2: Date.now() }), [rk]: { ts: Date.now(), start: pStart, me: lw.me.st, opp: lw.op.st } });
+              if (cats.length && Object.keys(actual).length === cats.length) { await put({ [tk]: Object.assign({}, all[tk], { actual, final: { me: lw.me.st, op: lw.op.st, score: [lw.me.score, lw.op.score], meGames: lw.me.games || null, opGames: lw.op.games || null }, ts2: Date.now() }), [rk]: { ts: Date.now(), start: pStart, me: lw.me.st, opp: lw.op.st } });
                 trace('Last week result', true, 'week ' + (y.week - 1) + ' · ' + lw.me.score + '–' + lw.op.score); } } } catch (e) { trace('Last week result', false, e.message); } } }
+        // a past week kept with a category missing is filled in from Yahoo's final totals for that week
+        { const fix = trackFix(await ST().get(null), y.lid, m.league, wl); if (Object.keys(fix).length) { await put(fix); trace('Past results completed', true, Object.keys(fix).join(', ')); } }
         if (old('ysetp:' + y.lid, 7 * 24)) { try { const sp = await ySettings(y.lid); if (sp) await put({ ['ysetp:' + y.lid]: sp }); } catch (e) { trace('Yahoo league settings', false, e.message); } }
         if (mode === 'full' || old('ystand:' + y.lid, 6) || (all['ystand:' + y.lid] || {}).week !== y.week) { try { const sd = await yStand(y.lid); if (sd) { sd.week = y.week || null; await put({ ['ystand:' + y.lid]: sd }); } } catch (e) { trace('Yahoo standings', false, e.message); } }        if (old('ytrend:' + y.lid, 3)) { try { log('trends'); const tr = await yTrend(y.lid); if (tr) await put({ ['ytrend:' + y.lid]: tr }); } catch (e) { trace('Yahoo transaction trends', false, e.message); } }
         if (old('ytrendMy:' + y.lid, 3)) { try { const tm = await yTrendMine(y.lid); if (tm) await put({ ['ytrendMy:' + y.lid]: tm }); } catch (e) { trace('Yahoo trends for your players', false, e.message); } }
@@ -1497,6 +1535,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const lg = all['lgscan:' + l.lid]; ck(l.league + ': league rosters', lg && lg.teams && !lg.bad && lg.teams.filter(t => t.players.length >= 10).length >= Math.max(4, lg.teams.length - 1), lg && lg.teams ? (lg.bad ? 'players per team: ' + lg.bad : lg.teams.length + ' teams') : 'missing'); });
     ls.forEach(l => { const of = all['yoffers:' + l.lid]; if (of) ck(l.league + ': Yahoo trade offers', !of.err && !(of.links && !of.rows.length), of.err || (of.links && !of.rows.length ? of.links + ' offer link(s) found, none readable' : of.rows.length + ' pending')); });
     ls.forEach(l => { const tx = all['tx:' + l.lid]; ck(l.league + ': Yahoo transactions', tx && tx.src === 'page', tx ? (tx.rows || []).length + ' moves' : 'missing'); });
+    ls.forEach(l => { const L = all['ylu:' + l.lid]; if (!L) return; const g = dayGaps(L, all, usToday(), 7); const say = a => a.length ? 'missing ' + a.sort().join(', ') : 'last 7 days all kept';
+      ck(l.league + ': finished lineups', !g.lineup.length, say(g.lineup)); ck(l.league + ': daily player results', !g.results.length, say(g.results)); });
     ck('NBA schedule', (all.nbasched && Object.keys(all.nbasched.by || {}).length >= 30) || (root.NBA_SCHED && Object.keys(root.NBA_SCHED.by).length >= 30), all.nbasched ? Object.keys(all.nbasched.by || {}).length + ' teams' : (all.nbaErr ? all.nbaErr.err : 'missing'));
     const n = all.bbmnews; ck('BBM news', n && n.items && n.items.length > 0, n && n.items ? n.items.length + ' items' : 'missing');
     // Performance phase: the evidence archive's last write (only once an archive exists in this build)
@@ -1546,6 +1586,11 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (changed) set[k] = keep; }
     if (held) set.evTidyHeld = { ts: Date.now(), n: held };
     if (rm.length) await ST().remove(rm); set.tidyTs = Date.now(); await put(set); return rm.length; }
+  // Performance phase: what this sync read, into the evidence archive, then the decision snapshot (owner, 10 Dec): what Find Free Agents tested,
+  // each league, whether or not a page opens. After the quick part, and again once the slow lists are in (22 Dec: they waited for the next sync)
+  async function keep(ls) { if (!(root.EVID && root.EVID.local && root.EVID.local())) return;
+    try { const all1 = await ST().get(null); await root.EVID.afterSync(all1, put);
+      if (root.EVHOOK) ls.forEach(l => { root.EVHOOK('background', { all: all1, lid: l.lid }); }); } catch (e) { /* recorded in evhealth */ } }
   // one entry point for the panel and the background: decides full vs light, skips if fresh, one sync at a time
   async function auto(force, onStep, opt) {
     opt = opt || {}; const all = await ST().get(null);
@@ -1571,9 +1616,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const deep = [];
     try { const res = await syncAll(ls, mode, onStep, deep); ls = ls.filter(l => !res.some(r => r && r.skipped && r.lid === l.lid)); if (!ls.length) return { mode, res };
       // Performance phase: copy what this sync read into the evidence archive (no extra reads; a failure never stops the sync)
-      if (root.EVID && root.EVID.local && root.EVID.local()) { try { const all1 = await ST().get(null); await root.EVID.afterSync(all1, put);
-        // the decision snapshot in the background (owner, 10 Dec): what Find Free Agents tested, each league, whether or not a page opens
-        if (root.EVHOOK) ls.forEach(l => { root.EVHOOK('background', { all: all1, lid: l.lid }); }); } catch (e) { /* recorded in evhealth */ } }
+      await keep(ls);
       if (mode === 'full' || !all.bbmnews || Date.now() - all.bbmnews.ts > 30 * 60e3) { TR = []; try { await put({ bbmnews: await bbmNews(all.bbmnews) }); } catch (e) { trace('BBM player news', false, e.message); } await put({ bbmnewsTrace: TR }); TR = null; }
       if (mode === 'full') { const o = {}; res.forEach(r => { if (r.ok) o['fullsync:' + r.lid] = Date.now(); }); await put(o); try { const a0 = await ST().get(null); const t = selfTest(a0, ls); await put({ selftest: t });
           // a read that has just started failing (usually Yahoo or Basketball Monster changed a page): say so once, straight away
@@ -1583,10 +1626,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { mode, res }; }
     finally { lockBy = null; await put({ syncLock: null });
       // the quick part is done (the Sync button stops here); the slow lists carry on in the background with their own progress line
-      if (deep.length && !deepRun) { const p = runDeep(deep, onStep); deepRun = p; p.catch(e => console.error('slow part of the sync', e)).finally(() => { if (deepRun === p) deepRun = null; }); } }
+      if (deep.length && !deepRun) { const p = runDeep(deep, onStep).then(r => keep(ls).then(() => r)); deepRun = p; p.catch(e => console.error('slow part of the sync', e)).finally(() => { if (deepRun === p) deepRun = null; }); } }
   }
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

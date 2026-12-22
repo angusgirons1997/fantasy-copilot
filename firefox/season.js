@@ -292,16 +292,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // whose game has started stays where Yahoo has him. What's left on d.start is exactly what "Set lineups" sends to Yahoo.
   // Yahoo's out tag is about today. On a later day Basketball Monster's own lineup for that day decides: if it starts him, he starts (owner,
   // 17 Dec: a one-day "O" on 14 Dec benched Tatum on 16, 18 and 20 Dec too, and he stayed benched after he was cleared)
-  const bbmStarts = (lid, date, n) => { if (!(date > usToday())) return false; const lu = ST['bbmlu:' + lid], b = lu && lu.days && lu.days[date]; return !!(b && !b.bad && rowIn(b.start || [], n)); };
+  const bbmStarts = (lid, date, n, alt) => { if (!(date > usToday())) return false; const lu = ST['bbmlu:' + lid], b = lu && lu.days && lu.days[date]; return !!(b && !b.bad && b.start && b.start.some(s => s.name === n || (alt && s.name === alt)) || (b && !b.bad && rowIn(b.start || [], n))); };
   function resolveDay(d, y, act, slots, p, fixes) {
     if (!slots.length || !y || !y.rows) return;
     const yInfo = !!(act && act.rows && act.rows.some(r => r.hasGame)); const dayRows = act && act.rows ? act.rows : null;
     const newer = act && act.ts > (y.ts || 0) ? act.rows : y.rows, older = newer === y.rows ? dayRows : y.rows;
-    const statusOf = n => { const r = rowIn(newer, n) || rowIn(older, n) || byId(newer, n) || byId(older, n); const t = tag(r && r.inj); return HARD_OUT.test(t) && bbmStarts(y.lid, d.date, n) ? '' : t; };
+    const alt = n => { const x = d.start.concat(d.bench).find(z => z.name === n); return x && x.bbmName; };
+    const statusOf = n => { const r = rowIn(newer, n) || rowIn(older, n) || byId(newer, n) || byId(older, n); const t = tag(r && r.inj); return HARD_OUT.test(t) && bbmStarts(y.lid, d.date, n, alt(n)) ? '' : t; };
     // by name, else through the Yahoo id ↔ Basketball Monster id map the panel keeps (a name spelt differently on each site)
     const MI = modelFor(league()); const idm = ST.idmap || {};
     const byId = (rows, n) => MI ? (rows || []).find(r => { const id = idm[r.pid]; return id && MI.P[id] && sameName(MI.P[id].n, n); }) : null;
     const rowOf = n => rowIn(dayRows, n) || rowIn(y.rows, n) || byId(dayRows, n) || byId(y.rows, n);
+    // a player only the id map joins goes by Yahoo's name from here on, so Set lineups finds him on Yahoo (22 Dec)
+    const onY = x => { if (rowIn(dayRows, x.name) || rowIn(y.rows, x.name)) return x; const r = byId(dayRows, x.name) || byId(y.rows, x.name); return r ? Object.assign({}, x, { name: r.name, bbmName: x.name }) : x; }; d.start = d.start.map(onY); d.bench = d.bench.map(onY);
     const all = d.start.map(x => ({ x, was: 'start' })).concat(d.bench.map(x => ({ x, was: 'bench' })));
     // someone Yahoo shows playing that the plan doesn't know (no projection yet): a filler after the plan's own players
     if (yInfo) dayRows.filter(r => r.hasGame && !/^IL/.test(r.slot) && !all.some(a => sameName(a.x.name, r.name))).forEach(r => all.push({ x: { name: r.name, opp: (r.game || '').replace(/^\S+ \S+ /, ''), yahooOnly: true }, was: 'extra' }));
@@ -317,7 +320,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // the plan's starters are Basketball Monster's (or Yahoo's on a day it hasn't given): kept unless out, locked players stay where they
     // are. A spot they leave free (one of them is out on Yahoo, or none fits it) goes to a benched player with a game: healthy before
     // questionable, highest Basketball Monster rest-of-season value first (its own number, as on its rankings; owner, 1 Dec: a full lineup)
-    const lvOf = i => { const id = MI && MI.find ? MI.find(i.name) : null; const p = id && MI.P[id]; return p && p.ros && p.ros.lv != null ? p.ros.lv : -99; };
+    const lvOf = i => { const id = MI && MI.find ? MI.find(i.x.bbmName || i.name) : null; const p = id && MI.P[id]; return p && p.ros && p.ros.lv != null ? p.ros.lv : -99; };
     const cands = info.filter(i => i.kind === 'locked').concat(info.filter(i => (i.kind === 'ok' || i.kind === 'doubt') && i.was === 'start').sort((a, b) => lvOf(b) - lvOf(a))); // when a locked spot leaves too few, the best stay in
     const fill = k => info.filter(i => i.kind === k && i.was !== 'start').sort((a, b) => lvOf(b) - lvOf(a));
     const { chosen, slotOf } = fitStarters(slots, cands.concat(fill('ok'), fill('doubt'))); const inS = new Set(chosen.map(i => i.name)); const filled = new Set(chosen.filter(i => !cands.includes(i)).map(i => i.name));

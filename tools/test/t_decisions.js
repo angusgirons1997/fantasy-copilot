@@ -86,7 +86,7 @@ const from = sync.indexOf('  const RETRY = 12 * 3600e3;');
 const to = sync.indexOf('  // ---- roster changes (owner, 10 Dec', from);
 const fixed = Date.parse('2026-11-30T12:00:00Z');
 const writes = {}, fetches = [], notes = [];
-let result = { Player: [1, 12] };
+let result = { Player: [1, 12, 0, 1, 1, 0, 0, 5, 9, 2, 2, 1] };
 const { finishedLineupDates, dailyResultDates, dailyPlayerResults, weekGaps } = vm.runInNewContext(
   sync.slice(from, to) + '\n({ finishedLineupDates, dailyResultDates, dailyPlayerResults, weekGaps })',
   {
@@ -95,7 +95,7 @@ const { finishedLineupDates, dailyResultDates, dailyPlayerResults, weekGaps } = 
     usToday: () => '2026-11-30',
     put: async values => Object.assign(writes, values),
     trace: (...a) => notes.push(a),
-    bbmRange: async (start, end) => { fetches.push([start, end]); return result; },
+    bbmRange: async (start, end) => { fetches.push([start, end]); return { by: result, missing: [] }; },
   },
 );
 const plainList = x => [...x];
@@ -118,6 +118,10 @@ assert.deepEqual(plainList(dailyResultDates('2026-11-30', daily, Date.parse('202
   assert.equal(writes['pjday:2026-11-28'].by.Player[1], 12); assert.deepEqual(Object.keys(writes.pjdayTries), []);
   await dailyPlayerResults({ ...daily, ...writes }, () => {});
   assert.equal(fetches.length, 3, 'not again within the hour');
+  // a day kept without free throw attempts is read again (22 Dec), after days with nothing at all, and a worse read never replaces it
+  { const noFta = { Player: [1, 12, 0, 1, 1, 0, 0, 5, 9, 2, null, 1] }, held = { 'ylu:1': { '2026-11-28': { final: true }, '2026-11-27': { final: true } }, 'pjday:2026-11-28': { by: noFta }, 'pjday:2026-11-27': { by: result, again: 1 } };
+    assert.deepEqual(plainList(dailyResultDates('2026-11-30', held, fixed)), ['2026-11-28']); assert.deepEqual(plainList(dailyResultDates('2026-11-30', { ...held, 'pjday:2026-11-28': { by: noFta, again: 5 } }, fixed)), []);
+    const full = result; result = noFta; Object.keys(writes).forEach(k => delete writes[k]); await dailyPlayerResults(held, () => {}); assert.equal(writes['pjday:2026-11-28'].again, 1); assert.ok(writes.pjdayTries['2026-11-28']); result = full; await dailyPlayerResults(held, () => {}); assert.equal(writes['pjday:2026-11-28'].by.Player[10], 2); assert.ok(!writes.pjdayTries['2026-11-28']); }
   // an empty page: a day without games only when none of your players had one
   result = {}; const w2 = {}; Object.keys(writes).forEach(k => delete writes[k]); await dailyPlayerResults({ 'ylu:1': { '2026-11-28': { final: true, rows: [{ hasGame: true }] }, '2026-11-27': { final: true, rows: [{ hasGame: false }] } } }, () => {}); Object.assign(w2, writes);
   assert.ok(!w2['pjday:2026-11-28'] && w2.pjdayTries['2026-11-28'], 'kept for another try'); assert.deepEqual(Object.keys(w2['pjday:2026-11-27'].by), []);

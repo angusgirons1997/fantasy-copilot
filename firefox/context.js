@@ -266,31 +266,34 @@
     const offer = (!!yp.offer && !listed.length) || toMe;
     if (offer && !listed.length) listed = Object.keys(yp.players || {}).map(y => [y, null]);
     const miss = [], give = [], get = [];
-    listed.forEach(([y, side]) => { const id = ofY(y); if (!id) { if (side) miss.push((yp.players[y] || {}).n || y); return; } const own = ownerOf(id);
-      if (own === M.L.me || (!own && side === 'give')) { if (!give.includes(id)) give.push(id); } else if (own || side === 'get') { if (!get.includes(id)) get.push(id); } });
+    // every player in the deal is placed on a side, or the deal isn't scored: an answer for part of a trade is an answer for another trade (22 Dec)
+    const nmY = y => ((yp.players || {})[y] || {}).n || 'player ' + y, unsure = [];
+    listed.forEach(([y, side]) => { const id = ofY(y); if (!id) { miss.push(nmY(y)); return; } if (give.includes(id) || get.includes(id)) { unsure.push(nmY(y)); return; } const own = ownerOf(id);
+      if (own === M.L.me || (!own && side === 'give')) give.push(id); else if (own || side === 'get') get.push(id); else unsure.push(nmY(y)); });
     const owners = [...new Set(get.map(ownerOf).filter(Boolean))]; if (owners.length === 1) them = owners[0];
     const name = them ? M.teamName(them) : 'another team';
     const L = cs => cs.map(c => (root.STRAT ? root.STRAT.name(c) : H.LBL[c]));
     let h = `<div class="h"><span>${offer ? 'Offer from ' : 'Trade with '}${esc(name)}</span><span class="sub" id="ctxAge"></span></div>`;
-    const missH = miss.length ? `<div class="sub minus">Not found in Basketball Monster, left out: ${esc(miss.join(', '))}</div>` : '';
+    const missH = miss.length || unsure.length ? `<div class="sub minus">${miss.length ? 'Not found in Basketball Monster: ' + esc(miss.join(', ')) + '. ' : ''}${unsure.length ? 'Couldn\'t tell whose side ' + esc(unsure.join(', ')) + (unsure.length > 1 ? ' are' : ' is') + ' on. ' : ''}So this trade isn't scored: a score without every player would be for a different trade.</div>` : '';
     // building a trade: the companion (Trade Monster's one-for-ones for every player on both rosters, and the deal as ticked)
-    if (!offer && them) return h + companion(M, them, give, get, L) + missH;
+    if (!offer && them) return h + missH + companion(M, them, give, get, L, !!missH);
+    if (missH && listed.length) return h + missH;
     if (offer && (owners.length > 1 || give.length > 3 || get.length > 3 || !give.length || !get.length)) return h + `<div class="sub">Open a single trade offer to see Trade Monster's answer.</div>`;
     if (!give.length || !get.length) {
-      return h + `<div class="sub" style="margin-top:8px">Tick players on both sides for Trade Monster's answer.</div>` + missH; }
+      return h + `<div class="sub" style="margin-top:8px">Tick players on both sides for Trade Monster's answer.</div>`; }
     if (owners.length > 1) return h + `<div class="sub">The players you've ticked are on more than one team.</div>`;
-    return h + tmVerdict(M, them, give, get, L, offer) + missH;
+    return h + tmVerdict(M, them, give, get, L, offer);
   }
   // ---- trade companion: while you build a trade on Yahoo, every player on both rosters with Trade Monster's one-for-one for him
   // (their player: for the one of yours you've ticked, or your best; your player: his best swap with this team). Once both sides
   // are ticked, Trade Monster's Analyze Trade answers for the deal as it stands. ----
-  function companion(M, them, give, get, L) {
+  function companion(M, them, give, get, L, partial) {
     const team = M.L.teams.find(t => t.tid === them), me = M.L.teams.find(t => t.tid === M.L.me); const name = M.teamName(them);
     if (!team || !team.ids.length || !me) return `<div class="sub">Couldn't find ${esc(name)}'s roster yet. It arrives with the next sync.</div>`;
     const nm = id => esc((M.P[id] || {}).n || id); const LB = c => esc(L([c])[0]);
     let h = '';
     h += `<div class="tcs"><div class="tcs-sides"><div><span class="lab plus">Get</span>${get.length ? get.map(nm).join(', ') : '<span class="muted">tick their players</span>'}</div><div><span class="lab minus">Give</span>${give.length ? give.map(nm).join(', ') : '<span class="muted">tick yours</span>'}</div></div></div>`;
-    if (give.length && get.length) h += tmVerdict(M, them, give, get, L, false);
+    if (give.length && get.length && !partial) h += tmVerdict(M, them, give, get, L, false);
     const row = (id, mine, o, inDeal) => { const p = M.P[id] || {}; const cv = (p.ros || {}).cv || {};
       const best = M.ctx.cats.filter(c => cv[c] != null && !(M.ctx.punt || []).includes(c)).sort((a, b) => cv[b] - cv[a]).slice(0, 3).map(c => LB(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1));
       const gl = p.ros && p.ros.g != null ? p.ros.g + ' games left' : ''; const yr = M.yrank && M.yrank(id);

@@ -10,7 +10,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
 
 // ---- A31: request and action calls in the live files are exactly as released in 9.4.0 (counted from the 9.4.0 commit) ----
 { const BASE = {
-    'sync.js': { 'fetch(': 2, 'req(': 32, /* +2 in 9.8.0: Yahoo's older transactions pages, a closed offer's page; +1: Yahoo's ranks by period */ 'bbmGet(': 7, /* +1 in 9.11.1: Matchup Monster reopened when a read comes back for the wrong teams */ 'postAt(': 49, /* +3 on 16 Dec (owner approved the scoring repair): player results read with another league's columns, then your league put back */ 'yCmd': 1, 'tabs.create(': 0, 'XMLHttpRequest': 0, 'setTimeout(': 3 },
+    'sync.js': { 'fetch(': 2, 'req(': 32, /* +2 in 9.8.0: Yahoo's older transactions pages, a closed offer's page; +1: Yahoo's ranks by period */ 'bbmGet(': 7, /* +1 in 9.11.1: Matchup Monster reopened when a read comes back for the wrong teams */ 'postAt(': 41, /* 22 Dec: the player results reader uses one helper to set and restore its page (fewer written calls) */ 'yCmd': 1, 'tabs.create(': 0, 'XMLHttpRequest': 0, 'setTimeout(': 3 },
     'bg.js': { 'fetch(': 4, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 1, 'XMLHttpRequest': 0, 'alarms.create': 2, 'periodInMinutes': 2, 'setInterval(': 2, 'setTimeout(': 3 },
     'season.js': { 'fetch(': 4, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 9, 'tabs.create(': 2, 'XMLHttpRequest': 0 },
     'desk.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
@@ -18,7 +18,7 @@ const PERF = ['evidence.js', 'journal.js', 'replay.js', 'forecast.js', 'bench.js
     'yroster.js': { 'fetch(': 3, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 11, 'tabs.create(': 0, 'XMLHttpRequest': 0 }, /* 19 Dec: a run checks it's still the newest command before each post; 21 Dec: a claim knocked out by an older one tries again; no new request */
     'content.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 },
     'autolu.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 5, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: automatic lineups, the Set lineups job only */
-    'ymove.js': { 'fetch(': 1, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: an add or a swap you confirm */
+    'ymove.js': { 'fetch(': 1, 'req(': 1, /* 22 Dec: a trade's or claim's own page, read after a move you confirmed, to prove it */ 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 1, 'XMLHttpRequest': 0 }, /* 17 Dec: an add or a swap you confirm */
     'mm.js': { 'fetch(': 0, 'req(': 0, 'bbmGet(': 0, 'postAt(': 0, 'yCmd': 0, 'tabs.create(': 0, 'XMLHttpRequest': 0 } };
   Object.entries(BASE).forEach(([f, pats]) => { const s = src(f); Object.entries(pats).forEach(([p, c]) => assert.strictEqual(n(s, p), c, f + ': ' + p + ' calls changed since 9.4.0')); });
   // the measurement modules make no request at all, except the evidence copy to the phone server on this PC

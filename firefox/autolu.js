@@ -38,6 +38,14 @@
     const nIn = pick.filter(r => !isAct(r.slot)), nOut = now.filter(r => !pick.includes(r)); if (!nIn.length && nOut.every(out)) return Object.assign(none, { start: locked.concat(now).map(r => r.name) });
     return { start: locked.filter(r => r.hasGame).concat(pick).map(r => r.name), bench: free.filter(r => !pick.includes(r)).map(r => r.name), in: nIn.map(r => r.name), out: nOut.map(r => r.name) }; }
 
+  // the same facts the Roster page decides on (22 Dec: one rule). A day's Yahoo lineup read before your newest roster read takes its injury tags and
+  // injured-list spots, and a player no longer on your roster is gone, leaving his spot free (actualFor in season.js)
+  function current(y, e) { if (!y || !y.rows || (y.ts || 0) <= (e.ts || 0)) return { rows: e.rows, empty: e.empty || [] }; const empty = (e.empty || []).slice(), rows = [];
+    e.rows.forEach(r => { const c = NM.pick(y.rows, r.name), il = c && isIL(c.slot); if ((!c || il) && isAct(r.slot)) empty.push(r.slot); if (c) rows.push(Object.assign({}, r, { inj: c.inj || '', slot: il ? c.slot : isIL(r.slot) ? 'BN' : r.slot })); });
+    return { rows, empty }; }
+  // Basketball Monster's starters by Yahoo's names: a player spelt differently on each site goes through the saved id map (bbmName(Yahoo id))
+  function joined(lu, rows, bbmName) { if (!lu || !lu.start) return lu; return Object.assign({}, lu, { start: lu.start.map(s => { if (NM.pick(rows, s.name)) return s; const r = rows.find(x => { const n = bbmName(x.pid); return n && NM.same(n, s.name); }); return r ? Object.assign({}, s, { name: r.name }) : s; }) }); }
+
   // ---- has the lineup been changed by you since the last look? ----
   // where each player is, by Yahoo id: A starts, B benched (both with a game that day), I injured list, N no game
   const mapOf = rows => Object.fromEntries((rows || []).map(r => [idOf(r), isIL(r.slot) ? 'I' : !r.hasGame ? 'N' : isAct(r.slot) ? 'A' : 'B']));
@@ -70,7 +78,7 @@
   const same = (a, b) => Object.keys(b).every(i => !['A', 'B'].includes(b[i]) || a[i] === b[i]);
   const keepOf = man => ({ prot: Object.keys(man.in), back: man.back || [], gap: man.gap || 0 });
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { decide, track, keepOf, actKey };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { decide, current, joined, track, keepOf, actKey };
   if (!root.browser || !root.SYNC) { root.AUTOLU = { decide, track, keepOf, actKey }; return; }
   const L = root.browser.storage.local, wait = ms => new Promise(z => setTimeout(z, ms));
   const on = u => !(u && u.autolu === false);
@@ -98,15 +106,15 @@
   const say = (d, t) => `${dayW(d.date, t).replace(/^./, c => c.toUpperCase())}: ${d.in.length ? list(d.in) + ' in' : ''}${d.in.length && d.out.length ? ', ' : ''}${d.out.length ? list(d.out) + ' out' : ''}`;
 
   async function league(lid) {
-    const k = 'autolu:' + lid, all = await L.get(['yr:' + lid, 'ylu:' + lid, 'bbmlu:' + lid, 'bx:' + lid, k]); let y = all['yr:' + lid]; if (!y || !y.rows || !y.tid) return null;
+    const k = 'autolu:' + lid, all = await L.get(['yr:' + lid, 'ylu:' + lid, 'bbmlu:' + lid, 'bx:' + lid, 'idmap', k]); let y = all['yr:' + lid]; if (!y || !y.rows || !y.tid) return null;
     const t = root.SYNC.usToday(), st = all[k] || { days: {}, log: [] }, seen = Object.assign({}, st.days); let ylu = Object.assign({}, all['ylu:' + lid]); const tagsWere = y.rows.filter(isOut).map(r => r.name).sort().join('|');
     // today, read again just before deciding, while one of today's games can still change (the other days come from the sync, and are read again before anything is sent)
     const td = ylu[t]; if (!td || td.rows.some(r => r.hasGame && !r.locked) || Date.now() - td.ts > 6 * 3600e3) { const f = await root.SYNC.yTeam(lid, y.tid, 'Yahoo lineup before tip-off'); if (!f) return null;
       y = Object.assign({}, y, f); ylu = Object.assign({}, (await L.get('ylu:' + lid))['ylu:' + lid]); if (f.date) ylu[f.date] = { ts: Date.now(), rows: f.rows.map(row), empty: f.empty || [] }; await L.set({ ['yr:' + lid]: y, ['ylu:' + lid]: ylu }); }
     const tagged = y.rows.filter(isOut).map(r => r.name).sort().join('|') !== tagsWere;
-    const lu = all['bbmlu:' + lid], fresh = lu && lu.days && Date.now() - lu.ts < 24 * 3600e3 ? lu.days : {}; const ros = Object.values(((all['bx:' + lid] || {}).views || {}).ros || {}).map(p => ({ name: p.n, lv: p.lv })), lv = n => (NM.pick(ros, n) || {}).lv;
+    const lu = all['bbmlu:' + lid], fresh = lu && lu.days && Date.now() - lu.ts < 24 * 3600e3 ? lu.days : {}; const R0 = ((all['bx:' + lid] || {}).views || {}).ros || {}, idm = all.idmap || {}, bbmName = pid => (R0[idm[pid]] || {}).n || null; const ros = Object.values(R0).map(p => ({ name: p.n, lv: p.lv })), lv = n => { const p = NM.pick(ros, n); if (p) return p.lv; const r = NM.pick(y.rows, n); return r && (R0[idm[r.pid]] || {}).lv; };
     const ran = (await L.get('lurun:' + lid))['lurun:' + lid] || {}; const todo = [];
-    Object.keys(ylu).filter(d => d >= t && ylu[d] && ylu[d].rows).sort().forEach(d => { const later = d > t, e = ylu[d], b = fresh[d] || null, prev = seen[d];
+    Object.keys(ylu).filter(d => d >= t && ylu[d] && ylu[d].rows).sort().forEach(d => { const later = d > t, e = Object.assign({}, ylu[d], current(y, ylu[d])), b = joined(fresh[d] || null, e.rows, bbmName), prev = seen[d];
       const runs = prev ? (ran[d] || []).filter(x => x.ts > prev.ts) : []; if (runs.some(x => x.ok == null && x.ts > e.ts)) return; // sent, and Yahoo not read again since: wait for that
       let want = decide(e.rows, e.empty, b, lv, { later }); const now = track(prev, e.rows, runs, want, e.empty); if (now.man) want = decide(e.rows, e.empty, b, lv, { later, keep: keepOf(now.man) });
       if (prev && prev.sent) now.sent = prev.sent; seen[d] = Object.assign(now, { ts: Date.now() });

@@ -1,6 +1,7 @@
 // Every check that needs no store export: lint (undefined names) and the browser-free tests. The release workflow runs this
 // before signing, so a failing check blocks the release. Run: node tools/test/all.js (needs eslint 8 and jsdom installed)
-const { spawnSync } = require('child_process');
+// They run side by side, a few at a time (the click-through test in four parts): same tests, minutes instead of twenty.
+const { spawn } = require('child_process'), os = require('os');
 const steps = [
   ['lint', 'npx', ['eslint', '--no-eslintrc', '-c', 'tools/test/eslintrc.json', 'firefox/*.js']],
   ['t_ilback2', 'node', ['tools/test/t_ilback2.js', 'firefox/season.js']],
@@ -8,7 +9,11 @@ const steps = [
   ['t_advice', 'node', ['tools/test/t_advice.js']],
   ['t_names', 'node', ['tools/test/t_names.js']],
   ['t_move', 'node', ['tools/test/t_move.js']],
-  ['t_dash_moves', 'node', ['tools/test/t_dash_moves.js']],
+  ...[0, 1, 2, 3].map(i => ['t_dash_moves part ' + (i + 1) + ' of 4', 'node', ['tools/test/t_dash_moves.js'], { PART: i + '/4' }]),
+  ['t_move_exact_readback', 'node', ['tools/test/t_move_exact_readback.js']],
+  ['t_move_once_restart', 'node', ['tools/test/t_move_once_restart.js']],
+  ['t_trade_whole', 'node', ['tools/test/t_trade_whole.js']],
+  ['t_records', 'node', ['tools/test/t_records.js']],
   ['t_yahoo', 'node', ['tools/test/t_yahoo.js']],
   ['t_phone', 'node', ['tools/test/t_phone.js']],
   ['t_bbm', 'node', ['tools/test/t_bbm.js']],
@@ -50,10 +55,9 @@ const steps = [
   ['t_perf_isolation', 'node', ['tools/test/t_perf_isolation.js']],
   ['t_perf_view', 'node', ['tools/test/t_perf_view.js']],
 ];
-let bad = 0;
-for (const [name, cmd, args] of steps) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' });
-  const ok = r.status === 0; if (!ok) bad++;
-  console.log((ok ? '✓ ' : '✗ ') + name + (ok ? '' : '\n' + (r.stdout || '') + (r.stderr || '')));
-}
-console.log(bad ? `\n${bad} failed` : '\nall passed'); process.exit(bad ? 1 : 0);
+let bad = 0, next = 0; const many = Math.max(2, Math.min(6, Math.floor((os.cpus() || []).length / 2)));
+const one = ([name, cmd, args, env]) => new Promise(done => { let out = ''; const p = spawn(cmd, args, { shell: process.platform === 'win32', env: Object.assign({}, process.env, env) });
+  p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; }); const end = ok => { if (!ok) bad++; console.log((ok ? '✓ ' : '✗ ') + name + (ok ? '' : '\n' + out)); done(); };
+  p.on('error', e => { out += e.message; end(false); }); p.on('close', code => end(code === 0)); });
+const worker = async () => { while (next < steps.length) await one(steps[next++]); };
+Promise.all(Array.from({ length: many }, worker)).then(() => { console.log(bad ? `\n${bad} failed` : '\nall passed'); process.exit(bad ? 1 : 0); });

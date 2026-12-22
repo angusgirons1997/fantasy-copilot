@@ -1140,3 +1140,31 @@ is the section used most.
   players say so. With an open spot, "Don't drop anyone" is first (its plain add).
 - Clicking a drop (`data-fadrop`, `SEL.fadrop`, per free agent) picks it: the gain at the top, "Category values against <him>" and the Add
   button follow it. The button opens the Confirm window with that drop chosen (ymove.js); nothing is sent until Confirm. Test: t_fadrop.
+
+## Records, exact proof of moves, whole trades, one lineup rule (owner "do it all", 22 Dec 2026, released as 9.18.0)
+Five fixes from the 22 Dec assessment. No new advice, numbers or settings.
+- **Finished lineups** (sync.js `settled`, `settleDays`): nothing had been kept since 16 Dec. Yahoo moves to the next day at about 3 am New York, before the
+  4 am re-read. Now the last copy counts as final once it was taken after midnight New York, every game is over and every starter with a game is
+  locked. Copies already kept are promoted the same way (34 days on the real store). A gap in the last 7 days shows in the status line and one
+  notification ("finished lineups", "daily player results").
+- **Free throw attempts:** `bbmRange` returns `{ by, missing }`. After picking another league it sets this season, dates, all players and totals again,
+  uses the numbers only when they were kept, and puts both leagues' views back. Days kept without the column are read again (at most 5 times),
+  never replaced by a worse read. Not yet seen live.
+- **Part-checked:** a week whose totals Yahoo didn't show (or that were worked out) is `part-checked`, never `exact`. `trackFix` fills a past result's
+  missing category from Yahoo's final totals only.
+- **"Done" is proof** (ymove.js `snap`, `where`, `look`): your roster and pending list are written down before sending (unreadable = nothing sent).
+  Done needs the same league, team and day, exactly these players in and out, and nobody else moved.
+  - Offer: one new offer whose own page lists exactly these players and that team.
+  - Reject, cancel, cancel claim: it was listed, now isn't, the rest of the list is there, the roster is untouched and its own page no longer offers it.
+  - Accept: the roster shows the trade and any drops, or Yahoo's page for it says it's waiting on the league. Anything else: "Check Yahoo".
+  - An unclear move is looked up again before the same move can be confirmed (blocked if it went through, a warning if not). Never sent again by itself.
+- **A trade is scored whole or not at all** (`tradeCard`): a player not matched, matched twice or on nobody's roster = no score, and he's named.
+- **League roster scan** (`completeRosterScan`): it asked for exactly the full roster size, so it never once passed. Now every player must be in that
+  page's roster table, on one team only, with every starting spot shown and nobody over the league's size; your own team must match your roster form.
+- **One lineup rule:** the automatic run now uses the newest roster's tags for later days (`current`) and the saved id map for names (`joined`), as the
+  Roster page does. The page sends Yahoo's name for such a player (before, Set lineups couldn't find him). KNOWN-1 and KNOWN-2 are closed.
+- **Release check:** `all.js` runs side by side (up to six; the click-through test in four parts). Same tests.
+- **Open:** from week 9 (21 Dec) Yahoo's matchup page has no category table Sixth Man recognises, so live scores are missing in both leagues.
+  Needs a look at the real page.
+- Tests: t_records, t_move_exact_readback, t_move_once_restart, t_trade_whole, t_yahoo, t_lineup_policy_parity. Practice league checks still to
+  do, each with the owner's OK: `handoff/practice-league-checklist.md`.

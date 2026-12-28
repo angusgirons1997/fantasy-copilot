@@ -46,6 +46,19 @@
   // Basketball Monster's starters by Yahoo's names: a player spelt differently on each site goes through the saved id map (bbmName(Yahoo id))
   function joined(lu, rows, bbmName) { if (!lu || !lu.start) return lu; return Object.assign({}, lu, { start: lu.start.map(s => { if (NM.pick(rows, s.name)) return s; const r = rows.find(x => { const n = bbmName(x.pid); return n && NM.same(n, s.name); }); return r ? Object.assign({}, s, { name: r.name }) : s; }) }); }
 
+  // this week's lineup for Matchup Monster (owner, 28 Dec): every day Yahoo's lineup was read for, by the rule above, so its totals and chances never
+  // wait for the page to be opened (the page's own copy, plan:<league>, was days old and left whole players out). A day you changed yourself keeps your players.
+  // Yahoo copies one day's lineup over every later day after an add or a drop (seen 28 Dec, both leagues). A later day whose starters sit in exactly
+  // the spots of the day before is that copy, never your choice (it was kept as yours, so nobody set those days again)
+  function copied(ylu, d, t) { if (!(d > t)) return false; const p = ylu[new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)]; if (!p || !p.rows || !ylu[d] || !ylu[d].rows) return false;
+    const k = e => e.rows.filter(r => isAct(r.slot)).map(r => idOf(r) + ':' + r.slot).sort().join(); return k(p) !== '' && k(p) === k(ylu[d]); }
+  function weekPlan(all, lid, t) { const y = all['yr:' + lid], ylu = all['ylu:' + lid] || {}; if (!y || !y.rows) return null; const lu = all['bbmlu:' + lid], fresh = lu && lu.days && Date.now() - lu.ts < 24 * 3600e3 ? lu.days : {};
+    const R0 = ((all['bx:' + lid] || {}).views || {}).ros || {}, idm = all.idmap || {}, bbmName = pid => (R0[idm[pid]] || {}).n || null; const ros = Object.values(R0).map(p => ({ name: p.n, lv: p.lv })), lv = n => { const p = NM.pick(ros, n); if (p) return p.lv; const r = NM.pick(y.rows, n); return r && (R0[idm[r.pid]] || {}).lv; };
+    const kept = ((all['autolu:' + lid] || {}).days) || {}; const days = Object.keys(ylu).filter(d => d >= t && ylu[d] && ylu[d].rows).sort().map(d => { const e = current(y, ylu[d]); const nm = r => bbmName(r.pid) || r.name; const G = e.rows.filter(r => r.hasGame); let start;
+      if (kept[d] && kept[d].man && !copied(ylu, d, t)) start = G.filter(r => isAct(r.slot)); else { const w = decide(e.rows, e.empty, joined(fresh[d] || null, e.rows, bbmName), lv, { later: d > t }); start = G.filter(r => w.start.includes(r.name) && !(isOut(r) && d === t)); }
+      return { date: d, start: start.map(nm), bench: G.filter(r => !start.includes(r)).map(nm) }; });
+    return days.length ? { ts: Date.now(), me: null, days } : null; }
+
   // ---- has the lineup been changed by you since the last look? ----
   // where each player is, by Yahoo id: A starts, B benched (both with a game that day), I injured list, N no game
   const mapOf = rows => Object.fromEntries((rows || []).map(r => [idOf(r), isIL(r.slot) ? 'I' : !r.hasGame ? 'N' : isAct(r.slot) ? 'A' : 'B']));
@@ -78,8 +91,8 @@
   const same = (a, b) => Object.keys(b).every(i => !['A', 'B'].includes(b[i]) || a[i] === b[i]);
   const keepOf = man => ({ prot: Object.keys(man.in), back: man.back || [], gap: man.gap || 0 });
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { decide, current, joined, track, keepOf, actKey };
-  if (!root.browser || !root.SYNC) { root.AUTOLU = { decide, track, keepOf, actKey }; return; }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { decide, current, joined, track, keepOf, actKey, copied };
+  if (!root.browser || !root.SYNC) { root.AUTOLU = { decide, track, keepOf, actKey, weekPlan }; return; }
   const L = root.browser.storage.local, wait = ms => new Promise(z => setTimeout(z, ms));
   const on = u => !(u && u.autolu === false);
   const row = x => ({ name: x.name, slot: x.slot, pid: x.pid, locked: !!x.locked, hasGame: !!x.hasGame, game: x.game || '', inj: x.inj || '', elig: x.elig || [], team: x.team || '' });
@@ -116,7 +129,7 @@
     const ran = (await L.get('lurun:' + lid))['lurun:' + lid] || {}; const todo = [];
     Object.keys(ylu).filter(d => d >= t && ylu[d] && ylu[d].rows).sort().forEach(d => { const later = d > t, e = Object.assign({}, ylu[d], current(y, ylu[d])), b = joined(fresh[d] || null, e.rows, bbmName), prev = seen[d];
       const runs = prev ? (ran[d] || []).filter(x => x.ts > prev.ts) : []; if (runs.some(x => x.ok == null && x.ts > e.ts)) return; // sent, and Yahoo not read again since: wait for that
-      let want = decide(e.rows, e.empty, b, lv, { later }); const now = track(prev, e.rows, runs, want, e.empty); if (now.man) want = decide(e.rows, e.empty, b, lv, { later, keep: keepOf(now.man) });
+      let want = decide(e.rows, e.empty, b, lv, { later }); const now = track(copied(ylu, d, t) ? null : prev, e.rows, runs, want, e.empty); if (now.man) want = decide(e.rows, e.empty, b, lv, { later, keep: keepOf(now.man) });
       if (prev && prev.sent) now.sent = prev.sent; seen[d] = Object.assign(now, { ts: Date.now() });
       if (later && (!b || b.bad)) return; if (!want.in.length && !want.out.length) return;
       // the same change already sent and Yahoo still shows the old lineup: again only after a while, longer each time
@@ -148,5 +161,5 @@
     const all0 = await L.get(null), bn = (all0.bbmLeagues || {}).names, keys = Object.keys(all0).filter(k => k.startsWith('yr:') && (!root.SYNC || !root.SYNC.onBbm || root.SYNC.onBbm((all0[k] || {}).league, bn))), res = { tagged: false };
     for (const k of keys) { try { const r = await league(k.slice(3)); if (r && r.tagged) res.tagged = true; } catch (e) { console.error('automatic lineups', k, e); } }
     return res; })().finally(() => { busy = null; }); return busy; }
-  root.AUTOLU = { decide, track, keepOf, actKey, check, on };
+  root.AUTOLU = { decide, track, keepOf, actKey, weekPlan, check, on };
 })(typeof window !== 'undefined' ? window : globalThis);

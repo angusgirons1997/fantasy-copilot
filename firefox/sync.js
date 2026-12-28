@@ -216,9 +216,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // plans, and process again, so Matchup Monster's win chances are for the lineup the Lineup page shows. Anyone the plan
     // doesn't mention that day keeps Yahoo's imported tick.
     const pl = t.planOf && t.planOf(m.league);
-    if (pl && pl.days && Date.now() - (pl.ts || 0) < 12 * 3600e3 && pl.me === m.me) {
+    if (pl && pl.days && Date.now() - (pl.ts || 0) < 12 * 3600e3 && (pl.me == null || pl.me === m.me)) {
       const changes = new Map();
       const n = tickPlan(d, m, pl, usToday(), changes);
+      if (!n) m.planned = { ts: pl.ts, changed: 0 }; // Yahoo already has it
       if (n) {
         try {
           d = await post(d, {}, null, tag + ' process your planned lineup');
@@ -980,14 +981,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // 20 for each drop, and those overlap, so the next free agents in Basketball Monster's rest-of-season value order (up to 40, with games
   // left) are asked one by one in Analyze Add/Drop, each with your likeliest drops (never an
   // injured player or one you keep). The answers are rows like Find Free Agents' own, filed under that drop (bbmfaX:<lid>).
-  const FA_MORE = 40, FA_DROPS = 3; // owner, 8 Dec: about 120 asks a sweep, every 12 hours and after a league add or drop
+  const FA_MORE = 40, SPOTS = 4; // owner, 8 Dec: every 12 hours and after a league add or drop, against each streaming spot
+  // your streaming spots (owner, 28 Dec): the players a pickup may replace. The bottom few of your healthy, unprotected players on Basketball
+  // Monster's ranks, each judged on his BEST of three (rest of season, last 21 days, season so far), so a star who's cold, back from injury or
+  // under-projected is never one; plus your own recent adds unless they rank in your top half. Worst first. ranks(id) = the three ranks.
+  function streamSpots(ids, ranks, ok, recent) { const L = ids.filter(ok).map(id => { const r = (ranks(id) || []).filter(x => Number.isFinite(x) && x > 0); return { id, best: r.length ? Math.min(...r) : Infinity }; }).sort((a, b) => b.best - a.best || 0);
+    const half = Math.ceil(L.length / 2); return L.filter((x, i) => i < SPOTS || (i < half && recent && recent.has(x.id))); }
   async function bbmFAsMore(y0, fa, all) {
     const ros = ((all['bx:' + y0.lid] || {}).views || {}).ros || {}; const s = all['sset:' + y0.league] || {};
     const keep = new Set((s.protect || []).map(nk)); const il = new Set(((all['yr:' + y0.lid] || {}).rows || []).filter(r => r.inj || /^IL/.test(r.slot || '')).map(r => nk(r.name))); // injured players are never a drop (owner, 28 Dec)
     const ok = id => ros[id] && !keep.has(nk(ros[id].n)) && !il.has(nk(ros[id].n));
-    // the players the page would drop first (season.js dropRows): the ones a free agent gains most in place of
-    const top = {}; Object.entries(fa.by || {}).forEach(([dr, rows]) => { if (ok(dr) && (rows || []).length) top[dr] = Math.max(...rows.map(r => r.d)); });
-    const drops = Object.keys(top).sort((a, b) => top[b] - top[a]).slice(0, FA_DROPS); const drop = drops[0];
+    // the same players the page may drop (streamSpots)
+    const ord = {}; Object.keys(ros).filter(id => ros[id].g > 0 && ros[id].lv != null).sort((a, b) => ros[b].lv - ros[a].lv).forEach((id, i) => { ord[id] = i + 1; }); const past = all.bbmpast || {}; const rk = (k, id) => ((past[k] || {})[id] || {}).rank;
+    const drops = streamSpots(Object.keys(fa.by || {}).filter(id => (fa.by[id] || []).length), id => [ord[id], rk('l21', id), rk('season', id)], ok).map(x => x.id); const drop = drops[0];
     if (!drop) throw new Error('Find Free Agents has no drop to pair with');
     const listed = new Set(Object.values(fa.by || {}).flatMap(rows => (rows || []).map(r => r.id)));
     let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop more'); const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
@@ -1319,8 +1325,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       } catch (e) { if (e.auth) throw e; }
       // this week's Matchup Monster: if it fails (BBM down or showing no results), the Yahoo side of the sync still runs, and the
       // panel builds the week from BBM's projections instead
-      log('this week'); let m;
-      try { m = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: y.oppTid, start, end, yNames: y.rows.map(r => r.name), planOf: k => all['plan:' + k] }, 'This week');
+      log('this week'); let m; const wkPlan = root.AUTOLU && root.AUTOLU.weekPlan ? root.AUTOLU.weekPlan(await ST().get(null), y.lid, usToday()) : null;
+      try { m = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: y.oppTid, start, end, yNames: y.rows.map(r => r.name), planOf: k => (wkPlan || all['plan:' + k]) }, 'This week');
         await put({ ['mmw:' + m.league + ':' + m.start]: m, ['mm:' + m.league]: m }); st.mmOk = true; st.this = { opp: m.opp }; }
       catch (e) { if (e.auth) throw e; st.mmErr = e.message; m = { league: strip(y.league), start, end, teams: null, failed: true }; }
       const old = (k, h) => !all[k] || Date.now() - (all[k].ts || 0) > (h || 6) * 3600e3;
@@ -1676,5 +1682,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { streamSpots, spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

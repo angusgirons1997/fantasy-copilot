@@ -73,7 +73,7 @@ assert.deepEqual(postseason.weeks.map(w => w.games), [2, 2]);
 assert.deepEqual(postseason.weeks[0].busy, [['2027-03-12', 2]]);
 assert.deepEqual(postseason.weeks[1].busy, []);
 const takeStart = source.indexOf('  function bbmBoard('), takeEnd = source.indexOf('  const pick99', takeStart);
-const makeBoard = vm.runInNewContext('(' + source.slice(takeStart, takeEnd).trim() + ')');
+const pairsAt = source.indexOf('  function pairsOf('); const makeBoard = vm.runInNewContext('(() => {' + source.slice(pairsAt, takeStart) + '\n' + source.slice(takeStart, takeEnd) + '\nreturn bbmBoard; })()');
 const pool = Array.from({ length: 35 }, (_, i) => ({ id: String(i + 1), d: 0.05 - i / 1000 }));
 const board = makeBoard({ mine: [{ id: 'drop' }], keep: new Set() }, { fa: { by: { drop: pool } }, ctx: { cats: ['p'] } }, pool.map(x => x.id));
 assert.equal(board.list.length, 30);
@@ -129,7 +129,7 @@ assert.deepEqual(plainList(dailyResultDates('2026-11-30', daily, Date.parse('202
   console.log('Finished days are caught up newest first, failures wait, and an empty page never stands for missing results');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
-const openStart = source.indexOf('  function bbmBoard(');
+const openStart = source.indexOf('  function pairsOf(');
 const openEnd = source.indexOf('  const pick99', openStart);
 const fillBoard = vm.runInNewContext(source.slice(openStart, openEnd) + '\nbbmBoard', {});
 const protect = new Set(['protected']);

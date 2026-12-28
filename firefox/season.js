@@ -512,17 +512,19 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Win% points (negative: your team is better off). best = his best free agent Pickups offers. held = why he isn't a drop:
   // protected by you (shown, never chosen for you). Owner, 8 Dec (review F10): each player's best tested free agent in his place, highest
   // first; players Find Free Agents hasn't read come after, by Basketball Monster rank (no mixed scales).
-  // Owner, 28 Dec: a drop is a decision for the rest of the season, so this always reads the rest-of-season list, whatever range the free
-  // agents are on (over 14 days an injured or resting star looks free to lose). Injured and protected players come last, with the reason.
-  // pick = the one suggested drop: the first player who isn't held.
-  function dropRows(M, k, pool) { const F = (M.fa && M.fa.by) || {}; const me = (M.L.teams.find(t => t.tid === M.L.me) || { ids: [] }).ids;
+  // Owner, 28 Dec: suggested drops are your streaming spots only (SYNC.streamSpots: the bottom few on Basketball Monster's ranks and your
+  // recent adds), worst first; then your other players; injured and protected players last, with the reason. pick = the first spot.
+  const rankBest = (lg, M, id) => [ranksOf(lg, M, id, 'ros').b, ranksOf(lg, M, id, '21').b, ranksOf(lg, M, id, 'season').b];
+  const spotsOf = (lg, M, k, ids) => window.SYNC.streamSpots(ids, id => { const r = rankBest(lg, M, id); return r.some(Boolean) ? r : [(M.P[id] || {}).rank]; }, id => !k.keep.has(id), k.recent);
+  function dropRows(M, k, pool, lg) { const F = (M.fa && M.fa.by) || {}; const me = (M.L.teams.find(t => t.tid === M.L.me) || { ids: [] }).ids;
     const best = id => { const r = (F[id] || []).filter(x => pool.has(x.id)); if (!r.length) return null; const b = r.reduce((a, x) => x.d > a.d ? x : a); return { id: b.id, you: b.d * 100, add: b.src === 'add' }; };
     const why = id => k.hold.has(id) ? 'your keep' : k.hurt.has(id) ? 'injured' : null;
     const D = me.map(id => { const b = best(id); return { id, name: (M.P[id] || {}).n || id, il: !!(M.ilIds && M.ilIds.has(id)), typ: b ? b.you : null, cost: b ? -b.you : null, rk: (M.P[id] || {}).rank || null, best: b, held: why(id), recent: k.recent.has(id) }; });
     const sort = L => L.filter(d => d.typ != null).sort((a, b) => b.typ - a.typ).concat(L.filter(d => d.typ == null).sort((a, b) => (b.rk || 0) - (a.rk || 0)));
-    const out = sort(D.filter(d => !d.held)).concat(sort(D.filter(d => d.held)));
+    const sp = spotsOf(lg, M, k, me), at = new Map(sp.map((x, i) => [x.id, i])); D.forEach(d => { d.spot = at.has(d.id); });
+    const out = D.filter(d => d.spot).sort((a, b) => at.get(a.id) - at.get(b.id)).concat(sort(D.filter(d => !d.held && !d.spot)), sort(D.filter(d => d.held)));
     out.common = D.filter(d => d.typ != null).length; out.unread = D.length - out.common; out.pick = out[0] && !out[0].held ? out[0] : null; return out; }
-  function dropOrder(lg, M) { const k = boardKeep(lg, M); return dropRows(M, k, new Set(M.L.fas.filter(id => !k.taken.has(K(M.P[id].n))))); }
+  function dropOrder(lg, M) { const k = boardKeep(lg, M); return dropRows(M, k, new Set(M.L.fas.filter(id => !k.taken.has(K(M.P[id].n)))), lg); }
   // empty roster spots outside the injured list: Yahoo's roster size (starting spots + bench) less the players not on the injured
   // list; else the empty non-injured-list spots Yahoo's team page shows. A pickup into one needs no drop.
   // ---- your roster against Yahoo's limits (8.5.0, owner's review 24 Nov): one count for the injured-list card, Pickups and the
@@ -670,25 +672,30 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function boardFor(lg, punt) { const M = modelFor(lg); if (!M || !M.ctx.has.ros) return null; const k = boardKeep(lg, M); const FX = faFor(lg, M);
     const fas = M.L.fas.filter(id => !k.taken.has(K(M.P[id].n)));
     const pu = punt === undefined ? M.ctx.punt : (punt && punt.length ? punt : null); const open = openSpots(lg);
-    const sig = [...k.keep].sort().join(',') + '|' + fas.join(',').length + '|' + fas.length + '|' + (pu || []).join(',') + '|' + open + '|' + (FX.F ? FX.F.ts : 0) + '|' + (M.fa ? M.fa.ts : 0) + '|' + FX.used + '|' + Object.keys(k.dropAt || {}).join(',');
+    const sig = [...k.keep].sort().join(',') + '|' + fas.join(',').length + '|' + fas.length + '|' + (pu || []).join(',') + '|' + open + '|' + (FX.F ? FX.F.ts : 0) + '|' + (M.fa ? M.fa.ts : 0) + '|' + FX.used + '|' + Object.keys(k.dropAt || {}).join(',') + '|' + [...k.recent].join(',') + '|' + (ST.bbmpast || {}).ts + '|' + pick99(lg);
     return memo('board|' + lg + '|' + sig, () => { try { const me = M.L.teams.find(t => t.tid === M.L.me); if (!me) return null;
       // your players as they stand, with no value of our own: Find Free Agents fills the list (bbmBoard)
       const b = { mine: me.ids.map(id => ({ id, keep: k.keep.has(id) })), keep: k.keep, dropped: k.dropAt || {}, punt: pu, open: open > 0 ? open : 0, weeks: (M.ctx.days.ros || 140) / 7 };
       // owner, 8 Dec (review F01): no top-half rule. Only the players you protect (and injured-list spots) are never a suggested drop
       b.lvOf = id => { const r = (M.P[id] || {}).ros; return r && r.lv != null ? r.lv : null; };
-      // one drop for the whole list (owner, 28 Dec): the season's cheapest player to lose, so every free agent is measured against the same man
-      const pk = dropRows(M, k, new Set(fas)).pick; b.drop = pk ? pk.id : null;
+      // each free agent has his own best drop among your streaming spots (owner, 28 Dec). Anyone else healthy only when he ranks behind that free
+      // agent both over the last 14 days and on the rest-of-season projection, and the swap beats the best spot's by your pickup bar
+      const sp = spotsOf(lg, M, k, me.ids); b.spots = new Set(sp.map(x => x.id)); b.drop = sp[0] ? sp[0].id : null; b.bar = pick99(lg);
+      b.behind = (fa, id) => ['14', 'ros'].every(z => { const x = ranksOf(lg, M, fa, z).b, y = ranksOf(lg, M, id, z).b; return x && y && x < y; });
       b.hz = FX; b.rosOnly = FX.used !== 'ros'; return bbmBoard(b, M, fas, open ? plainFor(lg, yrFor(lg), M, FX.used) : {}, FX.F || null); } catch (e) { console.error(e); return null; } }); }
   // ---- pickups start from Basketball Monster (7.52.0): Trade Monster's "Find Free Agents" with each of your players as the drop
   // (bbmfa:<lid>, every 2.5 hours and after any league add/drop). Your Win% change x 99 = category matchups won out Win% points over the rest of the season. The
   // board keeps its drop rules (never an injured-list spot or a player you protect) and only sifts BBM's lists. ----
+  // free agent -> the drops he may be suggested with, from a Find Free Agents list (the rule above)
+  function pairsOf(b, by, ok) { const mine = new Set(b.mine.map(x => x.id)), A = {}; Object.entries(by || {}).forEach(([drop, rows]) => { if (!mine.has(drop) || b.keep.has(drop)) return; rows.forEach(r => { if (ok.has(r.id)) (A[r.id] = A[r.id] || []).push({ drop, d: r.d, after: r.after }); }); });
+    if (b.spots) Object.keys(A).forEach(id => { const s = A[id].filter(x => b.spots.has(x.drop)); const top = Math.max(0, ...s.map(x => x.d)); const o = A[id].filter(x => !b.spots.has(x.drop) && x.d * 100 >= top * 100 + b.bar - 1e-9 && b.behind(id, x.drop)); const L = s.concat(o); if (L.length) A[id] = L; else delete A[id]; });
+    return A; }
   function bbmBoard(b, M, fas, plain = {}, FX) { const F = FX === undefined ? M.fa : FX; b.coverage = F && F.coverage; b.bbm = !!(F && F.by && (Object.keys(F.by).length || b.coverage)); if (!b.bbm) { b.list = []; b.you = () => null; return b; }
-    const ok = new Set(fas), mine = new Set(b.mine.map(x => x.id)), pair = {}, best = {}; const nc = M.ctx.cats.length;
-    Object.entries(F.by).forEach(([drop, rows]) => { if (!mine.has(drop)) return; const one = b.drop === undefined ? b.open || !b.keep.has(drop) : b.open || drop === b.drop;
-      rows.forEach(r => { if (!ok.has(r.id)) return; pair[r.id + '|' + drop] = r.d; if (one) (best[r.id] = best[r.id] || []).push({ drop, d: r.d, after: r.after }); }); });
+    const ok = new Set(fas), mine = new Set(b.mine.map(x => x.id)), pair = {}; const nc = M.ctx.cats.length; const best = pairsOf(b, F.by, ok); const any = {};
+    Object.entries(F.by).forEach(([drop, rows]) => { if (!mine.has(drop)) return; rows.forEach(r => { if (!ok.has(r.id)) return; pair[r.id + '|' + drop] = r.d; any[r.id] = 1; }); });
     if (b.open) {
       // A swap list can suggest whom to inspect, but only an exact plain-add answer can score the move.
-      const candidates = Object.keys(best).map(id => {
+      const candidates = Object.keys(any).map(id => {
         const result = plain[id];
         const good = result && Number.isFinite(result.delta) && result.echo === true && result.period; const exact = good && result.period.mode === 'ros' ? result.delta : null;
         const delta = !b.rosOnly ? exact : good && result.period.mode === 'range' && b.hz && result.period.key === b.hz.used ? result.delta : null; // only an answer over the range picked scores it
@@ -729,6 +736,32 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const side = m.t2 && m.me && m.t2.name === m.me ? 1 : 0; // your team's list
     const fas = m.players.filter(p => p.type === 'fa' && p.side === side && p.bbm && !seen.has(p.bbm) && seen.add(p.bbm)).map(p => ({ id: p.bbm, n: p.name, g: gamesLeft(m, p.bbm), inj: p.inj, cv: p.catV || {} })).filter(x => x.g);
     return { m, W, cats, behind, fas, n: seen.size }; }
+  // a pickup against your matchup (owner, 28 Dec): Matchup Monster's projected totals with one player in and one out, by plain arithmetic. Added =
+  // his per-game projection there x the games he could start (from tomorrow; a legal spot with everyone else of yours who plays that day started);
+  // taken off = the drop's, counted the same way. Percentages from makes and attempts. Each category then reads: turned your way, given away, or closer. No chances of ours.
+  // score only sorts: +1 a category turned your way, −1 one given away, else the share of the gap closed. Extra in a category you already
+  // win, and punted categories, count for nothing.
+  const mmWeeks = lg => { const t = usToday(); const L = weeks(lg).filter(w => w.end >= t && !w.synthetic && w.players && w.totals && w.days); const pickW = f => L.filter(f).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : (b.ts || 0) - (a.ts || 0))[0] || null; return { now: pickW(w => w.start <= t), next: pickW(w => w.start > t) }; };
+  function weekFit(lg, M, m) { if (!m) return null; const l0 = leaguesKnown().find(x => x.league === lg); const slots = (((l0 && ST['ysetp:' + l0.lid]) || {}).slots || []).filter(START_SLOT); if (!slots.length) return null;
+    const side = m.t2 && m.me && m.t2.name === m.me ? 1 : 0; const T = m.totals[m.me], O = m.totals[m.opp]; if (!T || !O) return null; const from = addDayS(usToday(), 1); const y = yrFor(lg); const yel = {}, yil = new Set(((y && y.rows) || []).filter(r => /^IL/.test(r.slot || '')).map(r => K(r.name))); ((y && y.rows) || []).forEach(r => { yel[K(r.name)] = (r.elig || []).filter(START_SLOT); });
+    const cur = m.players.filter(p => p.type === 'cur' && p.side === side && p.bbm); const fa = {}; m.players.forEach(p => { if (p.type === 'fa' && p.side === side && p.bbm) fa[p.bbm] = p; });
+    const el = p => { const e = yel[K(p.name)] || []; return e.length ? new Set(e) : eligOf(String((M.P[p.bbm] || {}).pos || p.pos || '').toUpperCase().split(/[\s,/]+/).filter(Boolean)); };
+    const on = (p, i) => { const g = p.games[i]; return !!(g && !g.zero && !g.fin) && !yil.has(K(p.name)); }; const days = m.days.map((d, i) => [typeof d === 'string' ? d : d.date, i]).filter(x => x[0] >= from);
+    const vol = k => cur.reduce((a, p) => a + p.games.filter(g => g && g.on && !g.zero).length * (+(p.st || {})[k] || 0), 0); const V = { fga: vol('fga'), fta: vol('fta') };
+    const cats = (m.cats || []).filter(c => !(M.ctx.punt || []).includes(c) && T[c] != null && O[c] != null); const EL = new Map(cur.map(p => [p, el(p)]));
+    const calc = (add, drop) => { const a = fa[add]; if (!a || !a.st) return null; const d = drop ? cur.find(p => p.bbm === String(drop)) : null; if (drop && !d) return null; /* read before he joined your team: nothing to compare yet */ const ea = el(a); let n = 0, off = 0;
+      days.forEach(([, i]) => { const others = cur.filter(p => p !== d && on(p, i)).map(p => EL.get(p)); if (d && on(d, i) && fitsAll(others.concat([EL.get(d)]), slots)) off++; const g = a.games[i]; if (g && !g.zero && !g.fin && fitsAll(others.concat([ea]), slots)) n++; });
+      if (!n) return { n: 0, off, rows: [], score: -1e9 }; const D = k => n * (+a.st[k] || 0) - (d ? off * (+(d.st || {})[k] || 0) : 0); const rows = [], skip = [];
+      cats.forEach(c => { let to; if (c === 'fg%' || c === 'ft%') { const mk = c === 'fg%' ? 'fg' : 'ft', at = mk + 'a'; const v = V[at] + D(at); if (!(v > 0)) return; to = (T[c] * V[at] + D(mk)) / v; } else if (Number.isFinite(+a.st[c]) && a.st[c] != null) to = T[c] + D(c); else { skip.push(c); return; }
+        const s = c === 'to' ? -1 : 1; const g0 = s * (T[c] - O[c]), g1 = s * (to - O[c]); const e = /%/.test(c) ? 0.001 : 0.5; /* less than the totals' own rounding is level */ const kind = g0 <= 0 && g1 >= e ? 'won' : g0 >= 0 && g1 <= -e ? 'lost' : g0 <= 0 && g1 > g0 ? 'closer' : g0 > 0 && g1 < g0 ? 'thinner' : g0 < 0 && g1 < g0 ? 'further' : 'same';
+        const pt = kind === 'won' ? 1 : kind === 'lost' ? -1 : kind === 'closer' || kind === 'thinner' ? (g1 - g0) / Math.max(Math.abs(g0), 2 * e) : 0; rows.push({ c, me: T[c], to, opp: O[c], kind, pt }); });
+      return { n, off, rows, skip, score: rows.reduce((x, r) => x + (r.kind === 'won' || r.kind === 'lost' ? 100 : 1) * r.pt, 0) }; }; // categories turned come first, then gaps closed
+    return { m, cats, calc, fas: Object.keys(fa), gap: cats.map(c => ({ c, me: T[c], opp: O[c], behind: (c === 'to' ? O[c] - T[c] : T[c] - O[c]) < 0 })) }; }
+  // the pickups that help that matchup most, each with the streaming spot it helps most in place of (nobody with an open spot). A swap Basketball
+  // Monster says costs you Win% over the range picked is left out.
+  function weekPicks(lg, M, B, m, n = 5) { const F = weekFit(lg, M, m); if (!F || !B || !B.pool) return null; const drops = B.open ? [null] : [...(B.spots || [])]; const out = [];
+    F.fas.filter(id => B.pool.has(id) && M.P[id] && !/^(O|OUT|INJ|SUSP|NA|OFS)\b/i.test(String(M.P[id].inj || ''))).forEach(id => { let best = null; drops.forEach(d => { const v = d ? B.you(id, d) : null; if (v != null && v < 0) return; const r = F.calc(id, d); if (r && r.n && r.score > 1e-9 && (!best || r.score > best.score + 1e-9)) best = Object.assign({ id, drop: d, you: v }, r); }); if (best) out.push(best); });
+    return Object.assign(F, { picks: out.sort((a, b) => b.score - a.score || (b.you ?? -99) - (a.you ?? -99)).slice(0, n) }); }
   // his Basketball Monster values in the categories Matchup Monster has you behind in: "steals +0.8, blocks −0.2"
   const behindW = (H, cv) => H.behind.filter(c => cv[c] != null).map(c => window.STRAT.name(c) + ' ' + (cv[c] > 0 ? '+' : cv[c] < 0 ? '−' : '') + Math.abs(cv[c]).toFixed(1)).join(', ');
   // ---- trades start from Basketball Monster (7.50.0): Trade Monster's "Find Trades" list for each of your players and its Win% change
@@ -842,10 +875,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // each free agent's best drop on Find Free Agents (keeps never count): a player is "A free agent does more" only when he is
       // that free agent's best drop, and only above the bar: Basketball Monster gives Win% in whole points, so a gain that just ties
       // the bar is within its rounding (owner, 15 Dec)
-      const top = {}, topBy = {}; B.mine.forEach(x => { if (x.keep) return; (F[x.id] || []).forEach(r => { if (pool.has(r.id) && (top[r.id] == null || r.d > top[r.id])) { top[r.id] = r.d; topBy[r.id] = x.id; } }); });
+      const top = {}, topBy = {}, may = B.keep ? pairsOf(B, F, pool) : {}; Object.entries(may).forEach(([fa, L]) => L.forEach(r => { if (top[fa] == null || r.d > top[fa]) { top[fa] = r.d; topBy[fa] = r.drop; } })); const can = (fa, id) => (may[fa] || []).some(r => r.drop === id);
       const by = {}; B.mine.forEach(x => { const il = M.ilIds.has(x.id); let best = null, lead = null;
         (F[x.id] || []).forEach(r => { if (!pool.has(r.id)) return; if (!best || r.d > best.d) best = { id: r.id, d: r.d };
-          if (r.d >= top[r.id] - 1e-9 && (!lead || r.d > lead.d)) lead = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100; if (lead) lead.you = lead.d * 100;
+          if (can(r.id, x.id) && r.d >= top[r.id] - 1e-9 && (!lead || r.d > lead.d)) lead = { id: r.id, d: r.d }; }); if (best) best.you = best.d * 100; if (lead) lead.you = lead.d * 100;
         const fa = lead && !x.keep && lead.you > pbar + 1e-9 ? lead : null;
         const elsewhere = !fa && best && !x.keep && best.you >= pbar && topBy[best.id] && topBy[best.id] !== x.id ? { drop: topBy[best.id], you: top[best.id] * 100 } : null; const sell = !il && TD && TD.by[x.id] ? TD.by[x.id].ok : [];
         const mixed = (TD ? TD.pz : 'ros') !== 'ros'; const unread = !(F[x.id] || []).length && !(TD && TD.by[x.id]);
@@ -2440,7 +2473,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { gameLog, nextGames, pairTest, testPair, plainFor, pairBusy: () => pairBusy, puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { gameLog, nextGames, mmWeeks, weekFit, weekPicks, pairTest, testPair, plainFor, pairBusy: () => pairBusy, puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
     yLink, injFor, briefItems, tmDeals, finderDeals, finderNote, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab, setPa: t => { paTab = t; if (uiTab === 'players') render(); else window.SIXTH.setTab('players'); } };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };

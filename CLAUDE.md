@@ -1214,3 +1214,19 @@ Found by the research thread (F-001). Measurement only: no advice reads it.
   every 2.5 hours). Do this today says "Fill your open roster spot". `bbmFAsMore` pairs its free agents with the season's likeliest drops, never an injured player.
 - **Player card:** Recent games (with minutes, the 13th number in `pjday:`, null on days read before; those are read again) / Upcoming schedule (`nextGames`: opponents for this week and next from Matchup Monster's grid, dates only after).
 - Not yet seen live: plain adds, the Test button over a range, and minutes from Basketball Monster's per-game view. Tests: t_swap, t_gamelog, t_horizon.
+
+## Pickups and drops put right (owner, 28 Dec 2026, released as 9.20.0; supersedes "one drop for the whole list" and "the drop is a season decision" above)
+- 9.19.0 scored every free agent against one drop. Owner: not what was asked. Each free agent has his own Win% over the range picked and his own best drop again, sorted by it.
+- **Who may be a suggested drop:** your streaming spots (`SYNC.streamSpots`, one copy for the page and the sync). Healthy, unprotected players judged on their BEST Basketball Monster rank of three (rest of
+  season, last 21 days, season so far): the bottom 4, plus your recent adds in the bottom half. Never a star who's cold or was hurt. Anyone else healthy only when the free agent outranks him over the last 14 days
+  AND the rest of the season, and the gain beats the best spot's by your pickup bar (`pairsOf`, `b.behind`). Injured or protected: never. Pickups, roster labels, Do this today and the extra free agents read this rule.
+- **Who to drop has no tab on the desktop:** the side panel lists the whole roster with the Win% for the picked free agent (streaming spots first, injured greyed last), Protect beside each, "Test this move" and Add on top. Its
+  table shows only over Yahoo's limit or from a "Who to drop" link (`setPa('drop')`).
+- **For your matchup** (`weekPicks`, `weekFit`; this week / next week): Matchup Monster's projected totals with one player in and one out, plain arithmetic on its per-game numbers and the days each could start. Order: categories
+  turned your way less any given away, then the share of the gaps closed; extra in a category already won, and punted ones, count for nothing. No chances of our own. A swap that costs Win% over the range is left out.
+- **Matchup Monster scores your full lineup again:** `plan:<league>` was written only while the page was open (Mad dogs' was from 23 Dec), so benched players' games (Duncan Robinson, Isaiah Joe, Sheppard, Diabaté) were
+  missing from your projected totals and chances. The sync now works the lineup out itself (`AUTOLU.weekPlan`, the automatic lineups' rule; a day you set yourself keeps your players). Next week stays as imported from Yahoo on both sides.
+- **After an add or a drop, Yahoo copies one day's lineup over every later day.** Seen 28 Dec: Thybulle dropped and Sheppard added about 9 pm, and by the next read all six later days in both leagues had the same ten starters.
+  `track` took the copies for the owner's own change, so automatic lineups left them (Robinson and Isaiah Joe benched beside idle starters). `copied` (autolu.js): a later day with exactly the day before's starters in the same spots is
+  a copy, never yours, and is set again. A day you changed differs from the day before, so it still stands. A real choice the copy overwrote on Yahoo is gone.
+- Not yet seen live: the sync's own lineup being ticked, and copied days being set again. Tests: t_swap, t_fa_label, t_review, t_autolu_copied.

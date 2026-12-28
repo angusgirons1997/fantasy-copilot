@@ -7,7 +7,8 @@ const assert = require('assert'); const { JSDOM } = require('jsdom');
 const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
 (async () => {
   const { at, store } = fakeLeague(); const by = store['bbmfa:1'].by; const ids = Object.keys(by); const v = store['bx:1'].views.ros; const n = id => v[id].n;
-  const [good, weak, level] = ids; const X = '1104', Y = '1105';
+  const [good, level, weak] = ids.slice(-3); const X = '1104', Y = '1105';
+  // three streaming spots: only they can carry the label (owner, 28 Dec)
   // X: +3 in place of the good player, +5 in place of the weak one. Y: exactly +2 (the bar) and only for "level".
   ids.forEach(id => { by[id] = [{ id: X, d: -0.02 }, { id: Y, d: -0.04 }]; });
   by[good] = [{ id: X, d: 0.03 }, { id: Y, d: -0.04 }]; by[weak] = [{ id: X, d: 0.05 }, { id: Y, d: -0.04 }]; by[level] = [{ id: X, d: -0.02 }, { id: Y, d: 0.02 }];

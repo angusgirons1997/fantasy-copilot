@@ -17,11 +17,11 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
 (async () => {
   const base = fakeLeague().store; const lg = base.activeLeague; const F = base['bbmfa:1']; const mine = Object.keys(F.by); const star = mine[0];
   const fa0 = F.by[star][0].id, fa1 = F.by[star][1].id; const nm = id => base['bx:1'].views.ros[id].n;
-  // 1 the best player on the roster gets the best free agent over the season: he is the suggested drop (no top-half rule)
+  // 1 the best player on the roster gets the best free agent over the season: his number is there, but he is never the suggested drop (owner, 28 Dec)
   const top = s => { s['bbmfa:1'].by[star] = [{ id: fa0, d: 0.10 }].concat(s['bbmfa:1'].by[star].slice(1)); };
-  let o = await get(top, S => { const B = S.boardFor(lg); return { drop: B.list[0].drop, add: B.list[0].id, you: B.list[0].you }; });
-  assert.strictEqual(o.drop, star, 'no top-half rule: ' + JSON.stringify(o)); assert.strictEqual(o.you, 10, 'Win% points, unrounded');
-  console.log('✓ no top-half rule: the best pair names your top player as the drop (+10.0 Win%)');
+  let o = await get(top, S => { const B = S.boardFor(lg); return { drops: B.list.map(x => x.drop), you: B.you(fa0, star) }; });
+  assert.ok(o.drops.length && !o.drops.includes(star), 'a star is never suggested: ' + JSON.stringify(o)); assert.strictEqual(o.you, 10, 'Win% points, unrounded');
+  console.log('✓ your top player is never the suggested drop, whatever the number in his place; the number itself is kept (+10.0 Win%)');
   // 2 protect him: never a suggested drop, and the protection outlives the week change
   o = await get((s) => { top(s); s['sset:' + lg].protect = [nm(star)]; s['sset:' + lg].choiceWeek = '2026-11-16'; }, (S, s) => { const B = S.boardFor(lg); const D = S.dropOrder(lg, S.modelFor(lg));
     return { drop: B.list[0] && B.list[0].drop, held: D.find(d => d.id === star).held, kept: (S.S(lg).protect || []).length }; });

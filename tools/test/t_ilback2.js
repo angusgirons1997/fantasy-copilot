@@ -36,10 +36,10 @@ ok(/move Norman Powell \(O\) into an open injured-list spot/.test(s) && !/move A
 Y = { ts: Date.now(), lid: '99377', tid: '9', rows: base().map(r => r.name === 'Caleb Wilson' ? Object.assign(r, { inj: '' }) : r), il: { used: 4, max: 4 }, illegal: null };
 s = strip(card(p, 'BvB')); ok(/Caleb Wilson is healthy but still in an injured-list spot: move him to the bench/.test(s), 'healthy on the IL: off it', s);
 ok(/move Aday Mara \(O\) into an open injured-list spot/.test(s) && !/has to go/.test(s), 'his IL spot goes to Mara: no drop needed', s);
-// 5. a drop can be an injured-list player when an injured player of yours then takes his spot (the cheapest here is Powell, on the IL)
+// 5. an injured-list player is never the named drop, even when he's the cheapest and an injured player of yours could take his spot (owner, 28 Dec)
 Y = { ts: Date.now(), lid: '99377', tid: '9', rows: base().concat([row('Ty Jerome', 'BN', G)]), il: { used: 4, max: 4 }, illegal: null };
 COST['Ty Jerome'] = 4; COST['Norman Powell'] = -2; s = strip(card(p, 'BvB'));
-ok(/drop Norman Powell \(injured list\), then move Aday Mara \(O\) into his injured-list spot/.test(s), 'IL drop when an injured bench player takes his spot', s);
+ok(!/drop Norman Powell/.test(s) && /drop Stephon Castle/.test(s), 'an injured-list player is never the named drop', s);
 // 6. Yahoo says over the limit but the counts are fine: say so honestly, no guess
 Y = { ts: Date.now(), lid: '99377', tid: '9', rows: base(), il: { used: 4, max: 4 }, illegal: 'You are over the max roster size. (Error #160)' };
 s = strip(card(p, 'BvB')); ok(/counts the co-pilot read look fine/.test(s) && !/most likely/.test(s), 'unexplained Yahoo warning: honest message', s);

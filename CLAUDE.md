@@ -1188,3 +1188,29 @@ Found by the research thread (F-001). Measurement only: no advice reads it.
 - Updates: Firefox has no `runtime.requestUpdateCheck`; it looks once a day (`extensions.update.interval`, 86400) and then installs at once. The add-on can't
   ask sooner. An update restarts the add-on; the window comes back by itself if it was open.
 - Checked in real Firefox on both screens. Test: t_deskwin.
+
+## The Finder never leads with your injured star (owner, 23 Dec 2026, released as 9.19.0)
+- What happened: 21 of Mad dogs' 24 Finder swaps gave up Haliburton (injured list, back about 20 Jan) for rotation players. Basketball Monster's value takes off
+  the games he misses, so Find Trades pairs him with them, and any healthy player in his place looks like a gain (a free agent did +5.1).
+- `finderDeals` (season.js) is the one list for the Finder (phone and desktop), the Matchup page's trade line and the count in Settings. Basketball Monster's
+  numbers are unchanged; `tmDeals` still holds every swap, and a player's own sheet still shows his.
+  - Your injured-list players are left out, with "Include your injured-list players" (`S(lg).find.il`).
+  - A swap must beat his best free agent on Find Free Agents over the same range (level isn't better), compared to one decimal. Not read: nothing is
+    hidden, and the page says so. A hidden swap gives way to your next player's.
+  - "You give up the better Yahoo rank (14 for 182)" (`giveUp`, the same share as the Yahoo rank filter): information only, it never hides a swap.
+  - Giving: one of your players only (in memory).
+- Test: t_finder.
+
+## One add, one drop, a test (owner, 28 Dec 2026, released as 9.19.0)
+- What happened on Mad dogs: every suggested pickup named Jalen Smith, Banchero or Haliburton as the drop. The injured list was full with another injured player waiting,
+  which switched on a rule letting its players be drops, and over 14 days an injured player has no games to lose, so replacing him always "gained" most. With an open roster spot
+  no plain add had been scored for the range picked, so the list fell back to naming a drop.
+- **An injured player is never a suggested drop:** anyone on the injured list or with an injury tag on Yahoo (`boardKeep` `hurt`), on every page, the over-the-limit card included. Picking him by hand still works.
+- **The drop is a season decision:** one player (`dropRows` `pick`, `B.drop`): the healthy, unprotected player whose best free agent adds most over the rest of the season, whatever range is
+  picked. Who to drop and "A free agent does more" read the same list. The add follows the range picked, scored against that one drop.
+- **Free agents (desktop):** the card on top (`#swapCard`) is one Add beside one Drop with Win% over the range and over the season; the list and the roster under it change either side. "Test this move"
+  (`testPair`) asks Trade Monster about exactly that move on both periods. Unconfirmed answers are never shown as numbers.
+- **An open roster spot:** nobody is dropped. The first background task (`fap`, `bbmPlain`) asks 24 plain adds over the range picked and the rest of the season (`bbmfaP:<lid>`, this roster only,
+  every 2.5 hours). Do this today says "Fill your open roster spot". `bbmFAsMore` pairs its free agents with the season's likeliest drops, never an injured player.
+- **Player card:** Recent games (with minutes, the 13th number in `pjday:`, null on days read before; those are read again) / Upcoming schedule (`nextGames`: opponents for this week and next from Matchup Monster's grid, dates only after).
+- Not yet seen live: plain adds, the Test button over a range, and minutes from Basketball Monster's per-game view. Tests: t_swap, t_gamelog, t_horizon.

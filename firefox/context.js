@@ -318,7 +318,7 @@
     const choices = (yp.dropChoices && yp.dropChoices.length ? yp.dropChoices : []).map(y => M.ofYid(y, yp.players[y])).filter(id => id && !IL(id));
     const keep = (B && B.keep) || new Set(); const pool = choices.length ? choices : mine.filter(id => !keep.has(id));
     const ds = pool.map(id => ({ drop: id, you: B && B.you ? B.you(add, id) : null })).filter(d => d.you != null).sort((a, b) => b.you - a.you);
-    const chosen = yp.dpid && M.ofYid(yp.dpid, yp.players[yp.dpid]); const open = !!(B && B.open && !choices.length); const ask = open ? null : chosen || (ds[0] && ds[0].drop) || null;
+    const chosen = yp.dpid && M.ofYid(yp.dpid, yp.players[yp.dpid]); const open = !!(B && B.open && !choices.length); const ask = open ? null : chosen || (ds.find(d => !keep.has(d.drop)) || {}).drop || null;
     h += `<div class="pname plus">+ ${esc(p.n)}</div><div class="when">${esc(tn(p.t))} · ${gw(gl(add))}${M.hot(p.n) ? ` · <span class="plus">${esc(M.hot(p.n))}</span>` : ''}</div><div style="height:10px"></div>`;
     const rk = B && B.list ? B.list.findIndex(x => x.id === add) : -1; const rkL = rk >= 0 ? `<div class="sub hls">Number ${rk + 1} of your top ${B.list.length} free agents on the Pickups page.</div>` : '';
     if (!open && !ask) return h + `<div class="sub">Trade Monster's Find Free Agents doesn't list ${esc(sur(p.n))} for any player you'd drop (it keeps its top 20 for each). Tick a drop on Yahoo to ask Trade Monster about that swap.</div>` + joshLine(M, add) + periodEvidence(M, add);

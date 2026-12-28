@@ -17,7 +17,7 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
 (async () => {
   const base = fakeLeague().store; const lg = base.activeLeague; const F = base['bbmfa:1']; const mine = Object.keys(F.by); const star = mine[0];
   const fa0 = F.by[star][0].id, fa1 = F.by[star][1].id; const nm = id => base['bx:1'].views.ros[id].n;
-  // 1 the best player on the roster gets the best free agent pair: he is the suggested drop (no top-half rule)
+  // 1 the best player on the roster gets the best free agent over the season: he is the suggested drop (no top-half rule)
   const top = s => { s['bbmfa:1'].by[star] = [{ id: fa0, d: 0.10 }].concat(s['bbmfa:1'].by[star].slice(1)); };
   let o = await get(top, S => { const B = S.boardFor(lg); return { drop: B.list[0].drop, add: B.list[0].id, you: B.list[0].you }; });
   assert.strictEqual(o.drop, star, 'no top-half rule: ' + JSON.stringify(o)); assert.strictEqual(o.you, 10, 'Win% points, unrounded');
@@ -78,9 +78,9 @@ const get = async (mod, fn) => { const { at, store } = fakeLeague(); mod(store, 
   o = await get(s => { s['bbmfaX:1'] = { ts: Date.parse('2026-11-23T21:00:00Z'), tx: s['bbmfa:1'].tx, rows: [{ id: extraFa, drop: mine[2], d: 0.03, after: 0.5, v: null }] }; },
     S => { const M = S.modelFor(lg); return { inList: M.fa.by[mine[2]].some(r => r.id === extraFa), unc: M.fa.unconfirmed }; });
   assert.ok(!o.inList && o.unc === 1, 'unconfirmed extra row: ' + JSON.stringify(o)); console.log('✓ N06: unconfirmed Analyze Add/Drop answers are kept apart, never ranked');
-  // N01: an unread range gives Who to drop no numbers (no rest-of-season fallback)
-  o = await get(s => { s['sset:' + lg].hz = '14'; }, S => S.dropOrder(lg, S.modelFor(lg)).filter(d => d.typ != null).length);
-  assert.strictEqual(o, 0, 'Who to drop on an unread range'); console.log('✓ N01: Who to drop has no rest-of-season fallback');
+  o = await get(s => { s['sset:' + lg].hz = '14'; }, S => { const M = S.modelFor(lg), f = () => JSON.stringify(S.dropOrder(lg, M).map(d => [d.id, d.typ])); const a = f(); S.S(lg).hz = 'ros'; return [a, f()]; });
+  // owner, 28 Dec (replaces N01): letting a player go is a season decision, so the order is the rest-of-season one whatever range is picked
+  assert.ok(o[0] === o[1] && /\d/.test(o[0]), 'Who to drop is the same on every range'); console.log('✓ Who to drop is the rest-of-season order on every range');
   // N09: a missing category value is never counted as 0 in Compare punts
   o = await get(s => { const t = s['bbmstand:1'].teams.find(x => x.me) || s['bbmstand:1'].teams[0]; t.tot = Object.assign({}, t.tot); delete t.tot.b; },
     (S) => { const M = S.modelFor(lg); const V = S.strategyState(lg, M); const BB = V && S.bestBuilds(lg, M, V); if (!BB) return null; const keepB = BB.list.find(b => !b.P.length), puntB = BB.list.find(b => b.P.length === 1 && b.P[0] === 'b'); return { keep: keepB.rank, punt: puntB.rank, gaps: BB.gaps }; });

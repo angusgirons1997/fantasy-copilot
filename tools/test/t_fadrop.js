@@ -1,5 +1,5 @@
 // Free agents side panel (owner, 22 Dec 2026): your whole roster is listed as drops, each with its Win% change for the picked free
-// agent ("Not tested" without one); clicking a drop moves the category values and the Add button to it. Run: node tools/test/t_fadrop.js
+// agent ("Not tested" without one); clicking a drop moves the category values and the Add button to it (the card on top since 28 Dec). Run: node tools/test/t_fadrop.js
 'use strict';
 const assert = require('assert');
 (async () => { const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js');
@@ -10,8 +10,8 @@ const assert = require('assert');
     out.tested = b.filter(x => !/Not tested/.test(x.textContent)).length;
     const last = b[b.length - 1]; const name = M.P[last.dataset.fadrop].n; last.click(); await settle(200);
     const on = $$('[data-fadrop][aria-pressed="true"]'); out.on = on.length === 1 && on[0].dataset.fadrop === last.dataset.fadrop;
-    out.cats = ($$('aside h3').find(x => /Category values/.test(x.textContent)) || {}).textContent || '';
-    const btn = $$('aside a[data-yahoo]').pop(); out.btn = btn ? btn.textContent.trim() : ''; out.name = name; } });
+    out.cats = ($$('#swapCard h3').find(x => /Category values/.test(x.textContent)) || {}).textContent || '';
+    const btn = $$('#swapCard a[data-yahoo]').pop(); out.btn = btn ? btn.textContent.trim() : ''; out.name = name; } });
   assert.strictEqual(out.n, out.roster, 'every roster player is a drop choice');
   assert.ok(out.tested > 0, 'tested drops show their number');
   assert.ok(out.on, 'the clicked drop is the one picked');

@@ -978,15 +978,16 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return { ts: Date.now(), days, start, end, period: po ? po.period : { mode: 'range', key: String(days), start, end, asked: start }, by: out, read, coverage: { expected: mine.length, fresh: mine.length - pending.length, retained: 0, pending } }; }); }
   // every free agent scored (owner, 8 Dec: "all FAs shown are scored, more reads of BBM are fine"). Find Free Agents keeps only its top
   // 20 for each drop, and those overlap, so the next free agents in Basketball Monster's rest-of-season value order (up to 40, with games
-  // left) are asked one by one in Analyze Add/Drop, each with the drop Find Free Agents most often pairs with its own picks (never an
-  // injured-list player or one you keep). The answers are rows like Find Free Agents' own, filed under that drop (bbmfaX:<lid>).
+  // left) are asked one by one in Analyze Add/Drop, each with your likeliest drops (never an
+  // injured player or one you keep). The answers are rows like Find Free Agents' own, filed under that drop (bbmfaX:<lid>).
   const FA_MORE = 40, FA_DROPS = 3; // owner, 8 Dec: about 120 asks a sweep, every 12 hours and after a league add or drop
   async function bbmFAsMore(y0, fa, all) {
     const ros = ((all['bx:' + y0.lid] || {}).views || {}).ros || {}; const s = all['sset:' + y0.league] || {};
-    const keep = new Set((s.protect || []).map(nk)); const il = new Set(((all['yr:' + y0.lid] || {}).rows || []).filter(r => /^IL/.test(r.slot || '')).map(r => nk(r.name)));
+    const keep = new Set((s.protect || []).map(nk)); const il = new Set(((all['yr:' + y0.lid] || {}).rows || []).filter(r => r.inj || /^IL/.test(r.slot || '')).map(r => nk(r.name))); // injured players are never a drop (owner, 28 Dec)
     const ok = id => ros[id] && !keep.has(nk(ros[id].n)) && !il.has(nk(ros[id].n));
-    const best = {}; Object.entries(fa.by || {}).forEach(([drop, rows]) => { if (!ok(drop)) return; (rows || []).forEach(r => { if (!best[r.id] || r.d > best[r.id].d) best[r.id] = { drop, d: r.d }; }); });
-    const cnt = {}; Object.values(best).forEach(b => { cnt[b.drop] = (cnt[b.drop] || 0) + 1; }); const drops = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, FA_DROPS); const drop = drops[0];
+    // the players the page would drop first (season.js dropRows): the ones a free agent gains most in place of
+    const top = {}; Object.entries(fa.by || {}).forEach(([dr, rows]) => { if (ok(dr) && (rows || []).length) top[dr] = Math.max(...rows.map(r => r.d)); });
+    const drops = Object.keys(top).sort((a, b) => top[b] - top[a]).slice(0, FA_DROPS); const drop = drops[0];
     if (!drop) throw new Error('Find Free Agents has no drop to pair with');
     const listed = new Set(Object.values(fa.by || {}).flatMap(rows => (rows || []).map(r => r.id)));
     let d = await bbmOpen(TM, y0.league, 'Analyze Add/Drop more'); const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent);
@@ -1032,9 +1033,22 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       try { const d2 = await bbmGet(TM, tag + ' restore'); const back = rosBox(html(d2)); if (back && !back.hasAttribute('checked')) await bbmOpen(TM, y0.league, tag + ' restore'); }
       catch (e) { trace(tag + ' restore', false, e.message); } } }
   async function bbmAnalyzeAdd(y0, add, drop, pkey) {
-    if (pkey !== 'po') return analyzeAdd(add, drop, await bbmOpen(TM, y0.league, 'Analyze Add/Drop'), {}, rd => rosKept(rd, 'Analyze Add/Drop'), ROS());
-    const P = await poRange(y0.lid);
-    return onRange(y0, P.start, P.end, 'Analyze Add/Drop to end of playoffs', (d, dates, kept) => analyzeAdd(add, drop, d, dates, kept, P.period)); }
+    if (!pkey || pkey === 'ros') return analyzeAdd(add, drop, await bbmOpen(TM, y0.league, 'Analyze Add/Drop'), {}, rd => rosKept(rd, 'Analyze Add/Drop'), ROS());
+    const P = await rangeP(y0.lid, pkey);
+    return onRange(y0, P.start, P.end, 'Analyze Add/Drop ' + rangeW(pkey), (d, dates, kept) => analyzeAdd(add, drop, d, dates, kept, P.period)); }
+  // an open roster spot (owner, 28 Dec: the list named a drop for every free agent though none was needed): Trade Monster's plain add, nobody
+  // dropped, for the free agents its own lists name most often, on the range picked and on the rest of the season. Kept as bbmfaP:<lid>.
+  const PLAIN_N = 24;
+  const spotOpen = (y, sp) => { if (!sp || !sp.slots || sp.bench == null) return false; const rows = y.rows || [], il = rows.filter(r => /^IL/.test(r.slot || '')).length, act = rows.length - il;
+    const max = y.il && y.il.max != null ? y.il.max : sp.ilSlots || 0; const can = rows.filter(r => !/^IL/.test(r.slot || '') && !r.locked && (r.elig || []).some(e => /^IL/.test(e))).length;
+    return act - Math.min(Math.max(0, max - il), can) < sp.slots.length + sp.bench; };
+  function plainIds(by) { const c = {}; Object.values(by || {}).forEach(rows => (rows || []).forEach(r => { const x = c[r.id] = c[r.id] || { n: 0, d: 0 }; x.n++; x.d += r.d; })); return Object.keys(c).sort((a, b) => c[b].n - c[a].n || c[b].d / c[b].n - c[a].d / c[a].n).slice(0, PLAIN_N); }
+  async function bbmPlain(y0, ids, key) { const tag = 'Plain adds' + (key === 'ros' ? '' : ' ' + rangeW(key));
+    const go = async (d, dates, kept, period) => { d = await postAt(TM, d, Object.assign({ __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, dates), null, tag + ' list'); const rows = [], miss = [];
+      await each(ids, async id => { try { const r = await analyzeAdd(id, null, d, dates, kept, period); if (r.miss) miss.push(id); else rows.push(Object.assign({ id }, r)); } catch (e) { if (e.auth || e.pause) throw e; miss.push(id); } });
+      trace(tag, !miss.length, rows.length + ' of ' + ids.length + ' answered'); return { ts: Date.now(), period, rows, miss }; };
+    if (key === 'ros') return go(await bbmOpen(TM, y0.league, tag), {}, rd => rosKept(rd, tag), ROS());
+    const P = await rangeP(y0.lid, key); return onRange(y0, P.start, P.end, tag, (d, dates, kept) => go(d, dates, kept, P.period)); }
   async function analyzeAdd(add, drop, d, dates, kept, period) {
     const me = sq((d.querySelector('select[name="DD1"] option[selected]') || {}).textContent); if (!me) throw new Error("Trade Monster's page looks different (Basketball Monster may be updating)");
     if (!d.querySelector('select[name="DD0' + add + '"]')) d = await postAt(TM, d, Object.assign({ __EVENTTARGET: 'FADD', FADD: '150', DD2: '0' }, dates), null, 'Analyze Add/Drop list');
@@ -1081,12 +1095,17 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const tables = [...d.querySelectorAll('table')]; const t = tables.find(x => { const h = heads(x); return h.includes('Name') && h.includes('g') && h.includes('pts'); });
     if (!t) return tables.some(x => heads(x).includes('Name')) ? null : { by: {}, missing: [], core: true };
     const H = heads(t), ix = k => H.indexOf(k), has = k => ix(k) >= 0; const CORE = ['pts', '3', 'reb', 'ast', 'stl', 'blk', 'to'];
-    const missing = CORE.concat(['fg%', 'fga', 'ft%', 'fta']).filter(k => !has(k)); const by = {};
+    const missing = CORE.concat(['fg%', 'fga', 'ft%', 'fta']).filter(k => !has(k)); const by = {}; const iMin = ['min', 'm', 'mins', 'mp'].find(has); // minutes: the 13th number, only when the page has them
     [...t.querySelectorAll('tr')].slice(1).forEach(r => { const c = [...r.children]; const v = k => has(k) && c[ix(k)] ? num(c[ix(k)].textContent.trim()) : null; const cell = c[ix('Name')]; if (!cell) return;
       const a = cell.querySelector('a[href*="layerinfo" i]'); const n = ((a || cell).textContent || '').trim().replace(/\s{2,}\S.*$/, ''); const g = v('g'); if (!n || n === 'Name' || !g) return;
       const made = (pct, att, own) => has(pct) && has(att) ? Math.round(v(pct) * v(att)) : has(own) ? v(own) : null;
-      by[n] = [g, v('pts'), v('3'), v('reb'), v('ast'), v('stl'), v('blk'), made('fg%', 'fga', 'fg'), v('fga'), made('ft%', 'fta', 'ft'), v('fta'), v('to')]; });
+      by[n] = [g, v('pts'), v('3'), v('reb'), v('ast'), v('stl'), v('blk'), made('fg%', 'fga', 'fg'), v('fga'), made('ft%', 'fta', 'ft'), v('fta'), v('to')]; if (iMin) by[n].push(v(iMin)); });
     return { by, missing, core: CORE.every(has) }; }
+  // minutes from the same page's per-game view (m/g): on a single day that is the game's own minutes
+  function minuteTable(d) { const heads = t => { const r = t.querySelector('tr'); return r ? [...r.children].map(c => c.textContent.trim()) : []; }; const out = {};
+    const t = [...d.querySelectorAll('table')].find(x => { const h = heads(x); return h.includes('Name') && h.includes('m/g'); }); if (!t) return out; const H = heads(t), iN = H.indexOf('Name'), iM = H.indexOf('m/g');
+    [...t.querySelectorAll('tr')].slice(1).forEach(r => { const c = r.children[iN]; if (!c || !r.children[iM]) return; const a = c.querySelector('a[href*="layerinfo" i]'); const n = ((a || c).textContent || '').trim().replace(/\s{2,}\S.*$/, ''), m = parseFloat(r.children[iM].textContent); if (n && n !== 'Name' && Number.isFinite(m)) out[n] = m; });
+    return out; }
   async function bbmRange(start, end) { let d = html(await bbmGet(RANK, 'Player rankings open'));
     const now = x => ({ DateFilterControl: val(x, 'DateFilterControl'), PlayerFilterControl: val(x, 'PlayerFilterControl'), StatDisplayType: val(x, 'StatDisplayType'), DataSetControl: val(x, 'DataSetControl'), s: val(x, 'DateFilterControlSTART'), e: val(x, 'DateFilterControlEND') });
     const o1 = d.querySelector('[name=DataSetControl] option'), cur = o1 ? o1.getAttribute('value') : null; const orig = now(d), home = val(d, 'pageTitleRowLeague'); let out = null, why = '';
@@ -1112,6 +1131,10 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
                 if (u && u.core && Object.keys(u.by).length && u.missing.length < t.missing.length) t = u; } finally { d = await back(d, his); } }
             catch (e) { if (e.auth) throw e; tried.push(e.message); } if (!t.missing.length) break; }
           trace('Player rankings another league', !t.missing.length, tried.join(' | ')); }
+        // a day's minutes (owner, 28 Dec), when the totals don't show them; never stops the results themselves
+        if (t && t.core && start === end && Object.keys(t.by).length && Object.values(t.by).every(r => r[12] == null)) try { d = await set(d, 'StatDisplayType', 'PerGame', 'Player rankings minutes');
+          const ok = val(d, 'StatDisplayType') === 'PerGame' && val(d, 'DateFilterControlSTART') === start && val(d, 'DateFilterControlEND') === end; const mt = ok ? minuteTable(d) : {}; Object.keys(t.by).forEach(n => { if (mt[n] != null) t.by[n][12] = mt[n]; });
+          trace('Player rankings minutes ' + start, Object.keys(mt).length > 0, Object.keys(mt).length + ' players'); } catch (e) { if (e.auth || e.pause) throw e; trace('Player rankings minutes ' + start, false, e.message); }
         if (t && t.core) { out = { by: t.by, missing: t.missing }; if (t.missing.length) trace('Player rankings columns', true, 'not shown for any of your leagues: ' + t.missing.join(', ')); }
         else why = t ? 'columns missing: ' + t.missing.join(', ') : 'no table'; }
       else why = 'the page did not keep the dates';
@@ -1151,8 +1174,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function dueDays(days, tries, now) { return days.filter(d => now - (tries[d] || 0) > RETRY).sort((a, b) => (tries[a] || 0) - (tries[b] || 0) || (a < b ? 1 : -1)); }
   // results already kept that lack a column (free throw attempts): read again up to 5 times, never replaced by a worse read
   const lacks = v => { const L = Object.values((v && v.by) || {}); return L.length ? [8, 10].filter(i => L.every(r => r[i] == null)).length : 0; };
-  const redo = v => !!v && lacks(v) > 0 && (v.again || 0) < 5;
-  const better = (old, r, extra, early) => { const v = Object.assign({ ts: Date.now() }, extra, { by: r.by }); if (!old) return v; return (early ? lacks(v) <= lacks(old) : lacks(v) < lacks(old)) && Object.keys(v.by).length >= Object.keys(old.by || {}).length * 0.9 ? v : Object.assign({}, old, { again: (old.again || 0) + 1 }); };
+  const thin = v => { const L = Object.values((v && v.by) || {}); return lacks(v) + (L.length && !v.start && L.every(r => r[12] == null) ? 1 : 0); }; // and a day's minutes (28 Dec): days kept before are read again for them
+  const redo = v => !!v && thin(v) > 0 && (v.again || 0) < 5;
+  const better = (old, r, extra, early) => { const v = Object.assign({ ts: Date.now() }, extra, { by: r.by }); if (!old) return v; return (early ? thin(v) <= thin(old) : thin(v) < thin(old)) && Object.keys(v.by).length >= Object.keys(old.by || {}).length * 0.9 ? v : Object.assign({}, old, { again: (old.again || 0) + 1 }); };
   // Yahoo moves on to the next day at about 3 am New York time and then no longer shows the old day's lineup in a form that can be read (22 Dec:
   // nothing had been saved since the wait until 4 am came in on 16 Dec). So the last copy taken before that is the finished lineup, once it can't
   // change any more: taken after midnight, every game of your players over, and every starter with a game locked.
@@ -1396,7 +1420,14 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           const due = RANGES.filter(k => { const o = PH[k]; if (!o) return true; const at = o.attempted || o.ts || 0; if (tradesDue(o, at)) return true; const p = o.period; return !!p && ((k === 'po' ? !!poEndT && p.end !== poEndT : p.start !== usToday()) && Date.now() - at >= 600e3); })
             .sort((a, b) => (b === pick) - (a === pick) || ((PH[a] || {}).attempted || 0) - ((PH[b] || {}).attempted || 0));
           const moved = due.filter(k => PH[k] && listDue(PH[k], mySig)); return moved.length ? moved : due.slice(0, 2); };
+        // an open spot: due when it opens, when the range picked changes, or every 2.5 hours
+        const plDue = A => { const Y = A['yr:' + y.lid] || y; if (!spotOpen(Y, A['ysetp:' + y.lid]) || !(A['bbmfa:' + y.lid] || {}).by) return []; const X = A['bbmfaP:' + y.lid] || {}, hz = String((A['sset:' + y.league] || {}).hz || 'ros'); const by = X.sig === mySig ? X.by || {} : {};
+          return [...new Set([RANGES.includes(hz) ? hz : 'ros', 'ros'])].filter(k => { const o = by[k]; return !o || Date.now() - o.ts >= (o.err ? 30 * 60e3 : FA_AGE); }); };
         const tasks = [
+          { pri: 0, key: 'fap', label: 'Your open spot', due: async A => plDue(A).length > 0,
+            run: async A => { const pk = 'bbmfaP:' + y.lid; for (const k of plDue(A)) { let r; try { log('open roster spot'); const L = k === 'ros' ? A['bbmfa:' + y.lid] : ((A['bbmfaH:' + y.lid] || {})[k] || {}); const ids = plainIds(L.by && Object.keys(L.by).length ? L.by : A['bbmfa:' + y.lid].by); r = await bbmPlain(y, ids, k); if (!r.rows.length) r.err = 'no answers'; }
+              catch (e) { halt(e); trace('Plain adds', false, e.message); r = { ts: Date.now(), rows: [], err: e.message }; }
+              const cur = (await ST().get(pk))[pk] || {}; await put({ [pk]: { sig: mySig, by: Object.assign({}, cur.sig === mySig ? cur.by : {}, { [k]: r }) } }); } } },
           // free agents every 2.5 hours, and straight after any add or drop in the league (the newest Yahoo transaction changed) or any
           // change to your own roster (a trade)
           { pri: 1, key: 'fa', label: 'Free agents', due: async A => { const f = await faDue(A); return !!(f.full || f.retry); },
@@ -1645,5 +1676,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

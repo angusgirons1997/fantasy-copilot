@@ -59,8 +59,8 @@ function extract(all) {
       push({ type: 'lineup', lid: m[1], key: date, source: 'yahoo-team-page', observedAt: d.ts || null, effectiveAt: date,
         completeness: d.final ? 'complete' : 'partial', reason: d.final ? null : 'not-final', payload: { date, final: !!d.final, rows: d.rows.map(luRow), empty: d.empty || [] } }); });
     // one day's actual player totals (Basketball Monster player rankings for that date, all players): a no-game player is absent
-    else if ((m = k.match(/^pjday:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'daystats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { date: m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to' } });
-    else if ((m = k.match(/^pjact:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'weekstats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { start: v.start || m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to' } });
+    else if ((m = k.match(/^pjday:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'daystats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { date: m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to,min' } });
+    else if ((m = k.match(/^pjact:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'weekstats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { start: v.start || m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to,min' } });
     // a completed (or in-progress) Yahoo matchup period: every team's official category totals
     else if ((m = k.match(/^lgweek:(\d+):(\d+)$/)) && v.teams) { const done = Object.values(v.teams).every(t => t && t.games && t.games.remaining === 0);
       push({ type: 'matchup', lid: m[1], key: m[2], source: 'yahoo-matchup-pages', observedAt: v.ts || null, completeness: done ? 'complete' : 'partial', reason: done ? null : 'games-remaining',

@@ -18,7 +18,7 @@ const assert = require('assert');
     $('#dnav [data-dtab="week"]').click(); await settle(400);
     const slate = () => T(($$('#out section').find(x => /slate/.test(x.textContent)) || {}).textContent);
     out.s0 = slate(); const nx = $('#out [data-slate]:not([disabled])[aria-label="Day after"]'); if (nx) { nx.click(); await settle(300); out.s1 = slate(); }
-    const pc = $('#out [data-pc]'); if (pc) { pc.click(); await settle(200); out.tabs = $$('#dsheet [data-cw]').map(b => b.dataset.cw);
+    $('#out [data-slate]:not([disabled])[aria-label="Day before"]').click(); await settle(300); const pc = $('#out [data-pc]'); if (pc) { pc.click(); await settle(200); out.tabs = $$('#dsheet [data-cw]').map(b => b.dataset.cw);
       const b = $('#dsheet [data-cw="l21"]'); if (b) { b.click(); await settle(100); out.l21 = T($('#dsheet').textContent); } $('#dsheet [data-pcclose]:not(.dback)').click(); }
     $('#dnav [data-dtab="tx"]').click(); await settle(400); out.navs = $$('#dnav [data-dtab]').map(b => b.dataset.dtab); out.fa = $$('#out tr[data-dsel="fa"]').length; out.sorted = $$('#out [data-fasort]').map(b => b.dataset.fasort); out.lists = $$('#out table').length;
     out.gms = {}; for (const h of ['7', 'ros']) { const b = $('#out [data-hz="' + h + '"]'); if (b) { b.click(); await settle(300); } const tr = $('#out tr[data-dsel="fa"]'); out.gms[h] = tr ? +tr.children[3].textContent : null; }

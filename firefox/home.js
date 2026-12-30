@@ -7,7 +7,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const SND = window.SND || { on: () => false, unlock() {}, at() {} }; const secs = el => parseFloat(getComputedStyle(el).animationDuration) || 0;
   ['touchend', 'pointerdown'].forEach(ev => addEventListener(ev, () => SND.unlock(), { capture: true, passive: true }));
   const court = document.querySelector('.lcourt path'); if (court) court.addEventListener('animationstart', () => { const d = secs(court); SND.at('squeak', 0.05, 900); SND.at('squeak', d * 0.42, 1180); SND.at('squeak', d * 0.78, 1020); });
-  const ball = document.querySelector('.ball'); if (ball) ball.addEventListener('animationstart', e => { if (e.target !== ball) return; const d = secs(ball); SND.at('bounce', d * 0.55, 1); SND.at('bounce', d * 0.85, 0.45); }); // the drop keyframes land at 55% and 85%
+  const ball = document.querySelector('.sball'); if (ball) ball.addEventListener('animationstart', e => { if (e.target !== ball) return; const d = secs(ball); SND.at('bounce', d * 0.55, 1); SND.at('bounce', d * 0.85, 0.45); }); // the drop keyframes land at 55% and 85%
   const go = (mode, page) => browser.storage.local.set({ uiMode: mode }).then(() => { location.href = page; });
   // Let's play: the swish, then on to the page once it's been heard
   const swish = () => SND.at('swish', 0.02);
@@ -25,7 +25,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const live = pc && last && Date.now() - last < 40 * 60e3 && sy.every(s => s.ok);
     setTimeout(() => { set(1); bar.classList.add(live ? 'live' : 'stale');
       setTimeout(() => {
-        $('stT').innerHTML = `<i class="dot ${live ? 'd-good' : 'd-warn'}"></i>${live ? 'Live' : !pc ? "Can't reach the PC" : 'Catching up'}`;
+        $('stT').innerHTML = `<i class="sdot${live ? '' : ' late'}" aria-hidden="true"></i>${live ? 'Live' : !pc ? "Can't reach the PC" : 'Catching up'}`;
         $('stN').textContent = !pc ? 'showing the last copy' : last ? 'updated ' + ago(last) : 'not synced yet';
         SND.at('whistle', 0); }, 600); }, 1600); // the whistle as the bar lands full
     if (all.mdfLive && all.mdfLive.ts) $('sDraft').textContent = 'Last draft room seen ' + ago(all.mdfLive.ts);

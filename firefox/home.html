@@ -1,66 +1,41 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Sixth Man</title>
-<link rel="stylesheet" href="theme.css"><style>
-/* the Sixth Man landing page (7.54.0): replaces the Draft / In season menu. The full animation plays on every open
-   (8.4.1: the quicker repeat version is gone, the owner wants the sequence every time), none with reduced motion. */
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="design.css"><style>
+/* the Sixth Man landing page, as the owner's Claude Design package (31 Dec): one 420 px column, the drawn logo, Inter only. The full opening
+   animation and its sounds play on every open (8.4.1), none with reduced motion; the court lines fade once they are drawn, as the design has none.
+   Colours are design.css's; dark follows Firefox, like the panel it opens. */
+@media (prefers-color-scheme:dark){:root{--x-page:#080E18;--x-card:#111C2D;--x-soft:#19283F;--x-line:#24354F;--x-text:#F5F1EA;--x-text-2:#D3D9E2;--x-text-quiet:#9AA5B8;--x-orange-text:#F26414;--x-good-fill:#3DD68C;--x-hover-brightness:1.12}}
 html,body{height:100%}
-body{--k:1}
-.land{position:relative;min-height:100%;display:flex;flex-direction:column;align-items:center;padding:calc(clamp(40px,9vh,96px) + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));gap:14px;overflow:hidden}
-.lcourt{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.lcourt path,.lcourt circle{fill:none;stroke:var(--court);stroke-opacity:var(--court-o);stroke-width:2;stroke-dasharray:900;animation:draw calc(1.6s*var(--k)) cubic-bezier(.6,0,.2,1) calc(.1s*var(--k)) both}
-.ballw{position:relative;animation:float 3.2s ease-in-out calc(2.4s*var(--k)) infinite}
-.ball{transform-origin:60px 114px;animation:drop calc(1.1s*var(--k)) cubic-bezier(.3,0,.3,1) calc(.25s*var(--k)) both}
-.seam{stroke-dasharray:90;animation:seam calc(.5s*var(--k)) ease-out calc(1.15s*var(--k)) both}
+body{--k:1;margin:0;background:var(--x-page);color:var(--x-text);font:var(--x-weight-regular) var(--x-text-body)/20px var(--x-font);letter-spacing:0}
+.land{position:relative;box-sizing:border-box;min-height:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;align-items:center;padding:calc(clamp(32px,8vh,72px) + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))}
+.lcourt{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;animation:gone calc(.8s*var(--k)) ease-out calc(2.6s*var(--k)) both}.lcourt path,.lcourt circle{fill:none;stroke:var(--court);stroke-opacity:var(--court-o);stroke-width:2;stroke-dasharray:900;animation:draw calc(1.6s*var(--k)) cubic-bezier(.6,0,.2,1) calc(.1s*var(--k)) both}
+.logo{position:relative;margin:0;display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,36px)}.logo svg{display:block}
+.lball{animation:float 3.2s ease-in-out calc(2.4s*var(--k)) infinite}
+.sball{display:block;width:min(216px,24vh);aspect-ratio:1;transform-origin:50% 100%;animation:drop calc(1.1s*var(--k)) cubic-bezier(.3,0,.3,1) calc(.25s*var(--k)) both}.sball svg{width:100%;height:100%;overflow:visible}
 .six{transform-box:fill-box;transform-origin:center;animation:pop calc(.45s*var(--k)) cubic-bezier(.2,.8,.3,1.2) calc(1.4s*var(--k)) both}
-.wm{margin:0;display:flex;flex-direction:column;align-items:center;font:800 clamp(56px,18vw,76px)/.88 var(--wordmark);letter-spacing:1px;text-transform:uppercase}
-.wm span{animation:up calc(.6s*var(--k)) cubic-bezier(.2,.8,.2,1) calc(1.6s*var(--k)) both}.wm span+span{color:var(--brand-text);animation-delay:calc(1.75s*var(--k))}
-.tag{margin:0;font:600 15px/1.3 var(--wordmark);letter-spacing:3px;text-transform:uppercase;color:var(--mute);text-align:center;white-space:nowrap;animation:up calc(.6s*var(--k)) ease-out calc(2s*var(--k)) both}
-.lstat{position:relative;width:100%;max-width:360px;margin-top:14px;padding:16px;border-radius:var(--r);background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;animation:up calc(.6s*var(--k)) ease-out calc(2.3s*var(--k)) both}
-.lstat .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.lstat .hd b{font-size:13px}.lstat .hd span{font-size:12px;color:var(--mute)}
-.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}.bar i{display:block;height:8px;width:100%;border-radius:4px;background:var(--brand-orange);transform-origin:left;transform:scaleX(var(--p,0));transition:transform .6s cubic-bezier(.4,0,.2,1),background-color .3s}.bar.live i{background:var(--good)}.bar.stale i{background:var(--warn)}
-.lstat .hd b{display:flex;align-items:center;gap:8px}.lstat .hd b .dot{margin:0}
-.bar.run i{width:40%;animation:sweep 1.4s ease-in-out infinite}
-.lg{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;opacity:0;animation:up calc(.4s*var(--k)) ease-out both}
-.lg small{display:block;font-size:12px;color:var(--mute)}
-.lg .ok,.lg .no{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;animation:tick calc(.3s*var(--k)) ease-out both}.lg .ok{background:var(--good)}.lg .no{background:var(--warn)}
-.lcta{position:relative;width:100%;max-width:360px;margin-top:auto;padding-top:18px;display:flex;flex-direction:column;align-items:center;gap:8px;animation:up calc(.6s*var(--k)) cubic-bezier(.2,.8,.2,1) calc(3.4s*var(--k)) both}
-.go{width:100%;min-height:56px;display:flex;align-items:center;justify-content:center;padding:4px 24px 0;border:0;border-radius:28px;background:var(--brand-orange);color:var(--brand-navy);font:800 22px/1 var(--wordmark);letter-spacing:2px;text-transform:uppercase;transition:transform .15s ease,filter .15s ease}
-@supports (text-box:trim-both cap alphabetic){.go{padding-top:0;text-box:trim-both cap alphabetic}}
-.go:hover{transform:translateY(-1px);filter:brightness(1.06)}.go:active{transform:translateY(1px) scale(.99)}.go:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
-.draft{min-height:44px;border:0;background:none;color:var(--mute);font-size:12px;text-decoration:underline;text-underline-offset:3px}.draft:hover{color:var(--link)}
-
-.lcta small{font-size:12px;color:var(--mute);text-align:center}
+.wm path{animation:up calc(.6s*var(--k)) cubic-bezier(.2,.8,.2,1) calc(1.6s*var(--k)) both}.wm path+path{animation-delay:calc(1.75s*var(--k))}.wm{overflow:visible}
+.tag{position:relative;margin:16px 0 0;font-size:var(--x-text-heading);line-height:24px;color:var(--x-text-2);text-align:center;animation:up calc(.6s*var(--k)) ease-out calc(2s*var(--k)) both}
+.lstat{position:relative;box-sizing:border-box;width:100%;margin-top:clamp(28px,6.2vh,56px);padding:16px 20px 20px;border:var(--x-border);border-radius:var(--x-radius-card);background:var(--x-card);animation:up calc(.6s*var(--k)) ease-out calc(2.3s*var(--k)) both}
+.lstat .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.lstat .hd b{display:inline-flex;align-items:center;gap:8px;font:var(--x-weight-semibold) var(--x-text-heading)/20px var(--x-font)}.lstat .hd span{font-size:var(--x-text-detail);line-height:18px;color:var(--x-text-quiet)}
+.sdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--x-good-fill)}.sdot.late{background:var(--x-orange)}
+.bar{height:8px;border-radius:4px;background:var(--x-soft);overflow:hidden}.bar i{display:block;height:8px;border-radius:4px;background:var(--x-good-fill);transform-origin:left;transform:scaleX(var(--p,0));transition:transform .6s cubic-bezier(.4,0,.2,1),background-color .3s}.bar.stale i{background:var(--x-orange)}
+.lcta{position:relative;width:100%;margin-top:auto;padding-top:24px;display:flex;flex-direction:column;gap:12px;animation:up calc(.6s*var(--k)) cubic-bezier(.2,.8,.2,1) calc(3.4s*var(--k)) both}
+.lcta button{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 20px;border:0;border-radius:var(--x-radius-pill);background:var(--x-soft);color:var(--x-text);font:var(--x-weight-semibold) var(--x-text-body)/20px var(--x-font);letter-spacing:0;cursor:pointer}.lcta .go{min-height:56px;background:var(--x-orange);color:var(--x-on-orange);font-size:var(--x-text-big-button)}
+.lcta button:hover{filter:brightness(var(--x-hover-brightness))}.lcta button:focus-visible{outline:2px solid var(--x-orange-text);outline-offset:2px}
+.lcta small{font-size:var(--x-text-detail);line-height:18px;color:var(--x-text-quiet);text-align:center}.lcta small:empty{display:none}
+@keyframes gone{from{opacity:1}to{opacity:0}}
 @keyframes draw{from{stroke-dashoffset:900}to{stroke-dashoffset:0}}
-@keyframes drop{0%{transform:translateY(-320px)}55%{transform:translateY(0) scale(1.06,.9)}70%{transform:translateY(-34px) scale(.97,1.03)}85%{transform:translateY(0) scale(1.02,.97)}100%{transform:none}}
-@keyframes seam{from{stroke-dashoffset:90}to{stroke-dashoffset:0}}
+@keyframes drop{0%{transform:translateY(-520px)}55%{transform:translateY(0) scale(1.06,.9)}70%{transform:translateY(-34px) scale(.97,1.03)}85%{transform:translateY(0) scale(1.02,.97)}100%{transform:none}}
 @keyframes pop{0%{opacity:0;transform:scale(.4)}70%{opacity:1;transform:scale(1.12)}100%{opacity:1;transform:scale(1)}}
 @keyframes up{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
-@keyframes sweep{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 @keyframes float{0%,100%{transform:none}50%{transform:translateY(-6px)}}
-@keyframes tick{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.land *,.land *::before{animation:none!important;opacity:1!important}}
-
-/* Stitch 2.1.0 landing (owner, 7 Dec: appearance exactly as the upload) */
-body{background-color:var(--bg);background-image:var(--page);background-attachment:fixed}
-.ballw{display:grid;place-items:center;width:96px;height:96px;margin-bottom:6px;border-radius:50%;background:var(--lens);box-shadow:0 0 48px rgba(242,100,20,.28),inset 0 0 0 .5px rgba(255,255,255,.5)}
-.wm{font-size:clamp(52px,16vw,62px);line-height:.92;margin-top:22px}.ballw svg{width:64px;height:64px}
-.wm span:first-child{color:var(--ink)}
-.tag{font:600 13px/1.3 var(--body);letter-spacing:2px;color:var(--ink2);margin-top:2px}
-.lstat{margin-top:auto;padding:20px 24px;border-radius:24px;background:var(--glass);box-shadow:var(--glass-glow);backdrop-filter:blur(var(--blur-g,2.5px)) saturate(155%)}
-.lstat .hd b{font:600 17px/1.2 var(--body);color:var(--ink)}.lstat .hd span{font:400 15px/1.2 var(--body);color:var(--ink2)}
-.bar{height:12px;border-radius:6px}.bar i{height:12px;border-radius:6px;background:var(--accent)}
-.lcta{margin-top:auto;gap:14px}
-.go{min-height:64px;border-radius:32px;background:var(--accent);color:#050505;font-size:30px;letter-spacing:1px;box-shadow:0 0 28px rgba(242,100,20,.45)}
-.draft{min-height:56px;padding:0 24px;border-radius:999px;background:var(--lens);box-shadow:var(--lens-glow);color:var(--ink);font:600 17px/1 var(--body);text-decoration:none}.draft:hover{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.land *,.land *::before{animation:none!important;opacity:1!important}.land .lcourt{display:none}.bar i{transition:none}}
 </style></head>
 <body><main class="land">
 <svg class="lcourt" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M26 0V128C60 200 120 236 195 236S330 200 364 128V0"/><path d="M148 0V148H242V0"/><path d="M148 148C148 210 242 210 242 148"/><path d="M0 422H390"/><circle cx="195" cy="422" r="47"/><path d="M26 844V716C60 644 120 608 195 608S330 644 364 716V844"/><path d="M148 844V696H242V844"/><path d="M148 696C148 634 242 634 242 696"/></svg>
-<div class="ballw"><svg width="128" height="128" viewBox="0 0 120 120" role="img" aria-label="Sixth Man"><g class="ball">
-<circle cx="60" cy="60" r="54" fill="#F26B1D"/>
-<path class="seam" d="M22 24C35 45 35 75 22 96" fill="none" stroke="#0E1A2B" stroke-width="5" stroke-linecap="round"/>
-<path class="seam" d="M98 24C85 45 85 75 98 96" fill="none" stroke="#0E1A2B" stroke-width="5" stroke-linecap="round"/>
-<text class="six" x="60" y="85" text-anchor="middle" font-family="Graduate" font-size="74" fill="#0E1A2B">6</text></g></svg></div>
-<h1 class="wm"><span>Sixth</span><span>Man</span></h1>
+<h1 class="logo" aria-label="Sixth Man"><span class="lball" aria-hidden="true"><span class="sball"><svg viewBox="0 0 100 100"><path fill="#F26414" d="M15.15 14.14A48.49 48.49 0 0 1 24.45 25.66L37.61 12.5L48.01 12.5L48.01 0.04A50 50 0 0 0 15.15 14.14ZM51.99 0.04L51.99 12.5L62.39 12.5L75.55 25.66A48.49 48.49 0 0 1 84.85 14.14A50 50 0 0 0 51.99 0.04ZM0.04 48.01L22.81 48.01L22.81 31.14A44.51 44.51 0 0 0 12.4 17.04A50 50 0 0 0 0.04 48.01ZM87.6 17.04A44.51 44.51 0 0 0 77.19 31.14L77.19 48.01L99.96 48.01A50 50 0 0 0 87.6 17.04ZM12.4 82.96A44.51 44.51 0 0 0 22.81 68.86L22.81 51.99L0.04 51.99A50 50 0 0 0 12.4 82.96ZM99.96 51.99L77.19 51.99L77.19 68.86A44.51 44.51 0 0 0 87.6 82.96A50 50 0 0 0 99.96 51.99ZM48.01 99.96L48.01 87.5L37.61 87.5L24.45 74.34A48.49 48.49 0 0 1 15.15 85.86A50 50 0 0 0 48.01 99.96ZM84.85 85.86A48.49 48.49 0 0 1 75.55 74.34L62.39 87.5L51.99 87.5L51.99 99.96A50 50 0 0 0 84.85 85.86Z"/><path class="six" fill="currentColor" d="M73.2 28.95L60.74 16.49L39.26 16.49L26.8 28.95L26.8 71.05L39.26 83.51L60.74 83.51L73.2 71.05L73.2 54.81L63.23 44.84L40.12 44.84L40.12 35.25L45.56 29.81L54.44 29.81L59.88 35.25L59.88 35.26L73.2 35.26ZM40.12 62.75L45.51 57.36L54.49 57.36L59.88 62.75L59.88 64.8L54.49 70.19L45.51 70.19L40.12 64.8Z"/></svg></span></span>
+<svg class="wm" width="240" height="38.4" viewBox="0 0 625.5 100" aria-hidden="true"><path fill="currentColor" d="M68 17L51 0L17 0L0 17L0 43.58L17 60.58L40.36 60.58L45.5 65.71L45.5 72.36L40.36 77.5L27.64 77.5L22.5 72.36L22.5 67.5L0 67.5L0 83L17 100L51 100L68 83L68 56.42L51 39.42L27.64 39.42L22.5 34.29L22.5 27.64L27.64 22.5L40.36 22.5L45.5 27.64L45.5 32.5L68 32.5ZM102.5 0L102.5 100L80 100L80 0ZM138.6 0L112.5 0L136.45 50L112.5 100L138.6 100L149.5 77.24L160.4 100L186.5 100L162.55 50L186.5 0L160.4 0L149.5 22.76ZM255.5 22.5L255.5 0L193.5 0L193.5 22.5L213.25 22.5L213.25 100L235.75 100L235.75 22.5ZM288 0L265.5 0L265.5 100L288 100L288 60.35L311 60.35L311 100L333.5 100L333.5 0L311 0L311 39.65L288 39.65Z"/><path fill="#F26414" d="M392 0L369.5 0L369.5 100L392 100L392 44.35L406.02 72L424.98 72L439 44.35L439 100L461.5 100L461.5 0L438.55 0L415.5 51.03L392.45 0ZM472.5 20L472.5 100L495 100L495 72.25L520 72.25L520 100L542.5 100L542.5 20L522.5 0L492.5 0ZM520 30.64L520 52L495 52L495 30.64L503.14 22.5L511.86 22.5ZM553.5 100L576 100L576 45.45L603 100L625.5 100L625.5 0L603 0L603 54.55L576 0L553.5 0Z"/></svg></h1>
 <p class="tag">Your fantasy basketball co-pilot</p>
-<section class="lstat" aria-live="polite"><div class="hd"><b id="stT">Connecting</b><span id="stN"></span></div><div class="bar" id="stBar"><i></i></div></section>
-<div class="lcta"><button class="go" id="mSeason">Let&rsquo;s play</button><small id="sSeason"></small><button class="draft" id="mDraft">Draft room helper</button><small id="sDraft"></small></div>
+<section class="lstat" aria-live="polite" aria-label="Status"><div class="hd"><b id="stT">Connecting</b><span id="stN"></span></div><div class="bar" id="stBar"><i></i></div></section>
+<div class="lcta"><button type="button" class="go" id="mSeason">Let’s play</button><small id="sSeason"></small><button type="button" id="mDraft">Draft room helper</button><small id="sDraft"></small></div>
 </main><script src="sound.js"></script><script src="home.js"></script></body></html>

@@ -655,29 +655,21 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     trace('NBA schedule read', Object.keys(by).length >= 30, Object.keys(by).length + ' teams, ' + (by.LAL || []).length + ' Lakers games'); return { ts: Date.now(), by };
   }
   // ---------- BBM player news (injury status + notes); public page, merged into a rolling 14-day store ----------
-  async function bbmNews(prev) {
-    const d = html(await req('https://basketballmonster.com/playernews.aspx', null, 'BBM player news')); const now = Date.now(); const items = [];
-    const links = [...d.querySelectorAll('a[href]')].filter(a => /playerinfo\.aspx\?i=\d+/i.test(a.getAttribute('href') || ''));
-    links.forEach(a => {
-      const id = (a.getAttribute('href').match(/i=(\d+)/i) || [])[1];
-      // the news block: the nearest ancestor that holds this player link only, plus an age like 7.3h / 1.3d
-      let el = a.parentElement, blk = null;
-      for (let i = 0; i < 8 && el && el !== d.body; i++, el = el.parentElement) { const n = [...el.querySelectorAll('a[href]')].filter(x => /playerinfo\.aspx/i.test(x.getAttribute('href') || '')).length; if (n > 1) break; if (/\b\d+(?:\.\d+)?\s*[mhd]\b/.test(el.textContent || '')) blk = el; }
-      if (!blk) return;
-      const leaves = [...blk.querySelectorAll('*')].filter(e => !e.children.length).map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-      const ageL = leaves.find(x => /^\d+(?:\.\d+)?\s*[mhd]$/.test(x)) || ((blk.textContent || '').match(/\b(\d+(?:\.\d+)?\s*[mhd])\b/) || [])[1] || '';
-      const am = ageL.match(/(\d+(?:\.\d+)?)\s*([mhd])/); const ageH = am ? +am[1] * ({ m: 1 / 60, h: 1, d: 24 }[am[2]]) : null;
-      const ST_RE = /^(OUT FOR SEASON|OUT INDEFINITELY|OUT|DOUBTFUL|QUESTIONABLE|PROBABLE|GTD|DAY-TO-DAY|SUSPENDED|NOTE|ACTIVE|AVAILABLE)$/i;
-      const status = (leaves.find(x => ST_RE.test(x) && x === x.toUpperCase()) || leaves.find(x => ST_RE.test(x)) || '').toUpperCase();
-      const hl = leaves.find(x => /^[A-Za-z -]+ - [A-Za-z]+ - .{0,40}$/.test(x)); const hp = hl ? hl.split(' - ') : [];
-      const name = (a.textContent || '').trim();
-      const text = leaves.filter(x => x.length > 25 && x !== hl && x.indexOf(name) !== 0 && !/^https?:/.test(x)).sort((x, y) => y.length - x.length)[0] || '';
-      items.push({ bbm: id, name, status, cat: hp[1] || '', detail: (hp[2] || '').trim(), text, publishedAt: ageH != null ? Math.round(now - ageH * 3600e3) : null,
-        ts: ageH != null ? Math.round(now - ageH * 3600e3) : now });
-    });
-    const seen = new Set(); const merged = items.concat((prev && prev.items) || []).filter(x => now - x.ts < 14 * 864e5).filter(x => { const k = x.bbm + '|' + x.status + '|' + x.text.slice(0, 60); if (seen.has(k)) return false; seen.add(k); return true; });
-    trace('BBM player news read', items.length > 0, items.length + ' items, ' + merged.length + ' kept (14 days)'); return { ts: now, items: merged };
-  }
+  // Only the official updates (status, reason, source link). Signed in, the page adds users' comments, and those were all that was kept
+  // until 31 Dec 2026 (424 of 424 stored items): so it is read signed out, and a block without a status and a source is never news.
+  const NEWS_ST = /^(OUT FOR SEASON|OUT INDEFINITELY|OUT|DOUBTFUL|QUESTIONABLE|PROBABLE|GTD|DAY-TO-DAY|SUSPENDED|ACTIVE|AVAILABLE|PLAYING|OFF INJURY REPORT)$/i;
+  function parseNews(d, now) { const tx = e => (e ? e.textContent : '').replace(/\s+/g, ' ').trim(), items = [];
+    d.querySelectorAll('.news-card').forEach(c => {
+      const a = [...c.querySelectorAll('a[href]')].filter(x => /playerinfo\.aspx\?i=\d+/i.test(x.getAttribute('href'))), src = c.querySelector('a[aria-label="Source"][href^="http"]');
+      const status = [...c.querySelectorAll('span')].filter(e => !e.children.length).map(tx).find(x => NEWS_ST.test(x)); if (a.length !== 1 || !src || !status) return;
+      const am = tx(c.querySelector('.time-since')).match(/^(\d+(?:\.\d+)?)\s*([mhd])/), ts = am ? Math.round(now - am[1] * { m: 6e4, h: 36e5, d: 864e5 }[am[2]]) : null;
+      items.push({ bbm: a[0].getAttribute('href').match(/i=(\d+)/i)[1], name: tx(a[0]), status: status.toUpperCase(), detail: tx(c.querySelector('.news-card-test-body')), text: [...c.querySelectorAll('.news-card-tag')].map(tx).filter(Boolean).join(', '),
+        game: tx(c.querySelector('.news-card-test-game')), official: true, publishedAt: ts, ts: ts || now }); });
+    return items; }
+  async function bbmNews(prev) { const now = Date.now(); const items = parseNews(html(await req('https://basketballmonster.com/playernews.aspx', { credentials: 'omit' }, 'BBM player news')), now);
+    const seen = new Set(); const merged = items.concat(((prev && prev.items) || []).filter(x => x.official)).filter(x => now - x.ts < 14 * 864e5).sort((a, b) => b.ts - a.ts)
+      .filter(x => { const k = [x.bbm, x.status, x.detail, x.text, x.game].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+    trace('BBM player news read', items.length > 0, items.length + ' official updates, ' + merged.length + ' kept (14 days)'); return { ts: now, items: merged }; }
   // ---------- one league ----------
   // ---- the whole league, week by week (Yahoo pages) ----
   // every pairing in one week, read from the league home page's Matchups module ("View matchup" links)
@@ -1189,7 +1181,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const settled = (d, e) => { if (!e || !e.rows || !e.rows.length || !(e.ts - Date.parse(d + 'T00:00:00Z') >= 29 * 3600e3)) return false;
     return e.rows.filter(r => r.hasGame).every(r => /^[WLT]\b/.test(String(r.game || '').trim()) && (r.locked || /^(BN|IL)/.test(r.slot))); };
   // copies already kept that meet that rule: 34 days from 22 Nov to 20 Dec came back this way
-  function settleDays(lineups) { const out = {}; Object.entries(lineups || {}).forEach(([d, e]) => { if (e && !e.final && settled(d, e)) out[d] = Object.assign({}, e, { final: true }); }); return out; }
+  // A day nobody could read again (the computer was off on 24 and 25 Dec 2026, and Yahoo doesn't show an old day): the last copy before it stands,
+  // marked rebuilt, only when nothing was left to change: everyone with a game was already starting, and a later finished day has the same roster.
+  // The Performance replay still checks the whole week against Yahoo's own totals before it counts anything.
+  function rebuilt(d, e, L) { if (!e || !e.rows || !e.rows.length || !(e.ts - Date.parse(d + 'T00:00:00Z') >= -30 * 3600e3)) return false; const who = x => (x.rows || []).map(r => r.name).sort().join('|');
+    const next = [1, 2, 3].map(i => L[addDay(d, i)]).find(x => x && x.final && !x.rebuilt); return !!next && who(next) === who(e) && e.rows.filter(r => r.hasGame).every(r => r.slot && !/^(BN|IL)/.test(r.slot)); }
+  function settleDays(lineups) { const out = {}, L = lineups || {}; Object.entries(L).forEach(([d, e]) => { if (!e || e.final) return; if (settled(d, e)) out[d] = Object.assign({}, e, { final: true }); else if (rebuilt(d, e, L)) out[d] = Object.assign({}, e, { final: true, rebuilt: true }); }); return out; }
   // finished days (the last n) without a finished lineup or full player results: said out loud
   function dayGaps(lineups, all, today, n) { const first = Object.keys(lineups || {}).sort()[0], out = { lineup: [], results: [] }; if (!first) return out;
     for (let i = 2; i <= n + 1; i++) { const d = addDay(today, -i); if (d < first) break; const e = lineups[d]; if (!e || !e.final) out.lineup.push(d); const p = all['pjday:' + d]; if (!p || lacks(p)) out.results.push(d); } return out; }
@@ -1397,6 +1394,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         { const fix = trackFix(await ST().get(null), y.lid, m.league, wl); if (Object.keys(fix).length) { await put(fix); trace('Past results completed', true, Object.keys(fix).join(', ')); } }
         if (old('ysetp:' + y.lid, 7 * 24)) { try { const sp = await ySettings(y.lid); if (sp) await put({ ['ysetp:' + y.lid]: sp }); } catch (e) { trace('Yahoo league settings', false, e.message); } }
         if (mode === 'full' || old('ystand:' + y.lid, 6) || (all['ystand:' + y.lid] || {}).week !== y.week) { try { const sd = await yStand(y.lid); if (sd) { sd.week = y.week || null; await put({ ['ystand:' + y.lid]: sd }); } } catch (e) { trace('Yahoo standings', false, e.message); } }        if (old('ytrend:' + y.lid, 3)) { try { log('trends'); const tr = await yTrend(y.lid); if (tr) await put({ ['ytrend:' + y.lid]: tr }); } catch (e) { trace('Yahoo transaction trends', false, e.message); } }
+        { const nk0 = 'ynotes:' + y.lid, N0 = all[nk0]; const more = N0 && (y.rows || []).some(r => r.pid && !(N0.by || {})[r.pid]); // Yahoo's newest note on each of your players: every 2 hours, and at once for someone new
+          if (old(nk0, 2) || (more && old(nk0, 0.25))) { try { log('player notes'); const N = await yNotes(y, N0); if (N.bad < N.n || !N0) await put({ [nk0]: N }); trace('Yahoo player notes', !N.bad, N.n - N.bad + ' of ' + N.n + ' read'); } catch (e) { trace('Yahoo player notes', false, e.message); } } }
         if (old('ytrendMy:' + y.lid, 3)) { try { const tm = await yTrendMine(y.lid); if (tm) await put({ ['ytrendMy:' + y.lid]: tm }); } catch (e) { trace('Yahoo trends for your players', false, e.message); } }
         const resultInputs = async () => {
           const scanKey = 'lgscan:' + y.lid, rulesKey = 'ysetp:' + y.lid, txKey = 'tx:' + y.lid;
@@ -1546,7 +1545,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     news = news || { items: [] };
     // 8.0.8: from today's Yahoo lineup itself (a saved plan can be days old); the swap is a bench player who is healthy, off the
     // injured list, has a game today and can play the out starter's spot
-    const fresh = news.items.filter(n => Date.now() - n.ts < 6 * 3600e3 && ALERT_RE.test(n.status || ''));
+    // each player's newest official update only, and only when it's about today's game ("Wed vs WAS")
+    const wd = new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), last = new Set();
+    const fresh = news.items.filter(n => n.official).sort((a, b) => b.ts - a.ts).filter(n => !last.has(n.bbm) && last.add(n.bbm)).filter(n => Date.now() - n.ts < 6 * 3600e3 && ALERT_RE.test(n.status || '') && String(n.game || '').startsWith(wd + ' '));
     const outOf = name => NM.pick(fresh, name) || (yflags[nk(name)] && Object.assign({ name }, yflags[nk(name)]));
     Object.keys(all).filter(k => k.startsWith('yr:')).map(k => all[k]).filter(y => y && y.rows && y.date === today && Date.now() - y.ts < 3 * 3600e3).forEach(y => {
       // who should come in (owner, 17 Dec: the alert named Duncan Robinson, the first on the bench, with Tatum sitting there): a player Basketball
@@ -1589,11 +1590,27 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     ls.forEach(l => { const L = all['ylu:' + l.lid]; if (!L) return; const g = dayGaps(L, all, usToday(), 7); const say = a => a.length ? 'missing ' + a.sort().join(', ') : 'last 7 days all kept';
       ck(l.league + ': finished lineups', !g.lineup.length, say(g.lineup)); ck(l.league + ': daily player results', !g.results.length, say(g.results)); });
     ck('NBA schedule', (all.nbasched && Object.keys(all.nbasched.by || {}).length >= 30) || (root.NBA_SCHED && Object.keys(root.NBA_SCHED.by).length >= 30), all.nbasched ? Object.keys(all.nbasched.by || {}).length + ' teams' : (all.nbaErr ? all.nbaErr.err : 'missing'));
-    const n = all.bbmnews; ck('BBM news', n && n.items && n.items.length > 0, n && n.items ? n.items.length + ' items' : 'missing');
+    const n = all.bbmnews; { const o = ((n && n.items) || []).filter(x => x.official).length; ck('BBM news', o > 0, n ? o + ' official updates' : 'missing'); }
     // Performance phase: the evidence archive's last write (only once an archive exists in this build)
     if (all.evhealth) ck('Evidence archive', all.evhealth.ok, all.evhealth.ok ? (all.evhealth.added || 0) + ' new records' : all.evhealth.err);
     return { ts: Date.now(), checks, ok: checks.every(c => c.ok) };
   }
+  // ---- Yahoo's player notes (owner, 31 Dec 2026): the newest note on each player on your roster, never the older ones. Yahoo's note window
+  // answers with { content: html }; its first note item is the newest: a mark (new or recent), a date, the note, then "Advice: …" ----
+  // Yahoo writes the date in words ("Today, 6:00 am", "Friday, 5:06 pm", "Dec 20, 9:45 pm"): day = that day, worked out from the day it was read
+  function noteDate(when, read) { const w = String(when || '').split(',')[0].trim(); if (/^today$/i.test(w) || /^\d+ (min|hour)/i.test(w)) return read; if (/^yesterday$/i.test(w)) return addDay(read, -1);
+    const wd = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(w.slice(0, 3).toLowerCase()); if (wd >= 0 && /day$/i.test(w)) { const now = new Date(read + 'T12:00:00Z').getUTCDay(); return addDay(read, -(((now - wd + 7) % 7) || 7)); }
+    const mo = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()), d = (w.match(/^[a-z]+\.? (\d{1,2})\b/i) || [])[1]; if (mo < 0 || !d) return null;
+    const y = +read.slice(0, 4), at = n => n + '-' + String(mo + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'); return at(y) <= read ? at(y) : at(y - 1); }
+  function parseNote(content, read) { const doc = html(content); const li = doc.querySelector('li.noteitem'); if (!li) return { none: true };
+    const ps = [...li.querySelectorAll('p')], tx = e => sq(e ? e.textContent : ''); const when = tx(li.querySelector('.date')), adv = ps.find(p => /^advice\b/i.test(tx(p.querySelector('em')))), text = ps.filter(p => p !== adv && !p.querySelector('.date')).map(tx).filter(Boolean)[0] || '';
+    if (!text) return null; return { text, adv: adv ? tx(adv).replace(/^advice\s*:?\s*/i, '') : '', when, day: noteDate(when, read), fresh: !!li.querySelector('.playernote-new') }; }
+  // four at a time; a note that can't be read keeps its last good copy
+  async function yNotes(y, old, get) { const by = {}, prev = (old && old.by) || {}, ids = [...new Set((y.rows || []).map(r => r.pid).filter(Boolean).map(String))], read = usToday(); let bad = 0, i = 0;
+    get = get || (async pid => req(YH + '/nba/playernote?pid=' + pid, {}, 'Yahoo player note'));
+    const one = async () => { while (i < ids.length) { const pid = ids[i++]; let v = null; try { const j = JSON.parse(await get(pid)); if (typeof j.content === 'string' && j.content) v = parseNote(j.content, read); } catch (e) { if (e.auth) throw e; }
+      if (v) by[pid] = Object.assign(v, { ts: Date.now() }); else { bad++; if (prev[pid]) by[pid] = prev[pid]; } } };
+    await Promise.all([one(), one(), one(), one()]); return { ts: Date.now(), by, bad, n: ids.length }; }
   // which leagues to sync: from Yahoo team pages already read, Yahoo's top bar, or Yahoo's fantasy home page
   async function leagues(all, force) {
     // your leagues: rosters already read, your teams in Yahoo's top bar, the saved league list; if none of
@@ -1682,5 +1699,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { streamSpots, spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { parseNews, parseNote, noteDate, yNotes, streamSpots, spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -15,7 +15,7 @@ const assert = require('assert');
   let mins, note; let txt = '', up = '';
   await render(store, { now: at, page: 'desk.html', after: async (w, settle) => { await settle(300); w.DESKUI.openCard(name); await settle(100);
     const h = [...w.document.querySelectorAll('#dsheet [data-cg]')].find(x => /Recent games/.test(x.textContent)); assert.ok(h, 'Recent games section on the card');
-    const tiles = w.document.querySelector('#dsheet .grid'); assert.ok(tiles && (tiles.compareDocumentPosition(h) & 4), 'under the stat tiles');
+    const tiles = w.document.querySelector('#dsheet .x-stats'); assert.ok(tiles && (tiles.compareDocumentPosition(h) & 4), 'under the stat tiles');
     const rowsOf = () => [...w.document.querySelectorAll('#gameTab tbody tr')].map(r => [...r.children].map(c => c.textContent.replace(/\s+/g, ' ').trim()));
     txt = rowsOf().map(r => r.join(' ')); mins = rowsOf().map(r => r[1]); w.document.querySelector('#dsheet [data-cg="next"]').click(); await settle(50); up = rowsOf(); note = w.document.querySelector('#gameTab').textContent; } });
   assert.strictEqual(txt.length, 4, 'two games, a missed game, a day not read: ' + JSON.stringify(txt));

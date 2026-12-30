@@ -1,6 +1,6 @@
 // Trade offers (owner, 8 Dec): Yahoo's team page links each pending trade to its own page; the reader finds those links by what
 // they are and reads each offer's players, other team and direction. Then the desktop's Offers tab shows each offer with Trade
-// Monster's Analyze Trade for exactly that deal (one ask each), and a received offer is a to-do on Matchup.
+// Monster's Analyze Trade for exactly that deal (one ask each), and a received offer is in the inbox.
 // The Yahoo pages here are made up (no live offer has been seen yet): when one is, save it trimmed in fixtures and test it here.
 // Run: node tools/test/t_offers.js
 'use strict';
@@ -80,11 +80,11 @@ console.log('✓ completed trades: who went to which team, each kept once for th
   const r = await render(store, { now: at, page: 'desk.html',
     stub: w2 => { w2.SYNC = w2.SYNC || {}; w2.SYNC.bbmAnalyze = async (l, them, give, get, drop) => { calls.push({ them, give, get, drop }); return { ts: Date.now(), you: 4, them: 1, gains: {} }; }; },
     after: async (w2, settle) => { const $ = s => w2.document.querySelector(s); const txt = () => $('#out').textContent.replace(/\s+/g, ' ');
-      $('#dnav [data-dtab="week"]').click(); await settle(400); out.todo = /Trade offer from/.test(txt());
-      const go = $('#out [data-gostab="trades:offers"]'); if (go) go.click(); await settle(800); out.page = txt(); const tb = $('#out a[data-tmopen]'); out.href = tb && tb.href; if (tb) { tb.addEventListener('click', ev => ev.preventDefault()); tb.click(); await settle(50); out.job = (await w2.browser.storage.local.get('tmopen')).tmopen; }
+      $('#dnav [data-dtab="week"]').click(); await settle(400); $('#bellBtn').click(); await settle(100); out.todo = /Trade offer from/.test($('#inbox').textContent);
+      const go = $('#inbox [data-ingo="trades:offers"]'); if (go) go.click(); await settle(800); out.page = txt(); const tb = $('#out a[data-tmopen]'); out.href = tb && tb.href; if (tb) { tb.addEventListener('click', ev => ev.preventDefault()); tb.click(); await settle(50); out.job = (await w2.browser.storage.local.get('tmopen')).tmopen; }
       w2.SIXTH.render(); await settle(600); out.again = txt(); } });
   assert.ok(!r.errors.length, r.errors.join('\n'));
-  assert.ok(out.todo, 'a received offer is a to-do on Matchup'); console.log('✓ Matchup: "Trade offer from …" with Review');
+  assert.ok(out.todo, 'a received offer is a to-do on Matchup'); console.log('✓ Inbox: "Trade offer from …" with Review');
   assert.ok(/Pending transactions/.test(out.page) && /proposed a trade to you/.test(out.page) && /Reject/.test(out.page), 'Offers tab shows the offer: ' + out.page.slice(0, 300));
   assert.ok(calls.length === 1 && calls[0].give.length === 1 && calls[0].get.length === 1, 'one ask, one player a side: ' + JSON.stringify(calls));
   assert.ok(/You \+4/.test(out.again), 'Trade Monster\'s answer shows: ' + out.again.slice(0, 400));

@@ -728,7 +728,7 @@ body.app>.w{position:relative;z-index:1;padding-top:calc(76px + env(safe-area-in
 .top .topfade{position:absolute;left:0;right:0;top:0;height:calc(84px + env(safe-area-inset-top));z-index:-1;background:var(--fade);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask-image:linear-gradient(to bottom,#000 58%,transparent 100%);mask-image:linear-gradient(to bottom,#000 58%,transparent 100%)}
 .top>*{pointer-events:auto}
 .top .brand{display:inline-flex;align-items:center;gap:8px;flex:none;min-height:40px;padding:4px 12px 4px 6px;border-radius:999px;background:#0E1A2B;border:1px solid rgba(242,100,20,.45);box-shadow:0 0 14px rgba(242,100,20,.18);cursor:pointer}
-.top .brand .mark{width:28px;height:28px;flex:none}
+.top .brand .mark{width:28px;height:28px;flex:none}.top .brand .mlogo{display:block;color:#F5F1EA;width:133px;height:26px;margin:0 2px 0 4px;flex:none}
 .top .brand .wm{font:800 21px/1 var(--wordmark);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:#F5F1EA}.top .brand em{font-style:normal;color:#FF7A2F}
 .top .tact{display:flex;align-items:center;gap:4px;min-width:0}
 .lgsel{display:inline-flex;align-items:center;gap:4px;min-height:44px;min-width:0;padding:4px 12px;border-radius:999px;color:var(--ink);cursor:pointer}

@@ -70,7 +70,7 @@ const big = blank({ periods: [1, 2, 3, 4, 5, 6, 7, 8].map(w => per(w, 1)).concat
   const v2 = P.revise(v1, r2); assert.strictEqual(v2.version, 2); assert.strictEqual(v2.revisedFrom, 1); assert.ok(/week 5: Yahoo result changed/.test(v2.revisionReason));
   // the phone summary and the desktop view draw the same numbers from the compact copy
   const U = require('../../firefox/perfui.js'); const s1 = U.slim(v1); s1.version = 1; const ph = U.html(s1, LID), dk = U.html(s1, LID, { full: true });
-  [ph, dk].forEach(h => { assert.ok(h.includes('Yahoo result: 2-2-0')); assert.ok(h.includes('−1 category points against keeping the players you dropped (1 pickup scored)')); });
+  [ph, dk].forEach(h => { assert.ok(/Yahoo result\s*:\s*2-2-0/.test(h.replace(/<[^>]+>/g, ' '))); assert.ok(h.includes('−1 category points against keeping the players you dropped (1 pickup scored)')); });
   assert.ok(dk.includes('Alpha Add') && dk.includes('−1 category against') && !ph.includes('Your moves'), 'the decision list is on the desktop only');
   assert.ok(/No report yet/.test(U.html(null, LID)) && !/[0-9]+ category points/.test(U.html(U.slim(empty), LID)), 'empty: says what is missing, no numbers');
   console.log('✓ A29 empty state honest, Markdown = JSON = phone = desktop, a corrected Yahoo result gives version 2 with the reason'); }

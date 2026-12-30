@@ -1,0 +1,21 @@
+// Yahoo's player notes (owner, 31 Dec 2026): only the newest note on each player is kept, with its day worked out from Yahoo's words; a
+// failed read keeps the last good copy. The Matchup page and the inbox read them. Made-up notes. Run: node tools/test/t_notes.js
+'use strict';
+const assert = require('assert'); const { JSDOM } = require('jsdom'); const w = new JSDOM('').window; global.DOMParser = w.DOMParser; global.browser = global.browser || { storage: { local: { get: async () => ({}), set: async () => {} } } };
+(async () => { const root = {}; const SYNC = require('../../firefox/sync.js').SYNC || global.SYNC || require('../../firefox/sync.js');
+  const li = (cls, mark, when, t, adv) => '<li class="noteitem ' + cls + '"><p><span class="ysf-player-icon playernote-' + mark + '">Player Note</span> <strong class="date">' + when + '</strong></p><p>' + t + '</p>' + (adv ? '<p><em>Advice</em>: ' + adv + '</p>' : '') + '<cite>Wire</cite></li>';
+  const c = '<div class="playernote-nav"><ul class="noteitems">' + li('first', 'new', 'Today, 6:00 am', 'Sam Alpha is starting tonight.', 'Start him.') + li('last', 'recent', 'Dec 20, 9:45 pm', 'An older note.', 'Old advice.') + '</ul></div>';
+  const v = SYNC.parseNote(c, '2027-01-02'); assert.deepStrictEqual([v.text, v.adv, v.day, v.fresh], ['Sam Alpha is starting tonight.', 'Start him.', '2027-01-02', true]); assert.ok(!/older/i.test(JSON.stringify(v)));
+  assert.deepStrictEqual(SYNC.parseNote('<div><img src="x"></div>', '2027-01-02'), { none: true });
+  const D = x => SYNC.noteDate(x, '2027-01-02'); // a Saturday
+  assert.deepStrictEqual(['Today, 1:00 am', 'Yesterday, 12:17 pm', 'Friday, 5:06 pm', 'Saturday, 1:00 pm', 'Dec 20, 9:45 pm', 'Jan 1, 2:00 pm', 'soon'].map(D), ['2027-01-02', '2027-01-01', '2027-01-01', '2026-12-26', '2026-12-20', '2027-01-01', null]); console.log('✓ the newest note only, on the right day (a December note read in January too)');
+  const N = await SYNC.yNotes({ rows: [{ pid: '1' }, { pid: '2' }, { pid: '3' }] }, { by: { 2: { text: 'kept' } } }, async p => { if (p === '2') throw new Error('down'); return p === '1' ? JSON.stringify({ content: c }) : '{"content":"<b></b>"}'; });
+  assert.strictEqual(N.by[1].adv, 'Start him.'); assert.strictEqual(N.by[2].text, 'kept'); assert.ok(N.by[3].none); assert.strictEqual(N.bad, 1); console.log('✓ a note that fails keeps its last good copy; a player with none says so');
+  const { render } = require('./render.js'); const { fakeLeague } = require('./fixtures/fake_league.js'); const { at, store } = fakeLeague(); const o = {}; const T = e => e ? e.textContent.replace(/\s+/g, ' ').trim() : '';
+  const Y = store['yr:1']; Y.rows.forEach((r, i) => { r.pid = r.pid || String(9000 + i); }); store['ynotes:1'] = { ts: Date.parse(at), by: Object.fromEntries(Y.rows.map((r, i) => [r.pid, i % 2 ? { none: true } : { text: 'Note on ' + r.name, adv: 'Meaning ' + i, when: 'Today', day: at.slice(0, 10), fresh: i === 2 }])) };
+  const r = await render(store, { now: at, page: 'desk.html', after: async (x, settle) => { await settle(300); const $ = s => x.document.querySelector(s); x.document.querySelector('#dnav [data-dtab="week"]').click(); await settle(300);
+    const rows = [...x.document.querySelectorAll('[data-note]')]; o.n = rows.length; if (rows.length > 1) { rows[1].click(); await settle(200); o.name = $('[data-note][class="x-pick"]').dataset.note; o.card = T($('.x-notes')); }
+    o.page = T($('#out')); $('#bellBtn').click(); await settle(100); o.open = !$('#inbox').hidden; o.box = T($('#inbox')); $('#toDraft').click(); o.shut = $('#inbox').hidden; } });
+  assert.ok(!r.errors.length, r.errors.join('\n')); assert.ok(o.n > 1, 'the slate lists players'); const i = Y.rows.findIndex(z => z.name === o.name); assert.ok(i % 2 ? /Yahoo has no note on him/.test(o.card) : o.card.includes('Note on ' + o.name) && /What it means/.test(o.card), o.card); console.log('✓ picking a player in the slate shows his newest note, or says he has none');
+  assert.ok(!/Do this today/.test(o.page) && o.open && o.shut && /^Inbox/.test(o.box) && !/Best pickup|Drop .* add /.test(o.box), o.box); console.log('✓ the alerts are in the inbox, never the best pickup');
+})().catch(e => { console.error(e); process.exit(1); });

@@ -57,7 +57,7 @@ function extract(all) {
     // daily Yahoo lineups: every read of a day is kept as a revision; 'final' = read after the day ended
     if ((m = k.match(/^ylu:(\d+)$/))) Object.entries(v).forEach(([date, d]) => { if (!d || !d.rows) return;
       push({ type: 'lineup', lid: m[1], key: date, source: 'yahoo-team-page', observedAt: d.ts || null, effectiveAt: date,
-        completeness: d.final ? 'complete' : 'partial', reason: d.final ? null : 'not-final', payload: { date, final: !!d.final, rows: d.rows.map(luRow), empty: d.empty || [] } }); });
+        completeness: d.final ? 'complete' : 'partial', reason: d.rebuilt ? 'rebuilt-from-the-last-copy' : d.final ? null : 'not-final', payload: { date, final: !!d.final, rows: d.rows.map(luRow), empty: d.empty || [] } }); });
     // one day's actual player totals (Basketball Monster player rankings for that date, all players): a no-game player is absent
     else if ((m = k.match(/^pjday:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'daystats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { date: m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to,min' } });
     else if ((m = k.match(/^pjact:(\d{4}-\d\d-\d\d)$/)) && v.by) push({ type: 'weekstats', lid: null, key: m[1], source: 'bbm-player-rankings-daterange', observedAt: v.ts || null, effectiveAt: m[1], payload: { start: v.start || m[1], by: v.by, cols: 'g,p,3,r,a,s,b,fg,fga,ft,fta,to,min' } });

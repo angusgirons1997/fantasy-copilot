@@ -363,7 +363,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     { const tw = y && RL.waiverDays && ST['ytrend:' + y.lid]; if (tw && tw.src === 'page' && tw.players && Date.now() - tw.ts < 12 * 3600e3) Object.entries(tw.players).forEach(([n, v]) => { const wd = wvDate(v.wv); if (wd && wd > usToday()) waiverUntil[n] = wd; else if (v.fa) delete waiverUntil[n]; }); }
     const oppTid = (m.t2 && m.t2.id) || (y && y.oppTid);
     // Basketball Monster player news (injury status and notes) joins the analyst notes for each player
-    const NW = ST.bbmnews && ST.bbmnews.items || []; const byId = {}; NW.forEach(n => { (byId[n.bbm] = byId[n.bbm] || []).push(n); });
+    const NW = (ST.bbmnews && ST.bbmnews.items || []).filter(n => n.official); const byId = {}; NW.forEach(n => { (byId[n.bbm] = byId[n.bbm] || []).push(n); });
     let model = NW.length ? Object.assign({}, m, { players: m.players.map(pl => { const ns = pl.bbm && byId[pl.bbm]; if (!ns) return pl;
       return Object.assign({}, pl, { notes: (pl.notes || []).concat(ns.map(n => ({ by: 'BBM news', text: [n.status && n.status !== 'NOTE' ? n.status.charAt(0) + n.status.slice(1).toLowerCase() + (n.detail ? ' (' + n.detail + ')' : '') + '.' : '', n.text].filter(Boolean).join(' '), age: (Date.now() - n.ts) / 3600e3, status: n.status }))) }); }) }) : m;
     // Yahoo is the truth for who's on your roster: anyone there that Matchup Monster doesn't list at all is filled in from BBM's
@@ -919,16 +919,18 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
 
   // ---- Basketball Monster sign-in, saved so the co-pilot can sign back in by itself ----
   const hide = v => { const k = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''); return k + '.' + btoa(unescape(encodeURIComponent(v)).split('').map((c, i) => String.fromCharCode(c.charCodeAt(0) ^ k.charCodeAt(i % k.length))).join('')); };
+  // the desktop puts the state on the right, with the arrow after it (Claude Design)
+  const accHead = (t, st) => DESK ? `<span>${t}</span><span class="sub">${st}</span>` : `${t}: ${st}`;
   function bbmAuthHtml() { const a = ST.bbmAuth || {};
     const state = a.user ? (a.lastErr ? `<span class="minus">last attempt failed: ${esc(a.lastErr)}</span>` : a.lastOk ? `<span class="plus">working</span> · last signed in ${ago(a.lastOk)}` : 'saved') : 'not saved';
-    return `<details data-k="bbmauth" style="margin-top:8px"><summary>Basketball Monster sign-in: ${a.user ? esc(a.user) : '<span class="sub">not saved</span>'}</summary><div class="yc">
+    return `<details data-k="bbmauth" style="margin-top:8px"><summary>${accHead('Basketball Monster sign-in', a.user ? esc(a.user) : '<span class="sub">not saved</span>')}</summary><div class="yc">
       <div class="sub">When Basketball Monster signs you out, the co-pilot signs back in with these and carries on. They stay in this browser's add-on storage and are only ever sent to basketballmonster.com.</div>
       <input id="bbmUser" placeholder="Basketball Monster email or username" value="${esc(a.user || '')}" autocomplete="off"><input id="bbmPass" type="password" placeholder="${a.pass ? 'Password saved (type to change)' : 'Password'}" autocomplete="new-password">
       <label class="sub" style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="bbmKeep" ${ST.bbmAuthKeep ? 'checked' : ''}> Also keep them in the browser's safety copy, so they survive Firefox clearing its data (that copy travels with your Firefox account if you use Sync).</label>
       <div class="row" style="margin-top:8px;gap:8px"><button class="btn small" id="bbmSave">Save and test</button>${a.user ? '<button class="lnk" id="bbmForget">Forget</button>' : ''}</div><div class="msg" id="bbmMsg">Status: ${state}</div></div></details>`; }
   // Yahoo's API (trial): your own Yahoo app's codes, a one-time sign-in on Yahoo's page, then a roster read checked against the page
   function yapiHtml() { const a = ST.yapi || {}; const state = a.lastErr ? `<span class="minus">${esc(a.lastErr)}</span>` : a.refresh ? `<span class="plus">connected</span> · last checked ${ago(a.lastOk)}` : a.id ? 'codes saved, not connected yet' : 'not set up';
-    return `<details data-k="yapi" style="margin-top:8px"><summary>Yahoo connection (trial): ${a.refresh ? 'connected' : '<span class="sub">not connected</span>'}</summary><div class="yc">
+    return `<details data-k="yapi" style="margin-top:8px"><summary>${accHead('Yahoo connection (trial)', a.refresh ? 'connected' : '<span class="sub">not connected</span>')}</summary><div class="yc">
       <div class="sub">Your Yahoo developer app's codes. They stay in this browser's add-on storage and are only ever sent to Yahoo. You sign in on Yahoo's own page: the co-pilot never sees your Yahoo password.</div>
       <div class="sub">Your Yahoo app's Redirect URI must be exactly: <b>${esc(window.YAPI && browser.identity ? window.YAPI.redirect() : '')}</b></div>
       <input id="yapiId" placeholder="Client ID" value="${esc(a.id || '')}" autocomplete="off"><input id="yapiSecret" type="password" placeholder="${a.secret ? 'Client Secret saved (type to change)' : 'Client Secret'}" autocomplete="new-password">
@@ -991,7 +993,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     { const L = lineupTodo(p, y).filter(x => x.date > t); if (L.length) { const w = L.find(x => x.benched.length); items.push({ k: 'lulater', later: true, dates: L.map(x => x.date), who: w ? w.benched : [], whoDate: w ? w.date : null,
       line: `Lineups to set: <b>${L.map(x => esc(fmtD(x.date).split(',')[0])).join(', ')}</b>${w ? ` (${esc(w.benched.join(', '))} on your bench ${esc(fmtD(w.date).split(',')[0])})` : ''}` }); } }
     if (M && d && !due.length) d.start.forEach(x => { const inj = injFor(y, M, x.name); if (inj && !(yRow(x.name) || {}).locked && /^(Q|D|GTD|O|OUT|DTD)/i.test(inj)) items.push({ k: 'inj', who: x.name, inj: injWord(inj), lead: `Check <span class="dp">${esc(x.name)}</span>`, cap: `Listed ${esc(injWord(inj))}, starts today`, go: goTab('team', 'Open Lineup'), line: `<b>${esc(x.name)}</b> is listed <span class="bd"${injA(x.name)}>${esc(injWord(inj))}</span> and starts today` }); });
-    (ST.alerts || []).filter(a => a.league === lg && Date.now() - a.ts < 12 * 3600e3 && (!/^\d{4}-\d\d-\d\d\|/.test(a.key || '') || a.key.startsWith(t + '|')) && alertOpen(a, yRow)).forEach(a => items.push({ k: 'alert', msg: a.msg, lead: esc(a.msg), cap: '', go: goTab('team', 'Open Lineup'), line: esc(a.msg) }));
+    (ST.alerts || []).filter(a => a.kind !== 'opp' /* the opponent's adds aren't something to do (owner, 31 Dec) */ && a.league === lg && Date.now() - a.ts < 12 * 3600e3 && (!/^\d{4}-\d\d-\d\d\|/.test(a.key || '') || a.key.startsWith(t + '|')) && alertOpen(a, yRow)).forEach(a => items.push({ k: 'alert', msg: a.msg, lead: esc(a.msg), cap: '', go: goTab('team', 'Open Lineup'), line: esc(a.msg) }));
     if (y) y.rows.filter(r => /^IL/.test(r.slot) && !/^(O|INJ|OUT|IL|NA|SUSP)/i.test(r.inj || '')).forEach(r => items.push({ k: 'ilback', who: r.name, later: true, line: `<b>${esc(r.name)}</b> is back from injury but still on the injured list` }));
     // 3 the best realistic swap (the same list as the Trades page)
     const ss = seasonState(lg);
@@ -1377,7 +1379,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const card = (id, title, body) => `<section class="card sets" id="set-${id}"><div class="h"><span>${title}</span></div>${body}</section>`;
     const fold = (id, title, body) => `<details class="card sets sfold" id="set-${id}" data-k="set-${id}"><summary class="h"><span>${title}</span><i class="ms garr" aria-hidden="true">expand_more</i></summary>${body}</details>`;
     const segm = (attr, on, items) => `<div class="seg pickseg" style="grid-template-columns:repeat(${items.length},1fr)">${items.map(([k, t]) => `<button type="button" ${attr}="${k}" class="${on === k ? 'on' : ''}" aria-pressed="${on === k}">${t}</button>`).join('')}</div>`;
-    const tick = (id, label, on, note) => `<label class="kvr ck"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" id="${id}" ${on ? 'checked' : ''}></label>`;
+    const tick = (id, label, on, note) => `<label class="kvr ck"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
     const U = uiPrefs();
     // 1. how it looks and opens (owner, 10 Dec: Settings is for customising the app; the league's rules moved to the League page, the build to Roster)
     let h = card('display', 'Display', (DESK ? `<div class="slab">Theme</div>${segm('data-uitheme', window.DESKTHEME.mode(), [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match Firefox']])}
@@ -2159,7 +2161,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   function catTable(lg, M, V) { const B = catBoard(lg, M, V); if (!B) return ''; const s = S(lg); const key = B.cats.includes(s.catSort) && !B.gaps.includes(s.catSort) ? s.catSort : 'all';
     const R = B.T.slice().sort((a, b) => key === 'all' ? (b.win || 0) - (a.win || 0) : b.c[key].pts - a.c[key].pts || (key === 'to' ? a.tot[key] - b.tot[key] : b.tot[key] - a.tot[key]));
     const tot = (t, c) => t.tot[c] == null ? '–' : /%/.test(c) ? (t.tot[c] * 100).toFixed(1) + '%' : Math.round(t.tot[c]).toLocaleString('en-US');
-    const sh = r => { const d = r.pts / B.n - 0.5; return Math.abs(d) < 0.01 ? '' : ` style="background:rgba(${d > 0 ? '23,160,93' : '229,72,77'},${(Math.abs(d) * 0.5).toFixed(2)})"`; };
+    const sh = r => { const d = r.pts / B.n - 0.5; return Math.abs(d) < 0.01 ? '' : ` class="${d > 0 ? 'up' : 'dn'}" style="--d:${Math.abs(d).toFixed(2)};background:rgba(${d > 0 ? '23,160,93' : '229,72,77'},${(Math.abs(d) * 0.5).toFixed(2)})"`; };
     const th = (k, t, sub, full) => `<th scope="col"${full ? ` title="${full}"` : ''} aria-sort="${key === k ? 'descending' : 'none'}"><button type="button" data-catsort="${esc(k)}" class="${key === k ? 'on' : ''}">${t}${sub ? `<i>${sub}</i>` : ''}</button></th>`;
     return `<div class="ctbw"><table class="ctb"><thead><tr><th scope="col">Team</th>${th('all', 'Win%', 'all')}${B.cats.map(c => th(c, esc(CTAB[c] || window.STRAT.Name(c)), V.punt.includes(c) ? 'punt' : '', esc(window.STRAT.Name(c)))).join('')}</tr></thead><tbody>${R.map((t, i) =>
       `<tr${t.me ? ' class="me"' : ''}><th scope="row"><span>${i + 1}</span>${esc(t.name)}</th><td><b>${t.win == null ? '–' : Math.round(t.win * 100) + '%'}</b></td>${B.cats.map(c => t.c[c] ? `<td${sh(t.c[c])}><b>${wlt(t.c[c])}</b><i>${tot(t, c)}</i></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table></div>`; }
@@ -2433,7 +2435,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // the sync button sits in the top bar: just the arrows (spinning while a sync runs), a green tick for a moment when one finishes
     // (8.2.0) arrows round a basketball: orange and spinning while a sync runs, red after a failed sync, green otherwise
     const sb = $('syncNow'); const run = !!(syncing || lk), err = !run && !!(st && st.err); sb.classList.toggle('busy', run); sb.classList.toggle('err', err); sb.disabled = syncing; if (!sb.innerHTML) sb.innerHTML = ICON.sync;
-    sb.title = run ? 'Syncing…' : err ? 'The last sync failed: tap to sync again' : 'Synced: tap to sync now'; sb.setAttribute('aria-label', sb.title);
+    if (DESK) $('syncbar').title = $('syncbar').textContent; sb.title = run ? 'Syncing…' : err ? 'The last sync failed: tap to sync again' : 'Synced: tap to sync now'; sb.setAttribute('aria-label', sb.title);
     { const hb = $('healthB'); if (hb) hb.onclick = () => showSettings(true, 'diag'); }
     sb.onclick = () => runSync(true);
     // phone (owner, 14 Dec): the top bar's orb is the league's home (Season → League); syncing is the pull down from the top of the page,
@@ -2468,7 +2470,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     syncBar();
     // no leagues yet: the background finds them on Yahoo by itself (your teams are in Yahoo's top bar); only a Yahoo sign-in needs you
     if (!ls.length) { const found = Object.keys(ST.ymine || {}).length; const busy = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3);
-      paint($('out'), authHtml() + `<div class="card"><b>${found || busy ? 'Setting up your leagues…' : 'Finding your Yahoo leagues…'}</b><div class="sub" style="margin-top:8px">${found ? 'Found ' + found + (found === 1 ? ' league' : ' leagues') + ' on Yahoo. The first sync downloads a lot from Basketball Monster and takes a couple of minutes.' : 'This happens by itself. If it takes more than a minute, open any Yahoo Fantasy page in a tab and it picks your leagues up from there.'}</div></div>${setPane('', `<div class="card sets">${bbmAuthHtml()}</div>`)}`); wireConn();
+      const say0 = found ? 'Found ' + found + (found === 1 ? ' league' : ' leagues') + ' on Yahoo. The first sync downloads a lot from Basketball Monster and takes a couple of minutes.' : 'This happens by itself. If it takes more than a minute, open any Yahoo Fantasy page in a tab and it picks your leagues up from there.';
+      paint($('out'), authHtml() + (DESK && window.DESKUI ? window.DESKUI.first(found || busy ? 'Setting up your leagues…' : 'Finding your Yahoo leagues…', say0) : `<div class="card"><b>${found || busy ? 'Setting up your leagues…' : 'Finding your Yahoo leagues…'}</b><div class="sub" style="margin-top:8px">${say0}</div></div>`) + `${setPane('', `<div class="card sets">${bbmAuthHtml()}</div>`)}`); wireConn();
       if (!busy && Date.now() - (window.__findTs || 0) > 60e3) { window.__findTs = Date.now(); runSync(true); } return; }
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
@@ -2505,7 +2508,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (ch.ydate && ch.ydate.newValue) { ST.ydate = ch.ydate.newValue; if (Object.keys(ch).length === 1) { render(); return; } }
     let data = false;
     Object.entries(ch).forEach(([k, v]) => { ST[k] = v.newValue; if (!/^(perfrep|perfRemind|pcchecks|yMove|ymoves:|trseen:|ydate|syncProgress|syncLock|yWeek|yCmd|yLock|yRun|lurun:|plan:|selfcheck:|nextDue|diag|selftest|bxTrace:|bbmnewsTrace|keepTs|tidyTs)/.test(k)) { DV++; data = true; }
-      if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|autolu:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|yoffers:|offlog:|ypage$)/.test(k)) re = true; });
+      if (k === 'yWeek') { re = true; const w = v.newValue; if (w && w.done && !(v.oldValue && v.oldValue.done && v.oldValue.id === w.id)) setTimeout(() => afterWeek(w), 300); } if (k === 'syncLock' || k === 'syncProgress') syncBar(); if (k === 'syncLock' && v.oldValue && !v.newValue && !syncing) syncTick(); if (k === 'health' || k === 'bbmAuth') re = true; if (/^(ymine$|leagueList$|mm:|mmw:|yr:|mmLast|tx:|ysetp:|bbmnews$|ylu:|ylive:|ystand:|lgweek:|ysched:|ytrend:|ytrendMy:|autolu:|bbmstand:|bbmfa:|bbmtm2?:|yavail:|alerts$|bx:|sset:|yoffers:|offlog:|ynotes:|ypage$)/.test(k)) re = true; });
     // while the background sync is writing, the panel waits and redraws once when it finishes (not after every write)
     const bgSync = syncing || (ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3); const urgent = Object.keys(ch).some(k => /^(yWeek|health|ypage|yavail:|yoffers:|ylu:|sset:|bbmAuth)/.test(k));
     if (data && bgSync && !urgent) { if (Date.now() - (window.__lastR || 0) > 20e3) window.__lastR = Date.now(); else { window.__pendR = true; re = false; } }

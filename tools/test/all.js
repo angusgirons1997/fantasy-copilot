@@ -30,6 +30,8 @@ const steps = [
   ['t_sync_speed', 'node', ['tools/test/t_sync_speed.js']],
   ['t_gamelog', 'node', ['tools/test/t_gamelog.js']],
   ['t_fadrop', 'node', ['tools/test/t_fadrop.js']],
+  ['t_notes', 'node', ['tools/test/t_notes.js']],
+  ['t_news', 'node', ['tools/test/t_news.js']],
   ['t_swap', 'node', ['tools/test/t_swap.js']],
   ['t_leagues', 'node', ['tools/test/t_leagues.js']],
   ['t_trade_done', 'node', ['tools/test/t_trade_done.js']],

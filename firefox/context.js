@@ -152,8 +152,8 @@
     const warning = M.historyWarning ? `<div class="sub">${esc(M.historyWarning)}</div>` : '';
     return rows || warning ? `<details class="more"><summary>Player trends · ${esc(player.n)}</summary>${warning}${rows}</details>` : '';
   }
-  const joshLine = (M, id) => { const p = M.P[id]; if (!p) return ''; const c = M.com(p.n, p.t); const note = (p.notes || []).slice().sort((a, b) => (a.age ?? 1e9) - (b.age ?? 1e9))[0];
-    const t = note ? note.text : c ? c.text : ''; if (!t) return ''; return `<div class="nt" title="${esc(t)}"><b>${esc(note && note.by || 'Josh')} on ${esc(sur(p.n))}:</b> “${esc(t.length > 140 ? t.slice(0, 137) + '…' : t)}”</div>`; };
+  const joshLine = (M, id, full) => { const p = M.P[id]; if (!p) return ''; const c = M.com(p.n, p.t); const note = (p.notes || []).slice().sort((a, b) => (a.age ?? 1e9) - (b.age ?? 1e9))[0];
+    const t = note ? note.text : c ? c.text : ''; if (!t) return ''; return `<div class="nt" title="${esc(t)}"><b>${esc(note && note.by || 'Josh')} on ${esc(sur(p.n))}:</b> “${esc(t.length > 140 && !full ? t.slice(0, 137) + '…' : t)}”</div>`; };
   const g = (M, id) => M.P[id] && M.P[id].rest ? M.P[id].rest.g : null;
 
   // ---- trades on Yahoo's pages start from Basketball Monster (7.51.0): the deal as ticked goes to Trade Monster's "Analyze Trade"

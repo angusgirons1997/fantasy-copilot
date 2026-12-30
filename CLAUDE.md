@@ -1230,3 +1230,24 @@ Found by the research thread (F-001). Measurement only: no advice reads it.
   `track` took the copies for the owner's own change, so automatic lineups left them (Robinson and Isaiah Joe benched beside idle starters). `copied` (autolu.js): a later day with exactly the day before's starters in the same spots is
   a copy, never yours, and is set again. A day you changed differs from the day before, so it still stands. A real choice the copy overwrote on Yahoo is gone.
 - Not yet seen live: the sync's own lineup being ticked, and copied days being set again. Tests: t_swap, t_fa_label, t_review, t_autolu_copied.
+
+## Desktop rebuilt to the final Claude Design package (owner, 31 Dec 2026, every page built, released as 9.21.0)
+Supersedes the older notes on how the desktop looks (Stitch, Tailwind classes). The phone layout (`theme.css`, `season.html`) is unchanged.
+- The design decides how it looks; the app decides how it works. No number, advice, lineup or move changed: every page was compared with 9.20.0 on the same data, both leagues. The package stays outside the repo and is never committed.
+- `firefox/design.css` (loaded last on `desk.html`, `perf.html` and `home.html`): `--x-` tokens, `x-` classes, light and dark (`html.dark`; the landing page follows Firefox's setting). Under 1280 px = the 960 layout, from 1280 px = the
+  1440 one. Use its shared classes for anything new; one class name = one thing (`x-ct` meant two things once and broke Build). `desk-tw.css` stays for its page reset only: don't add Tailwind classes.
+- **Inbox** (bell in the header, `INBOX` in desk.js) replaces the Do this today card: lineup alerts and unset days, players back from injury, open or overfull roster, trade offers. Never the best pickup (owner).
+- **Player notes** (`yNotes` in sync.js, `ynotes:<lid>`): Yahoo's newest note on each player on your roster, never the older ones; a failed read keeps the last good one. The page icon on the slate = Yahoo's own "new" mark.
+  Later: combine it with Basketball Monster's news (owner wants this looked at first).
+- "Who to drop" links jump to the Who to drop card. A drop without an add is on Roster and the player card. The header stays fixed; the Add / Drop bar sticks 12 px under it.
+- Landing (`home.html`): the new ball and name; theme.css's phone rules also load there, so its own classes must not reuse a phone class name. The Draft room helper (`panel.html`) keeps its old look until the owner says otherwise.
+- Test: t_notes. Tests that looked for the old layout or wording were changed to the new one: t_dash_moves, t_desk, t_fadrop, t_gamelog, t_offers, t_perf_isolation, t_perf_report.
+
+## Player news, missed lineup days, the owner's design answers (owner, 31 Dec 2026, released as 9.21.0)
+- **Player news is official updates only:** `parseNews` (sync.js) keeps a Basketball Monster news card only with a status and a source link, and reads the page signed out. Signed in, the page adds users'
+  comments, and those were all that had ever been stored (424 of 424); they are dropped on the next read. Items carry `official: true`; every reader needs it. A lineup alert comes from a player's newest update only,
+  and only for today's game. Yahoo's notes are now read through the real request (it returned nothing before).
+- **A day nobody could read again** (24 and 25 Dec, computer off): `rebuilt` in sync.js takes the last copy (from no more than 30 h before the day) as final, marked `rebuilt`, only when everyone with a game was already
+  starting and the next finished day (within 3) has the same roster. The replay still checks the week against Yahoo's totals (Mad dogs' week 9: exact).
+- **Design answers:** the opponent's adds aren't in the inbox; no "/ 99" on How it works; the narrow panel's header has the new logo; the Draft helper, minutes, upcoming schedule, Performance's extras and ticking a name in Build a trade stay.
+- Test: t_news.

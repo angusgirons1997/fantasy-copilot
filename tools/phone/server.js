@@ -5,11 +5,13 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
 const CHECKS = require('../checks.js');
+const GIST_MOD = require('./gist.js');
 const PORT = 8770, FF = path.join(__dirname, '..', '..', 'firefox'), SHIM = path.join(__dirname, 'shim.js');
 const DIR = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'fantasy-copilot'), STORE = path.join(DIR, 'phone-store.json');
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' };
 const SECRET = /auth|pass|token|secret|cookie|cred|^yapi/i; // same rule as the panel's test-data download
 // the evidence archive's PC copy (Performance phase): private, outside the repo, read only by the add-on and the offline report
+const GIST = GIST_MOD.make(DIR);
 const EVF = path.join(DIR, 'evidence', 'evidence.jsonl'); let EVSEEN = null;
 const evIds = () => { if (EVSEEN) return EVSEEN; EVSEEN = new Set(); try { fs.readFileSync(EVF, 'utf8').split('\n').forEach(l => { if (!l) return; try { EVSEEN.add(JSON.parse(l).e.recordId); } catch (e) {} }); } catch (e) {} return EVSEEN; };
 
@@ -23,6 +25,17 @@ const fromAddon = q => /^moz-extension:\/\//.test(q.headers.origin || '');
 function readJson(q, done) { const parts = []; let n = 0; q.on('data', c => { n += c.length; if (n < 2e7) parts.push(c); }); q.on('end', () => { try { done(JSON.parse(Buffer.concat(parts).toString('utf8'))); } catch (e) { done(null); } }); }
 function validAsk(j) { return !!j && typeof j.lid === 'string' && j.lid.length < 20 && typeof j.league === 'string' && j.league.length < 120 && typeof j.them === 'string' && j.them.length < 120 &&
   [j.give, j.get].every(a => Array.isArray(a) && a.length >= 1 && a.length <= 3 && a.every(x => ID.test(x))) && (j.drop == null || ID.test(j.drop)) && (j.pkey == null || ['7', '14', '21', 'po'].includes(j.pkey)); }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function setupPage(st, msg) {
+  const state = !st.on ? 'Not set up: no scores are sent.' : st.err ? 'Not working: ' + st.err : st.url ? 'Working' + (st.how === 'cli' ? ', through this PC\'s GitHub sign-in' : '') + '. Last sent ' + new Date(st.at).toLocaleString() + '.' : 'Key saved, waiting for the first scores.';
+  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sixth Man widget</title>' +
+    '<style>body{font:16px system-ui;max-width:560px;margin:40px auto;padding:0 16px;background:#F5F1EA;color:#0E1A2B}input{font:inherit;width:100%;padding:8px;box-sizing:border-box}button{font:inherit;padding:8px 16px;margin-top:8px}code{word-break:break-all}</style>' +
+    '<h1>iPhone widget scores</h1>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') + '<p>' + esc(state) + '</p>' +
+    (st.url ? '<p>The widget reads: <code>' + esc(st.url) + '</code></p>' : '') +
+    (st.how === 'cli' ? '' : '<form method="post"><input type="hidden" name="gh" value="1"><button>Use this PC\'s GitHub sign-in</button></form><p>Or a key:</p>') +
+    '<form method="post"><label>GitHub key (fine-grained, Gists read and write only)<br><input name="key" type="password" autocomplete="off" required></label><button>Save key</button></form>' +
+    (st.on ? '<form method="post"><input type="hidden" name="off" value="1"><button>Stop sending</button></form>' : '');
+}
 function handle(q, r) {
   // the add-on has no host permission for this server, so Firefox lets it read a reply only when the reply allows its origin
   const send = (code, body, type) => { r.writeHead(code, Object.assign({ 'content-type': type || 'text/plain', 'cache-control': 'no-store' }, fromAddon(q) ? { 'access-control-allow-origin': q.headers.origin } : {})); r.end(body); };
@@ -33,7 +46,7 @@ function handle(q, r) {
     const parts = []; q.on('data', c => parts.push(c)); q.on('end', () => {
       try { const j = JSON.parse(Buffer.concat(parts).toString('utf8')); if (!j || typeof j.store !== 'object') throw new Error('no store');
         Object.keys(j.store).forEach(k => { if (SECRET.test(k)) delete j.store[k]; });
-        fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STORE + '.tmp', JSON.stringify(j)); fs.renameSync(STORE + '.tmp', STORE); send(200, JSON.stringify({ ok: true, checks: CHECKS.summary(CHECKS.status()) }), TYPE.json); // the add-on warns when a check failed or never ran
+        fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STORE + '.tmp', JSON.stringify(j)); fs.renameSync(STORE + '.tmp', STORE); GIST.push(j); send(200, JSON.stringify({ ok: true, checks: CHECKS.summary(CHECKS.status()) }), TYPE.json); // the add-on warns when a check failed or never ran
       } catch (e) { send(400, 'bad copy'); } });
     return;
   }
@@ -61,11 +74,27 @@ function handle(q, r) {
     if (!fromAddon(q)) return send(403, 'no');
     return readJson(q, j => { const a = j && ASKS.get(j.id); if (!a || !j.answer || typeof j.answer !== 'object') return send(400, 'bad answer'); a.answer = j.answer; send(200, 'ok'); });
   }
+  // the widget's scores to a secret gist (tools/phone/gist.js): this PC only. The key is typed here by the owner and never shown again.
+  if (url === '/widget-setup') {
+    if (q.method === 'GET') return send(200, setupPage(GIST.status()), TYPE.html);
+    if (q.method !== 'POST' || !/^http:\/\/(127\.0\.0\.1|localhost):8770$/.test(q.headers.origin || '')) return send(403, 'no');
+    const parts = []; q.on('data', c => parts.push(c)); q.on('end', () => {
+      const p = new URLSearchParams(Buffer.concat(parts).toString('utf8')), off = p.get('off'), cli = p.get('gh'), key = (p.get('key') || '').trim();
+      if (!off && !cli && !/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(key)) return send(400, setupPage(GIST.status(), 'That does not look like a GitHub key.'), TYPE.html);
+      if (cli) GIST.setGh(true); else GIST.setKey(off ? null : key);
+      if (off) return send(200, setupPage(GIST.status(), 'Stopped. Nothing more is sent to GitHub.'), TYPE.html);
+      fs.readFile(STORE, (e, d) => { let copy = null; try { copy = JSON.parse(d); } catch (x) {} if (!copy) return send(200, setupPage(GIST.status(), 'Key saved. Scores go up once Firefox sends its next copy.'), TYPE.html);
+        GIST.push(copy, true).then(() => send(200, setupPage(GIST.status()), TYPE.html)); });
+    });
+    return;
+  }
   if (q.method !== 'GET') return send(405, 'no');
   // the add-on collects new asks (each handed out once; a Firefox restart mid-ask leaves it unanswered, and the phone says so after 2 minutes)
   if (url === '/asks') { if (!fromAddon(q)) return send(403, 'no'); polled = now; const out = [...ASKS].filter(([, v]) => !v.answer && !v.taken).map(([id, v]) => { v.taken = now; return { id, ...v.ask }; }); return send(200, JSON.stringify(out), TYPE.json); }
   if (url === '/ask') { const a = ASKS.get(new URLSearchParams(q.url.split('?')[1] || '').get('id')); return a ? send(200, JSON.stringify({ answer: a.answer, taken: !!a.taken }), TYPE.json) : send(404, 'unknown ask'); }
   if (url === '/store.json') return fs.readFile(STORE, (e, d) => e ? send(404, 'No copy yet: open Firefox on the PC with the co-pilot installed') : send(200, d, TYPE.json));
+  // the iPhone widget's matchup feed (tools/phone/widget.js): a few KB in place of the whole copy
+  if (url === '/widget') return fs.readFile(STORE, (e, d) => { if (e) return send(404, 'No copy yet'); try { send(200, JSON.stringify(require('./widget.js').feed(JSON.parse(d))), TYPE.json); } catch (x) { send(500, 'bad copy'); } });
   if (url === '/phone-shim.js') return fs.readFile(SHIM, (e, d) => e ? send(500, 'shim missing') : send(200, d, TYPE.js));
   // the home-screen icons live beside this file; the phone opens on the Sixth Man landing page, as Firefox does
   if (url === '/apple-touch-icon.png' || url === '/icon-512.png') return fs.readFile(path.join(__dirname, url.slice(1)), (e, d) => e ? send(404, 'not found') : send(200, d, TYPE.png));

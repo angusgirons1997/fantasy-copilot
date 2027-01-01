@@ -18,6 +18,7 @@ const steps = [
   ['t_deskwin', 'node', ['tools/test/t_deskwin.js']],
   ['t_yahoo', 'node', ['tools/test/t_yahoo.js']],
   ['t_phone', 'node', ['tools/test/t_phone.js']],
+  ['t_gist', 'node', ['tools/test/t_gist.js']],
   ['t_bbm', 'node', ['tools/test/t_bbm.js']],
   ['t_alert', 'node', ['tools/test/t_alert.js']],
   ['t_decisions', 'node', ['tools/test/t_decisions.js']],

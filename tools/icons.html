@@ -1,30 +1,23 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Sixth Man icons</title>
-<style>
-@font-face{font-family:Graduate;src:url(../firefox/fonts/graduate-latin-400-normal.woff2) format('woff2')}
-body{background:#CFC8BC;font:14px sans-serif;display:flex;flex-wrap:wrap;gap:24px;align-items:flex-end;padding:24px}
-</style></head>
+<style>body{background:#CFC8BC;font:14px sans-serif;display:flex;flex-wrap:wrap;gap:24px;align-items:flex-end;padding:24px}</style></head>
 <body>
-<!-- Draws the locked Sixth Man icons (ball, both seams, the Graduate 6) at every size the add-on and the phone page use.
-     Serve the repo over http (fonts don't load from file://), open this page, then window.icons() gives each PNG as a data URL.
+<!-- Draws the Sixth Man app icon (the ball edge to edge, the jersey 6) at every size the add-on and the phone page use.
+     Open this page, then window.icons() gives each PNG as a data URL. No font is needed.
      icon-16..128 go in firefox/icons, apple-touch-icon and icon-512 in tools/phone. -->
 <script>
-const NAVY = '#0E1A2B', ORANGE = '#F26B1D';
-// sq: the rounded navy square (app icons); small sizes drop the seams and let the 6 fill the ball
-function draw(px, sq) {
-  const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.scale(px / 120, px / 120);
-  const small = px <= 32;
-  // iOS rounds home-screen icons itself, so the phone's icon is a full navy square
-  if (sq) { g.fillStyle = NAVY; g.beginPath(); g.roundRect(0, 0, 120, 120, sq === 'full' ? 0 : 27); g.fill(); }
-  const r = sq ? 40 : 58; g.fillStyle = ORANGE; g.beginPath(); g.arc(60, 60, r, 0, Math.PI * 2); g.fill();
-  const k = r / 54; // the logo is drawn on a 54 radius ball; scale its seams and 6 to this ball
-  g.save(); g.translate(60, 60); g.scale(k, k); g.translate(-60, -60);
-  g.strokeStyle = NAVY; g.lineCap = 'round';
-  if (!small) { g.lineWidth = px <= 64 ? 7 : 5; [[22, 35], [98, 85]].forEach(([x, cx]) => { g.beginPath(); g.moveTo(x, 24); g.bezierCurveTo(cx, 45, cx, 75, x, 96); g.stroke(); }); }
-  g.fillStyle = NAVY; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = (small ? 100 : 74) + 'px Graduate'; g.fillText('6', 60, small ? 96 : 85);
-  g.restore(); document.body.appendChild(c); return c.toDataURL('image/png');
+const NAVY = '#0E1A2B', ORANGE = '#F26414', CREAM = '#F5F1EA';
+// panels and number, in a 200 box; 16 and 32 px drop the seams and use a bigger 6
+const FULL = ['M3.38 0A116.3 116.3 0 0 1 50.19 52.57L75.76 27L95.5 27L95.5 0ZM104.5 0L104.5 27L124.24 27L149.81 52.57A116.3 116.3 0 0 1 196.62 0ZM0 95.5L46.69 95.5L46.69 68.89A107.3 107.3 0 0 0 0 8.47ZM200 8.47A107.3 107.3 0 0 0 153.31 68.89L153.31 95.5L200 95.5ZM0 191.53A107.3 107.3 0 0 0 46.69 131.11L46.69 104.5L0 104.5ZM200 104.5L153.31 104.5L153.31 131.11A107.3 107.3 0 0 0 200 191.53ZM95.5 200L95.5 173L75.76 173L50.19 147.43A116.3 116.3 0 0 1 3.38 200ZM196.62 200A116.3 116.3 0 0 1 149.81 147.43L124.24 173L104.5 173L104.5 200Z', 'M144.31 59.79L120.51 36L79.49 36L55.69 59.79L55.69 140.21L79.49 164L120.51 164L144.31 140.21L144.31 109.19L125.27 90.15L81.13 90.15L81.13 71.82L91.51 61.44L108.49 61.44L118.87 71.82L118.87 71.86L144.31 71.86ZM81.13 124.35L91.42 114.06L108.58 114.06L118.87 124.35L118.87 128.27L108.58 138.56L91.42 138.56L81.13 128.27Z'];
+const SMALL = ['M0 0L0 200L200 200L200 0ZM128.59 14L162.92 48.33L162.92 151.67L128.59 186L71.41 186L37.08 151.67L37.08 48.33L71.41 14Z', 'M151.92 52.88L124.04 25L75.96 25L48.08 52.88L48.08 147.12L75.96 175L124.04 175L151.92 147.12L151.92 110.77L129.62 88.46L77.88 88.46L77.88 66.98L90.05 54.81L109.95 54.81L122.12 66.98L122.12 67.02L151.92 67.02ZM77.88 128.54L89.94 116.48L110.06 116.48L122.12 128.54L122.12 133.13L110.06 145.19L89.94 145.19L77.88 133.13Z'];
+// round: rounded corners. iOS rounds home-screen icons itself, so the phone's icon is a full square
+function draw(px, round) {
+  const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.scale(px / 200, px / 200);
+  if (round) { g.beginPath(); g.roundRect(0, 0, 200, 200, 200 * 0.2237); g.clip(); }
+  const [panels, six] = px <= 32 ? SMALL : FULL;
+  g.fillStyle = NAVY; g.fillRect(0, 0, 200, 200); g.fillStyle = ORANGE; g.fill(new Path2D(panels)); g.fillStyle = CREAM; g.fill(new Path2D(six));
+  document.body.appendChild(c); return c.toDataURL('image/png');
 }
-window.icons = async () => { await document.fonts.load('74px Graduate');
-  const out = {}; [16, 32].forEach(p => out['icon-' + p] = draw(p, false)); [48, 96, 128].forEach(p => out['icon-' + p] = draw(p, true));
-  out['apple-touch-icon'] = draw(180, 'full'); out['icon-512'] = draw(512, true); return out; };
+window.icons = async () => { const out = {}; [16, 32, 48, 96, 128].forEach(p => out['icon-' + p] = draw(p, true));
+  out['apple-touch-icon'] = draw(180, false); out['icon-512'] = draw(512, true); return out; };
 </script></body></html>

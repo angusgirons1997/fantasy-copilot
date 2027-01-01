@@ -1,0 +1,173 @@
+{
+ "2026-11-23": {
+  "players": 156,
+  "noResult": 6,
+  "meanGames": {
+   "bbm": 3.2243589743589745,
+   "yh": 3.217948717948718,
+   "actual": 2.9294871794871793
+  },
+  "withRecent": 0,
+  "errorVsBbmPct": {
+   "perGame": {
+    "yh": -2.9,
+    "avg": -3.7,
+    "recent": null,
+    "avgOnRecentSet": null
+   },
+   "week": {
+    "yh": -2.2,
+    "avg": -2.7,
+    "recent": null
+   }
+  }
+ },
+ "2026-11-30": {
+  "players": 156,
+  "noResult": 8,
+  "meanGames": {
+   "bbm": 2.6474358974358974,
+   "yh": 2.641025641025641,
+   "actual": 2.378205128205128
+  },
+  "withRecent": 137,
+  "errorVsBbmPct": {
+   "perGame": {
+    "yh": -0.1,
+    "avg": -1.4,
+    "recent": 20.7,
+    "avgOnRecentSet": -1.5
+   },
+   "week": {
+    "yh": -3.2,
+    "avg": -4,
+    "recent": 25.8
+   }
+  },
+  "catsAboveRandomPick": {
+   "B1 bbm": 0.219,
+   "B1 yh": 0.198,
+   "B1 avg": 0.208,
+   "B1 recent": 0.161,
+   "B2 bbm": 0.219,
+   "B2 yh": 0.199,
+   "B2 avg": 0.21,
+   "B2 recent": 0.161,
+   "X1 BBM rates, true games": 0.26,
+   "X2 true rates, BBM games": 0.424,
+   "most games": 0.054,
+   "hindsight best": 0.651
+  }
+ },
+ "2026-12-07": {
+  "players": 156,
+  "noResult": 6,
+  "meanGames": {
+   "bbm": 2.1923076923076925,
+   "yh": 2.173076923076923,
+   "actual": 2.0128205128205128
+  },
+  "withRecent": 148,
+  "errorVsBbmPct": {
+   "perGame": {
+    "yh": -1.5,
+    "avg": -2.2,
+    "recent": 9.9,
+    "avgOnRecentSet": -2.6
+   },
+   "week": {
+    "yh": -0.7,
+    "avg": -2,
+    "recent": 12.5
+   }
+  },
+  "catsAboveRandomPick": {
+   "B1 bbm": 0.254,
+   "B1 yh": 0.275,
+   "B1 avg": 0.272,
+   "B1 recent": 0.236,
+   "B2 bbm": 0.254,
+   "B2 yh": 0.274,
+   "B2 avg": 0.272,
+   "B2 recent": 0.236,
+   "X1 BBM rates, true games": 0.276,
+   "X2 true rates, BBM games": 0.463,
+   "most games": 0.154,
+   "hindsight best": 0.651
+  }
+ },
+ "2026-12-14": {
+  "players": 154,
+  "noResult": 6,
+  "meanGames": {
+   "bbm": 3.6363636363636362,
+   "yh": 3.5714285714285716,
+   "actual": 3.1233766233766236
+  },
+  "withRecent": 146,
+  "errorVsBbmPct": {
+   "perGame": {
+    "yh": -1.3,
+    "avg": -2.3,
+    "recent": 8.6,
+    "avgOnRecentSet": -2.5
+   },
+   "week": {
+    "yh": 1.3,
+    "avg": -1.1,
+    "recent": 10.7
+   }
+  },
+  "catsAboveRandomPick": {
+   "B1 bbm": 0.219,
+   "B1 yh": 0.234,
+   "B1 avg": 0.231,
+   "B1 recent": 0.211,
+   "B2 bbm": 0.219,
+   "B2 yh": 0.218,
+   "B2 avg": 0.221,
+   "B2 recent": 0.211,
+   "X1 BBM rates, true games": 0.309,
+   "X2 true rates, BBM games": 0.391,
+   "most games": 0.063,
+   "hindsight best": 0.65
+  }
+ },
+ "2026-12-21": {
+  "players": 173,
+  "noResult": 13,
+  "meanGames": {
+   "bbm": 3.46242774566474,
+   "yh": 3.468208092485549,
+   "actual": 2.9190751445086707
+  },
+  "withRecent": 169,
+  "errorVsBbmPct": {
+   "perGame": {
+    "yh": 2.2,
+    "avg": -0.5,
+    "recent": 4.5,
+    "avgOnRecentSet": -0.6
+   },
+   "week": {
+    "yh": 5.1,
+    "avg": 1.1,
+    "recent": 9.2
+   }
+  },
+  "catsAboveRandomPick": {
+   "B1 bbm": 0.214,
+   "B1 yh": 0.209,
+   "B1 avg": 0.213,
+   "B1 recent": 0.173,
+   "B2 bbm": 0.214,
+   "B2 yh": 0.209,
+   "B2 avg": 0.217,
+   "B2 recent": 0.173,
+   "X1 BBM rates, true games": 0.294,
+   "X2 true rates, BBM games": 0.389,
+   "most games": 0.071,
+   "hindsight best": 0.638
+  }
+ }
+}

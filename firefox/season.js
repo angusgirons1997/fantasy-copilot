@@ -739,8 +739,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // a pickup against your matchup (owner, 28 Dec): Matchup Monster's projected totals with one player in and one out, by plain arithmetic. Added =
   // his per-game projection there x the games he could start (from tomorrow; a legal spot with everyone else of yours who plays that day started);
   // taken off = the drop's, counted the same way. Percentages from makes and attempts. Each category then reads: turned your way, given away, or closer. No chances of ours.
-  // score only sorts: +1 a category turned your way, −1 one given away, else the share of the gap closed. Extra in a category you already
-  // win, and punted categories, count for nothing.
+  // score only sorts (owner, 2 Jan): each category's change x how close it is, which is Matchup Monster's chance (50% counts in full, 0% and 100% not at all), on
+  // Matchup Monster's own scale for that category (unit). Extra in a category already won or lost
+  // counts for nothing by itself (0% and 100% weigh 0). A punted category counts only when this one move takes it from behind to ahead.
   const mmWeeks = lg => { const t = usToday(); const L = weeks(lg).filter(w => w.end >= t && !w.synthetic && w.players && w.totals && w.days); const pickW = f => L.filter(f).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : (b.ts || 0) - (a.ts || 0))[0] || null; return { now: pickW(w => w.start <= t), next: pickW(w => w.start > t) }; };
   function weekFit(lg, M, m) { if (!m) return null; const l0 = leaguesKnown().find(x => x.league === lg); const slots = (((l0 && ST['ysetp:' + l0.lid]) || {}).slots || []).filter(START_SLOT); if (!slots.length) return null;
     const side = m.t2 && m.me && m.t2.name === m.me ? 1 : 0; const T = m.totals[m.me], O = m.totals[m.opp]; if (!T || !O) return null; const from = addDayS(usToday(), 1); const y = yrFor(lg); const yel = {}, yil = new Set(((y && y.rows) || []).filter(r => /^IL/.test(r.slot || '')).map(r => K(r.name))); ((y && y.rows) || []).forEach(r => { yel[K(r.name)] = (r.elig || []).filter(START_SLOT); });
@@ -748,15 +749,21 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const el = p => { const e = yel[K(p.name)] || []; return e.length ? new Set(e) : eligOf(String((M.P[p.bbm] || {}).pos || p.pos || '').toUpperCase().split(/[\s,/]+/).filter(Boolean)); };
     const on = (p, i) => { const g = p.games[i]; return !!(g && !g.zero && !g.fin) && !yil.has(K(p.name)); }; const days = m.days.map((d, i) => [typeof d === 'string' ? d : d.date, i]).filter(x => x[0] >= from);
     const vol = k => cur.reduce((a, p) => a + p.games.filter(g => g && g.on && !g.zero).length * (+(p.st || {})[k] || 0), 0); const V = { fga: vol('fga'), fta: vol('fta') };
-    const cats = (m.cats || []).filter(c => !(M.ctx.punt || []).includes(c) && T[c] != null && O[c] != null); const EL = new Map(cur.map(p => [p, el(p)]));
+    const P = m.bbmWin || {}, PUNT = M.ctx.punt || [], cats = (m.cats || []).filter(c => T[c] != null && O[c] != null && P[c] != null); const near = c => 4 * P[c] * (1 - P[c]);
+    // how big a gap is in each category, read off Matchup Monster itself: 90 points ahead = 82% gives its scale for points. A category too level or too one-sided to read takes the others' typical scale times how much players differ in it
+    const both = m.players.filter(p => p.type === 'cur' && p.st), med = v => v.sort((x, y) => x - y)[v.length >> 1]; const pct = c => c === 'fg%' || c === 'ft%', mkOf = c => c === 'fg%' ? 'fg' : 'ft'; const zOf = p => { let lo = -4, hi = 4; for (let k = 0; k < 30; k++) { const z = (lo + hi) / 2, t = 1 / (1 + 0.2316419 * Math.abs(z)), q = Math.exp(-z * z / 2) * 0.3989423 * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); if ((z > 0 ? 1 - q : q) < p) lo = z; else hi = z; } return (lo + hi) / 2; };
+    const diff = Object.fromEntries(cats.map(c => { const v = both.map(p => pct(c) ? ((+p.st[mkOf(c)] || 0) - O[c] * (+p.st[mkOf(c) + 'a'] || 0)) / (V[mkOf(c) + 'a'] || 1) : +p.st[c] || 0), a = v.reduce((x, y) => x + y, 0) / (v.length || 1); return [c, Math.sqrt(v.reduce((x, y) => x + (y - a) * (y - a), 0) / (v.length || 1))]; }));
+    const unit = {}, ratio = []; cats.forEach(c => { const z = P[c] > 0.03 && P[c] < 0.97 ? zOf(P[c]) : 0, g = (c === 'to' ? -1 : 1) * (T[c] - O[c]); if (Math.abs(z) >= 0.2 && g / z > 0) { unit[c] = g / z; if (diff[c] > 0) ratio.push(unit[c] / diff[c]); } }); const typ = ratio.length ? med(ratio) : 1; cats.forEach(c => { if (!unit[c]) unit[c] = typ * diff[c]; });
+    const EL = new Map(cur.map(p => [p, el(p)]));
     const calc = (add, drop) => { const a = fa[add]; if (!a || !a.st) return null; const d = drop ? cur.find(p => p.bbm === String(drop)) : null; if (drop && !d) return null; /* read before he joined your team: nothing to compare yet */ const ea = el(a); let n = 0, off = 0;
       days.forEach(([, i]) => { const others = cur.filter(p => p !== d && on(p, i)).map(p => EL.get(p)); if (d && on(d, i) && fitsAll(others.concat([EL.get(d)]), slots)) off++; const g = a.games[i]; if (g && !g.zero && !g.fin && fitsAll(others.concat([ea]), slots)) n++; });
       if (!n) return { n: 0, off, rows: [], score: -1e9 }; const D = k => n * (+a.st[k] || 0) - (d ? off * (+(d.st || {})[k] || 0) : 0); const rows = [], skip = [];
       cats.forEach(c => { let to; if (c === 'fg%' || c === 'ft%') { const mk = c === 'fg%' ? 'fg' : 'ft', at = mk + 'a'; const v = V[at] + D(at); if (!(v > 0)) return; to = (T[c] * V[at] + D(mk)) / v; } else if (Number.isFinite(+a.st[c]) && a.st[c] != null) to = T[c] + D(c); else { skip.push(c); return; }
-        const s = c === 'to' ? -1 : 1; const g0 = s * (T[c] - O[c]), g1 = s * (to - O[c]); const e = /%/.test(c) ? 0.001 : 0.5; /* less than the totals' own rounding is level */ const kind = g0 <= 0 && g1 >= e ? 'won' : g0 >= 0 && g1 <= -e ? 'lost' : g0 <= 0 && g1 > g0 ? 'closer' : g0 > 0 && g1 < g0 ? 'thinner' : g0 < 0 && g1 < g0 ? 'further' : 'same';
-        const pt = kind === 'won' ? 1 : kind === 'lost' ? -1 : kind === 'closer' || kind === 'thinner' ? (g1 - g0) / Math.max(Math.abs(g0), 2 * e) : 0; rows.push({ c, me: T[c], to, opp: O[c], kind, pt }); });
-      return { n, off, rows, skip, score: rows.reduce((x, r) => x + (r.kind === 'won' || r.kind === 'lost' ? 100 : 1) * r.pt, 0) }; }; // categories turned come first, then gaps closed
-    return { m, cats, calc, fas: Object.keys(fa), gap: cats.map(c => ({ c, me: T[c], opp: O[c], behind: (c === 'to' ? O[c] - T[c] : T[c] - O[c]) < 0 })) }; }
+        const s = c === 'to' ? -1 : 1; const g0 = s * (T[c] - O[c]), g1 = s * (to - O[c]); const e = /%/.test(c) ? 0.001 : 0.5; /* less than the totals' own rounding is level */ const kind = g0 <= 0 && g1 >= e ? 'won' : g0 >= 0 && g1 <= -e ? 'lost' : g0 <= 0 && g1 > g0 ? 'closer' : g0 > 0 && g1 < g0 ? 'thinner' : g0 < 0 && g1 < g0 ? 'further' : g1 > g0 ? 'safer' : 'same';
+        const punt = PUNT.includes(c); if (punt && kind !== 'won') return;
+        const pt = unit[c] > 0 ? near(c) * (g1 - g0) / unit[c] : 0; rows.push({ c, me: T[c], to, opp: O[c], win: P[c], punt, kind, pt }); });
+      return { n, off, rows, skip, score: rows.reduce((x, r) => x + r.pt, 0) }; };
+    return { m, cats, calc, unit, fas: Object.keys(fa), close: cats.filter(c => !PUNT.includes(c) && P[c] >= 0.25 && P[c] <= 0.75).sort((a, b) => near(b) - near(a)).map(c => ({ c, me: T[c], opp: O[c], win: P[c] })) }; }
   // the pickups that help that matchup most, each with the streaming spot it helps most in place of (nobody with an open spot). A swap Basketball
   // Monster says costs you Win% over the range picked is left out.
   function weekPicks(lg, M, B, m, n = 5) { const F = weekFit(lg, M, m); if (!F || !B || !B.pool) return null; const drops = B.open ? [null] : [...(B.spots || [])]; const out = [];
@@ -1382,7 +1389,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const tick = (id, label, on, note) => `<label class="kvr ck"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
     const U = uiPrefs();
     // 1. how it looks and opens (owner, 10 Dec: Settings is for customising the app; the league's rules moved to the League page, the build to Roster)
-    let h = card('display', 'Display', (DESK ? `<div class="slab">Theme</div>${segm('data-uitheme', window.DESKTHEME.mode(), [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match Firefox']])}
+    let h = card('display', 'Display', (DESK ? `<div class="slab">Theme</div>${segm('data-uitheme', window.DESKTHEME.mode(), [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match my screen']])}
       <div class="slab">Open Sixth Man on</div>${segm('data-uistart', U.start || 'week', [['lgpage', 'League'], ['week', 'Matchup'], ['team', 'Roster'], ['players', 'Transactions']])}` : '')
       + tick('showTags', 'Show analyst tags', showTags(lg), 'Buy Low, Sell High and the like beside player names'));
     // 2. what gets suggested: each limit in one plain sentence, with how many make the cut right now
@@ -2422,6 +2429,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   let syncing = false; const planFrom = {}, planNow = {};
   function syncTick() { const sb = $('syncNow'); if (!sb) return; sb.dataset.tick = 1; sb.classList.remove('busy', 'err'); sb.classList.add('done');
     clearTimeout(window.__tickT); window.__tickT = setTimeout(() => { delete sb.dataset.tick; sb.classList.remove('done'); syncBar(); }, 1600); }
+  function syncPop(on) { const p = $('syncbar'), b = $('syncNow'); if (!DESK || !p || !b) return; p.hidden = !on; b.setAttribute('aria-expanded', String(!!on)); }
   function syncBar() {
     const lg = league(); const y = leaguesKnown().find(l => l.league === lg); const st = y && ST['sync:' + y.lid]; const lk = ST.syncLock && Date.now() - ST.syncLock.ts < 4 * 60e3;
     const P = ST.syncProgress && Date.now() - ST.syncProgress.ts < 3 * 60e3 ? ST.syncProgress : null, pr = P && !P.deep ? P.msg : '';
@@ -2431,13 +2439,15 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // one status line: what's happening, or the most important thing that's late (amber: it fixes itself; details in Settings)
     const H = healthNow[lg] || { iss: [] }; const top = H.iss.find(i => i[0] === 'bad') || H.iss.find(i => i[0] === 'warn') || H.iss[0];
     const left = syncing || lk ? `<span>${esc(pr ? 'Syncing ' + pr + '…' : 'Syncing…')}</span>` : deepTxt ? `<span class="deepsync">${esc(deepTxt)}</span>` : top ? `<button class="stl" id="healthB" title="${esc(H.iss.map(i => i[1]).join('\n'))}"><i class="dot ${top[0] === 'bad' ? 'd-warn' : ''}"></i>${esc(top[1])}${H.iss.length > 1 ? ` <span class="muted">+${H.iss.length - 1}</span>` : ''}</button>` : `<span>${good ? 'Updated ' + ago(good) : 'Not synced yet'}</span>`;
-    $('syncbar').innerHTML = left;
+    const deep = !(syncing || lk) && !!deepTxt; $('syncbar').innerHTML = left + (DESK && (deep || top) && !(syncing || lk) ? '<button id="syncAgain" type="button" class="x-bt">Sync now</button>' : '');
     // the sync button sits in the top bar: just the arrows (spinning while a sync runs), a green tick for a moment when one finishes
     // (8.2.0) arrows round a basketball: orange and spinning while a sync runs, red after a failed sync, green otherwise
-    const sb = $('syncNow'); const run = !!(syncing || lk), err = !run && !!(st && st.err); sb.classList.toggle('busy', run); sb.classList.toggle('err', err); sb.disabled = syncing; if (!sb.innerHTML) sb.innerHTML = ICON.sync;
-    if (DESK) $('syncbar').title = $('syncbar').textContent; sb.title = run ? 'Syncing…' : err ? 'The last sync failed: tap to sync again' : 'Synced: tap to sync now'; sb.setAttribute('aria-label', sb.title);
-    { const hb = $('healthB'); if (hb) hb.onclick = () => showSettings(true, 'diag'); }
-    sb.onclick = () => runSync(true);
+    const sb = $('syncNow'); const run = !!(syncing || lk), err = !run && !!(st && st.err); sb.classList.toggle('busy', run); sb.classList.toggle('err', err); sb.disabled = !DESK && syncing; if (!sb.innerHTML) sb.innerHTML = ICON.sync;
+    sb.title = run ? 'Syncing…' : err ? 'The last sync failed: tap to sync again' : DESK && deep ? 'Updating the longer lists: tap for progress' : 'Synced: tap to sync now'; sb.setAttribute('aria-label', sb.title);
+    { const hb = $('healthB'); if (hb) hb.onclick = () => { syncPop(false); showSettings(true, 'diag'); }; }
+    // desktop (owner, 2 Jan): the words sit in a small pop-up under the icon, not in the bar. A press opens it, and starts a sync when nothing is running or late; an orange dot says something is late
+    if (DESK) { const late = !run && !deep && !err && !!top; sb.classList.toggle('deep', deep); sb.classList.toggle('late', late); if (late) { sb.title = 'Something is late: tap to see what'; sb.setAttribute('aria-label', sb.title); } const again = $('syncAgain'); if (again) again.onclick = () => runSync(true); }
+    sb.onclick = !DESK ? () => runSync(true) : () => { const open = $('syncbar').hidden; syncPop(open); if (open && !run && !deep && !top) runSync(true); };
     // phone (owner, 14 Dec): the top bar's orb is the league's home (Season → League); syncing is the pull down from the top of the page,
     // which still presses this hidden sync button, so its state and the "Syncing…" line work as before
     if (!DESK) { sb.style.display = 'none'; let hb = $('lgHome');
@@ -2476,7 +2486,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     try { renderB(); } catch (e) { $('out').innerHTML = '<div class="card">Something went wrong: ' + esc(e.message) + '</div>'; console.error(e); }
   }
   // what the desktop dashboard reads: the same functions the panel uses, never a copy of them
-  window.SIXTH = { gameLog, nextGames, mmWeeks, weekFit, weekPicks, pairTest, testPair, plainFor, pairBusy: () => pairBusy, puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
+  window.SIXTH = { syncPop, gameLog, nextGames, mmWeeks, weekFit, weekPicks, pairTest, testPair, plainFor, pairBusy: () => pairBusy, puntRoster, puntSum, PUNT_NOTE, sv2, injInfo, injA, ranksOf, rankHead, leagueRules, TM_STALE, catBoard, catTable, buildLine, buildCost, BUILD_NOTE, wlt, get ST() { return ST; }, exactResult, bbmBoard, teamLeft, teamGames, DESK, esc, fmtD, of99, usToday, sur, teamN, slotN, oppW, ago, injWord, league, leaguesKnown, S, saveS, render, toast, runSync,
     curTab, setTab: t => { if (uiTab === t) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } uiTab = t; render(); window.scrollTo(0, 0); }, navAlert: () => navAlert,
     yLink, injFor, briefItems, tmDeals, finderDeals, finderNote, boardFor, faFor, revOf, revText, HZ, TPZ, tpzOf, tmFor, tpzSwitch, pickFacts, factsLine, rangeOf, STARTS_NOTE, dropOrder, rosterCheck, modelFor, yrFor, actualFor, dayCheck, seasonState, bbmView, nextOf, mmWeek, gamesLeft, lastGood, standProj, lu: () => luLast, ct: () => ct, anaOn, strategyState, readsFor, bar99: lg => bar99(lg), pick99: lg => pick99(lg), themMin: lg => themMin(lg), fairMin: lg => fairMin(lg), bestBuilds, puntFor: lg => puntFor(lg), hzOf: lg => hzOf(lg), paTab: () => paTab, setPa: t => { paTab = t; if (uiTab === 'players') render(); else window.SIXTH.setTab('players'); } };
   $('toDraft').onclick = () => { if (DESK) { window.SIXTH.setTab('week'); return; } location.href = 'home.html'; };

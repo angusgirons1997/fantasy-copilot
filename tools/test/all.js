@@ -33,6 +33,7 @@ const steps = [
   ['t_notes', 'node', ['tools/test/t_notes.js']],
   ['t_news', 'node', ['tools/test/t_news.js']],
   ['t_swap', 'node', ['tools/test/t_swap.js']],
+  ['t_syncpop', 'node', ['tools/test/t_syncpop.js']],
   ['t_leagues', 'node', ['tools/test/t_leagues.js']],
   ['t_trade_done', 'node', ['tools/test/t_trade_done.js']],
   ['t_create', 'node', ['tools/test/t_create.js']],

@@ -1259,3 +1259,17 @@ Supersedes the older notes on how the desktop looks (Stitch, Tailwind classes). 
 - `score` presses Save Selections (the owner found it) in place of Process, also after the planned lineup is ticked. It replaces selections saved by hand on that page.
 - Every remaining game ticked but none already played is never used as the week (the last good copy stays).
 - Checked live 2 Jan in both leagues, this week and next (the steps run in the browser pane, not yet by the Firefox sync). Tests: t_mm_save, t_mm_yahoo_ticks.
+
+## For your matchup: only what's up for grabs (owner, 2 Jan 2027, released as 9.22.0)
+Supersedes the order in "For your matchup" under Pickups and drops put right. Found on Boomers: 3-pointers (0% chance, not punted in the app) were being chased while narrow leads earned nothing.
+- **Order** (`weekFit`): each category's change x how close it is, added up. Close = Matchup Monster's own chance, 4p(1−p): 50% counts in full, 0% and 100% not at all. A narrow lead that grows counts, one that shrinks is taken off.
+- **Scale** (`unit`): how big a gap is in each category is read off Matchup Monster itself (its margin and its chance), so a steal and a point compare. Too level or too one-sided to read: the other categories' typical scale x how much players differ in it. Sorting only; never shown as a chance.
+- **Punted categories** are ignored, except when that one move takes it from behind to ahead and it isn't hopeless (owner's exception).
+- The card reads "Up for grabs: PTS 55%, …" (25 to 75%, punts left out), not "Behind in …". A swap that costs Win% over the range is still left out.
+- The punt toast's Undo was an empty white box on the desktop (white text on the button's own background): `.toast .lnk.tact`.
+- Test: t_swap.
+
+## The desktop's top bar (owner, 2 Jan 2027, released as 9.22.0)
+- Right side: league name, sync, inbox, settings. No light and dark button: it follows the screen; Settings → Display can fix it to light or dark. A choice made with the old button no longer counts (`deskTheme2`).
+- The sync words are never in the bar. They're in a small pop-up under the sync icon (`#syncbar`, `syncPop`). A press opens it, and starts a sync unless one is running, the longer lists are updating or something is late; then it has its own "Sync now".
+- The icon says the rest: orange and spinning = syncing; green and turning slowly = the longer lists; red = the last sync failed; an orange dot = something is late. Test: t_syncpop.

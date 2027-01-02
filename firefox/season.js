@@ -1408,6 +1408,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // 3. which Firefox notifications this computer shows (sign-in and failed-read ones always do)
     if (!window.PHONE_V || DESK) h += card('lineups', 'Lineups', tick('autolu', 'Set my lineups automatically', U.autolu, 'Checks every 5 minutes while Firefox is open on this computer. Uses Basketball Monster’s lineup and swaps out anyone ruled out') + '<div class="sub">A lineup you change yourself on Yahoo stays: after that, only a player ruled out is replaced. It never adds, drops or moves anyone on the injured list.</div>');
     if (!window.PHONE_V || DESK) h += card('notify', 'Notifications', tick('nt-lineup', 'A starter is ruled out', U.notify.lineup !== false, 'Or your lineup is changed for you') + tick('nt-opp', 'My opponent adds a player', U.notify.opp !== false) + tick('nt-pick', 'Monday reminder to log my own pick', U.notify.pick !== false, 'For the Performance page') + '<div class="sub">You are always told when Yahoo or Basketball Monster signs you out.</div>');
+    if (DESK) h += card('about', 'About Sixth Man', '<div class="x-pills"><button type="button" class="btn" data-about="how">How it works</button><button type="button" class="btn" data-about="perf">Performance</button></div>');
     h += card('conn', 'Accounts', bbmAuthHtml() + yapiHtml());
     h += fold('help', 'Help and diagnostics', `${tick('swap', "I'm Team 2 on Matchup Monster", !!s.swap, 'Only if your side and your opponent’s are the wrong way round')}${trackHtml(lg)}${diagHtml(lg, p)}`);
     return h; }
@@ -1431,6 +1432,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const sp = $('spare'); if (sp) sp.onchange = e => set(() => { s.spare = e.target.checked; });
     const sw = $('swap'); if (sw) sw.onchange = e => set(() => { s.swap = e.target.checked; });
     const tg = $('showTags'); if (tg) tg.onchange = e => set(() => { s.showTags = e.target.checked; });
+    document.querySelectorAll('#setPane [data-about]').forEach(b => b.onclick = () => { showSettings(false); window.STAB = b.dataset.about; (window.STABS = window.STABS || {}).season = b.dataset.about; if (uiTab === 'season') { render(); window.scrollTo(0, 0); } else window.SIXTH.setTab('season'); });
     document.querySelectorAll('#setPane [data-uitheme]').forEach(b => b.onclick = () => { window.DESKTHEME.set(b.dataset.uitheme); render(); });
     document.querySelectorAll('#setPane [data-uistart]').forEach(b => b.onclick = () => { savePrefs({ start: b.dataset.uistart }); render(); });
     document.querySelectorAll('#setPane [data-fair]').forEach(b => b.onclick = () => set(() => { s.fairMin = { off: 0, loose: 0.6, std: null, strict: 0.9 }[b.dataset.fair]; }));

@@ -121,7 +121,7 @@ function names(st, lid) { st = st || {}; const y = Object.keys(st).filter(k => k
   const key = (root.NAMES && root.NAMES.key) || (n => n.toLowerCase()); const taken = new Set(((st['lgscan:' + lid] || {}).teams || []).flatMap(t => t.players || []).concat(mine).map(key));
   const all = Object.values(ros).map(p => p.n).filter(n => n && !taken.has(key(n))).slice(0, 600); return { mine, all }; }
 function recorder(st, lid, rep, opt) { const full = !!(opt || {}).full; const line = (t, b) => '<div class="x-pfl"><i></i><span>' + t + '</span>' + (b || '') + '</div>';
-  if (!canRecord()) { const t = 'Your own pick and the reasons for your moves are recorded on the PC (Season → Performance).'; return !rep ? '' : full ? line(t) : '<div class="card"><div class="sub">' + t + '</div></div>'; }
+  if (!canRecord()) { const t = 'Your own pick and the reasons for your moves are recorded on the PC (Settings → Performance).'; return !rep ? '' : full ? line(t) : '<div class="card"><div class="sub">' + t + '</div></div>'; }
   const a = auditState(lid); const off = LS().getItem('perfAskOff') === '1'; const cl = full ? 'x-bt x-quiet x-s' : 'lnk';
   const say = (a.saved ? 'This week\'s own pick is saved: ' + (a.pick ? esc(a.pick) : 'no move') + '. The result shows below once the matchup is over.' : a.skipped ? 'Skipped this week.' : 'This week\'s own pick isn\'t entered.') + (off ? ' The weekly question is off.' : a.saved || a.skipped ? ' Sixth Man asks again on Monday.' : '');
   const btns = (a.saved ? '' : '<button type="button" class="' + cl + '" data-pf="ask">Enter my own pick</button> ') + (off ? '<button type="button" class="' + cl + '" data-pf="on">Ask me every week</button>' : '');

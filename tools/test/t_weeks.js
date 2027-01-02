@@ -18,6 +18,12 @@ const { doc, build, LID } = require('./fixtures/perf_league.js');
   assert.strictEqual(t[0].st.p, 1019, 'points 1,019'); assert.strictEqual(t[1].st.r, 1383, 'rebounds 1,383'); assert.strictEqual(t[1].st.fg, 1002); assert.strictEqual(t[1].st.fga, 2110);
   console.log('✓ totals of 1,000 and up are read (1,019 points, 1,002/2,110 field goals)'); }
 
+// Yahoo's Totals tab as read live on 2 Jan (Boomers): a starred attempts heading and a starred value are read, never worked out
+{ const H = ['Team', 'FGM', 'FGA*', 'FG%', 'FTM', '3PTM', 'PTS', 'REB', 'AST', 'ST', 'BLK', 'TO', 'DD', '']; const row = (tid, v) => `<tr><td><a href="/nba/${LID}/${tid}">T${tid}</a></td>${v.map(x => `<td>${x}</td>`).join('')}</tr>`;
+  const t = global.SYNC.parseLive(new w.DOMParser().parseFromString(`<table><thead><tr>${H.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${row(9, [168, 360, '.467*', 109, 43, 488, 169, 99, 31, 25, 41, 5, 8])}${row(4, [162, 347, '.467*', 64, 57, 445, 151, 107, 19, 15, 55, 4, 3])}</tbody></table>`, 'text/html'), LID);
+  assert.deepStrictEqual([t[0].st.fga, t[0].st['fg%'], t[0].st.est, t[0].score, t[1].score], [360, 0.467, undefined, 8, 3]); const src = require('fs').readFileSync(require('path').join(__dirname, '../../firefox/sync.js'), 'utf8'); assert.strictEqual((src.match(/&date=totals`/g) || []).length, 2, 'both score reads ask for the Totals tab');
+  assert.strictEqual(global.SYNC.weekGaps({ teams: { 1: { st: { fg: 5, 'fg%': 0.5, fga: 10, est: ['fga'] } }, 2: { st: { fg: 5, 'fg%': 0.5, fga: 10, est: ['fga'] } } } }), 2, 'a finished week with worked-out attempts is read again'); console.log('✓ live scores come from Yahoo\'s Totals tab; starred headings and values are read'); }
+
 // 2. week dates from the log: week 7 ran 30 Nov - 13 Dec; Matchup Monster's 7-13 Dec week never stands in for it
 const days = {}; const add = (from, to, wk) => { for (let d = from; d <= to; d = R.addDay ? R.addDay(d, 1) : new Date(new Date(d + 'T12:00:00Z').getTime() + 864e5).toISOString().slice(0, 10)) days[d] = wk; };
 add('2026-11-23', '2026-11-29', 6); add('2026-11-30', '2026-12-13', 7); add('2026-12-14', '2026-12-15', 8);

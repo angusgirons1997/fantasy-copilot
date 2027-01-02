@@ -633,9 +633,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     Object.keys(seen).forEach(k => { if (!open.has(k) && now - seen[k].ts > 60 * 864e5) delete seen[k]; });
     return { ts: now, rows: L, seen }; }
   // this week's category totals from Yahoo's matchup page (the same numbers the API scoreboard gives)
-  const MKEY = { 'FG%': 'fg%', 'FT%': 'ft%', '3PTM': '3', 'PTS': 'p', 'REB': 'r', 'AST': 'a', 'ST': 's', 'STL': 's', 'BLK': 'b', 'TO': 'to', 'DD': '2d', 'FGM': 'fg', 'FTM': 'ft' };
+  const MKEY = { 'FG%': 'fg%', 'FT%': 'ft%', '3PTM': '3', 'PTS': 'p', 'REB': 'r', 'AST': 'a', 'ST': 's', 'STL': 's', 'BLK': 'b', 'TO': 'to', 'DD': '2d', 'FGM': 'fg', 'FTM': 'ft', 'FGA': 'fga', 'FTA': 'fta' };
   // Yahoo writes 1,000 and up with a comma (points in a two-week matchup): '1,019' is 1019, never dropped (15 Dec)
-  const numY = v => +String(v).replace(/,/g, '');
+  const numY = v => +String(v).replace(/[,*]/g, '');
   function parseLive(d, lid) { const tb = [...d.querySelectorAll('table')].find(t => /FG%|PTS|REB/.test((t.querySelector('thead') || {}).textContent || '') && t.querySelectorAll('tbody tr').length === 2 && !t.id); if (!tb) return null;
     const hd = [...tb.querySelectorAll('thead th')].map(th => (th.textContent || '').replace(/\*/g, '').trim());
     const teams = [...tb.querySelectorAll('tbody tr')].map(tr => { const tds = [...tr.querySelectorAll('td')]; const a = tr.querySelector('a[href*="/nba/' + lid + '/"]'); const m = a && (a.getAttribute('href') || '').match(/\/nba\/\d+\/(\d+)/);
@@ -654,8 +654,9 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
         teams[0].games = { played: a.played, total: a.total, remaining: +n[0] }; teams[1].games = { played: b.played, total: b.total, remaining: +n[3] }; } }
     return teams.every(t => t.tid) ? teams : null; }
   async function yLive(y) {
+    // date=totals: while games are on the page opens on its Live tab, whose scores are drawn by scripts after it loads (2 Jan)
     // without a week number Yahoo opens the current week, so live totals keep coming even when the roster read had no week
-    const d = html(await req(`${YH}/nba/${y.lid}/matchup?${y.week ? 'week=' + y.week + '&' : ''}mid1=${y.tid}`, null, 'Yahoo matchup page')); const teams = parseLive(d, y.lid);
+    const d = html(await req(`${YH}/nba/${y.lid}/matchup?${y.week ? 'week=' + y.week + '&' : ''}mid1=${y.tid}&date=totals`, null, 'Yahoo matchup page')); const teams = parseLive(d, y.lid);
     const wk = y.week || (() => { const m = ((d.querySelector('#matchup-wall-header, .matchup-nav, [class*="week"]') || d.body || {}).textContent || '').match(/Week\s+(\d+)/); return m ? +m[1] : null; })();
     if (!teams) { trace('Yahoo live totals', false, 'category table not found; tables: ' + ([...d.querySelectorAll('table')].map(t => (t.id ? '#' + t.id + ' ' : '') + t.querySelectorAll('tbody tr').length + ' rows [' + sq((t.querySelector('thead') || {}).textContent || '').slice(0, 60) + ']').slice(0, 8).join(' ') || 'none')); return null; }
     const me = teams.find(t => String(t.tid) === String(y.tid)), op = teams.find(t => String(t.tid) !== String(y.tid)); if (!me || !op) return null;
@@ -727,7 +728,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // one finished week for every team: category totals, games and score from each matchup page
   // (with the pairings known, one page per matchup; otherwise each team's own matchup page, skipping teams already covered)
   async function yWeekAll(lid, week, pairs, tids) { const teams = {}; const todo = pairs && pairs.length ? pairs.map(p => p.map(String)) : (tids || []).map(t => [String(t)]);
-    for (const [a, b] of todo) { if (teams[a]) continue; const d = html(await req(`${YH}/nba/${lid}/matchup?week=${week}&mid1=${a}${b ? '&mid2=' + b : ''}`, null, 'Yahoo week ' + week + ' matchup ' + a + (b ? ' v ' + b : ''))); const t = parseLive(d, lid);
+    for (const [a, b] of todo) { if (teams[a]) continue; const d = html(await req(`${YH}/nba/${lid}/matchup?week=${week}&mid1=${a}${b ? '&mid2=' + b : ''}&date=totals`, null, 'Yahoo week ' + week + ' matchup ' + a + (b ? ' v ' + b : ''))); const t = parseLive(d, lid);
       if (!t || t.length !== 2 || t.some(x => Object.keys(x.st).length < 5)) { trace('Yahoo league week ' + week, false, 'matchup for team ' + a + ' not readable'); return null; }
       t.forEach((x, i) => { teams[x.tid] = { name: x.name, st: x.st, score: x.score, games: x.games || null, opp: t[1 - i].tid }; }); await sleep(250); }
     const n = Object.keys(teams).length; if (tids && tids.length && n < tids.length) { trace('Yahoo league week ' + week, false, n + ' of ' + tids.length + ' teams'); return null; }
@@ -1280,7 +1281,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       const actual = {}; cats.forEach(c => { const v = winner(c, (me.st || {})[c], (op.st || {})[c]); if (v != null) actual[c] = v; });
       if (cats.every(c => actual[c] != null)) out[k] = Object.assign({}, t, { actual, final: Object.assign({}, t.final, { me: me.st, op: op.st, score: [me.score, op.score] }), ts2: Date.now() }); }); return out; }
   // how many category totals other teams have and one lacks (a percentage with its makes and attempts isn't missing)
-  function weekGaps(L) { const T = Object.values((L && L.teams) || {}).map(t => t.st || {}); const keys = new Set(T.flatMap(s => Object.keys(s).filter(k => k !== 'est')));
+  // attempts worked out from the percentage count as missing too: Yahoo shows them (FGA*), the reader had dropped the column (2 Jan)
+  function weekGaps(L) { const T = Object.values((L && L.teams) || {}).map(t => { const s = Object.assign({}, t.st); (s.est || []).forEach(k => { s[k] = null; }); return s; }); const keys = new Set(T.flatMap(s => Object.keys(s).filter(k => k !== 'est')));
     return T.reduce((n, s) => n + [...keys].filter(k => s[k] == null && !(k === 'fg%' && s.fg != null && s.fga != null) && !(k === 'ft%' && s.ft != null && s.fta != null)).length, 0); }
   async function dailyPlayerResults(all, log) { const now = Date.now();
     if (now - (all.pjdayTry || 0) < 3600e3) return;

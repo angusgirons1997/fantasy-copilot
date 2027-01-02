@@ -1273,3 +1273,11 @@ Supersedes the order in "For your matchup" under Pickups and drops put right. Fo
 - Right side: league name, sync, inbox, settings. No light and dark button: it follows the screen; Settings → Display can fix it to light or dark. A choice made with the old button no longer counts (`deskTheme2`).
 - The sync words are never in the bar. They're in a small pop-up under the sync icon (`#syncbar`, `syncPop`). A press opens it, and starts a sync unless one is running, the longer lists are updating or something is late; then it has its own "Sync now".
 - The icon says the rest: orange and spinning = syncing; green and turning slowly = the longer lists; red = the last sync failed; an orange dot = something is late. Test: t_syncpop.
+
+## Live scores, and easier pages to read (owner, 2 Jan 2027, released as 9.23.0)
+- **Live scores:** while games are on, Yahoo's matchup page opens on its Live tab, which scripts fill in after it loads, so no score table was read since week 9. `yLive` and `yWeekAll` ask for `&date=totals` (checked live, both leagues; a finished week reads the same).
+  Starred values and headings (`.467*`, `FGA*`) are read; before, Boomers' attempts were worked out, which left its Performance weeks "part checked". Finished weeks with worked-out attempts are read again (`weekGaps`, at most 3 times).
+- **For your matchup:** one category a line, best first: takes the lead, lead grows, closer, lead shrinks, further behind, loses the lead (`W`, `vsRow` in desk.js; the side panel uses the same rows). Up to six a player; the card may grow.
+- **Page buttons** (`.x-pages`): real buttons, the open page filled. Never heading text alone.
+- **Season is the standings:** Current / Still to win / Projected final sit inside the Standings card. How it works and Performance are about the app: Settings → About Sixth Man opens them under their own heading (`data-about`). The phone layout keeps its tabs.
+- Tests: t_weeks, t_league, t_perf_view, t_swap.

@@ -1251,3 +1251,11 @@ Supersedes the older notes on how the desktop looks (Stitch, Tailwind classes). 
   starting and the next finished day (within 3) has the same roster. The replay still checks the week against Yahoo's totals (Mad dogs' week 9: exact).
 - **Design answers:** the opponent's adds aren't in the inbox; no "/ 99" on How it works; the narrow panel's header has the new logo; the Draft helper, minutes, upcoming schedule, Performance's extras and ticking a name in Build a trade stay.
 - Test: t_news.
+
+## Matchup Monster fed from Yahoo's lineups, read with Save Selections (owner, 2 Jan 2027, released as 9.21.1)
+- From 31 Dec every matchup read failed in both leagues. Cause, seen live: Basketball Monster's Import Provider Selections ticks no games (any league, any week), and its Process drops ticks that aren't saved.
+- The sync ticks the games itself (`tickLineups`): both teams' starters for each day from their Yahoo pages (`weekLineups`, `dayStarters`; a page must show the date asked), kept in `oplu:<lid>` (a past day for good, today
+  10 minutes, later days 2 hours). A finished game with no stats isn't ticked. Same as the old import on all 241 games of 21-27 Dec. Basketball Monster's import is only the way back when Yahoo can't be read.
+- `score` presses Save Selections (the owner found it) in place of Process, also after the planned lineup is ticked. It replaces selections saved by hand on that page.
+- Every remaining game ticked but none already played is never used as the week (the last good copy stays).
+- Checked live 2 Jan in both leagues, this week and next (the steps run in the browser pane, not yet by the Firefox sync). Tests: t_mm_save, t_mm_yahoo_ticks.

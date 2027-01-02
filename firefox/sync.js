@@ -158,7 +158,44 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       return tick && tick.checked === expected;
     });
   }
+  // (2 Jan) Basketball Monster's Import Provider Selections ticks no games since 31 Dec, in either league or any week, so both teams' games are
+  // ticked here from Yahoo's own daily lineups, the thing it imported. Same as its old import on every game of 21-27 Dec (241 of 241).
+  // A finished game with no stats (he didn't play) is never ticked. L = { me, opp }: date -> names starting on Yahoo.
+  function tickLineups(d, L) { const m = root.MMPARSE(d, true); let n = 0; if (!m || m.error) return 0;
+    m.players.filter(p => p.type !== 'fa').forEach(p => p.games.forEach(g => { const day = g && g.cb && m.days[g.day], st = day && (p.side === 0 ? L.me : L.opp)[day.date]; if (!st) return;
+      const el = d.getElementById(g.cb); if (!el) return; const on = st.some(x => NM.same(x, p.name)) && !(g.fin && g.val == null && g.min == null);
+      if (on) { el.setAttribute('checked', 'checked'); n++; } else el.removeAttribute('checked'); }));
+    return n; }
+  // who a team starts on a day, from its Yahoo page for that date (any team's page; the page must say it's showing that date)
+  function dayStarters(d, date) {
+    const shown = (d.querySelector('input[name=date]') || {}).value === date || [...d.querySelectorAll('a.Navtarget[href*="date="]')].some(a => (a.getAttribute('href') || '').includes('date=' + date));
+    const rows = [...d.querySelectorAll('tr')].map(tr => ({ pl: tr.querySelector('.pos-label[data-pos]'), a: tr.querySelector('.ysf-player-name a.name, a.name') })).filter(r => r.pl && r.a);
+    if (!shown || !rows.length) return null;
+    return rows.filter(r => !/^(BN|IL\+?|NA)$/.test(r.pl.getAttribute('data-pos'))).map(r => (r.a.getAttribute('title') || r.a.textContent || '').trim()).filter(Boolean); }
+  // both teams' starters for every day of a matchup, kept in oplu:<lid> (a past day for good, today 10 minutes, later days 2 hours). null = a day couldn't be read
+  async function weekLineups(lid, myTid, oppTid, start, end) { const k = 'oplu:' + lid, t0 = usToday(), got = await ST().get([k, 'ylu:' + lid]), kept = got[k] || {}, ylu = got['ylu:' + lid] || {}, out = {}; let fail = null, read = 0;
+    for (const [side, tid] of [['me', String(myTid)], ['opp', String(oppTid)]]) { const T = kept[tid] = kept[tid] || {}, o = out[side] = {};
+      for (let date = start; date <= end; date = addDay(date, 1)) { const y = side === 'me' && ylu[date], e = T[date], fresh = x => x && (x.final || Date.now() - x.ts < (date === t0 ? 10 : 120) * 60e3);
+        if (y && y.rows && fresh(y)) { o[date] = y.rows.filter(r => !/^(BN|IL\+?|NA)$/.test(r.slot)).map(r => r.name); continue; }
+        if (fresh(e)) { o[date] = e.start; continue; }
+        try { const st = dayStarters(html(await req(`${YH}/nba/${lid}/${tid}/team?date=${date}`, null, 'Yahoo lineup ' + tid + ' ' + date)), date); read++;
+          if (!st) throw new Error('no lineup for ' + date + ' on the page'); o[date] = st; T[date] = Object.assign({ ts: Date.now(), start: st }, date < t0 ? { final: true } : {}); }
+        catch (x) { if (x.auth) throw x; fail = 'team ' + tid + ' ' + date + ': ' + x.message; break; } }
+      if (fail) break; }
+    Object.values(kept).forEach(T => Object.keys(T).forEach(x => { if (x < addDay(t0, -15)) delete T[x]; })); if (read) await put({ [k]: kept });
+    trace('Yahoo lineups ' + start, !fail, fail || read + ' days read'); return fail ? null : out; }
+  // (2 Jan, owner) Matchup Monster shows the results table after Save Selections; its Process button stopped giving one on 31 Dec. Save first,
+  // which also keeps the ticks just set; the old Process only when the page has no Save button or still shows no results
+  const noTable = d => { const m = root.MMPARSE(d); return !!(m && m.error && /Final/.test(m.error)); };
+  async function score(d, label) {
+    if (!d.querySelector('[name="SaveButton"]')) return post(d, {}, null, label);
+    const s = await post(d, {}, ['SaveButton', 'Save Selections'], label + ' (save selections)');
+    return noTable(s) ? post(s, {}, null, label) : s;
+  }
   async function bbmWeek(t, tag) {
+    // the lineups to add up: Yahoo's, ticked here; only when Yahoo can't be read, Basketball Monster's own import
+    const L = !t.noImport && t.lid && t.myTid && t.oppTid ? await weekLineups(t.lid, t.myTid, t.oppTid, t.start, t.end) : null;
+    const fill = async lbl => { if (L) { const n = tickLineups(d, L); trace(lbl + ' (ticked from Yahoo)', n > 0, n + ' games'); if (n) return d; } return post(d, {}, ['ImportButton', 'Import Provider Selections'], lbl); };
     let d = html(await bbmGet(BBM, tag + ' open'));
     if (!d.getElementById('Team1DD')) { trace(tag + ' open', false, 'no Matchup Monster form'); throw new Error('Matchup Monster page looks different (Basketball Monster may be updating)'); }
     const opts = [...d.querySelectorAll('#pageTitleRowLeague option')].map(o => ({ id: o.getAttribute('value'), name: strip(o.textContent) }));
@@ -177,12 +214,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     if (t.oppTid && ![...d.querySelectorAll('select[name="Team2DD"] option')].some(o => o.getAttribute('value') === String(t.oppTid))) trace(tag + ' opponent', false, 'team ' + t.oppTid + " isn't in Basketball Monster's team list: " + [...d.querySelectorAll('select[name="Team2DD"] option')].map(o => o.getAttribute('value') + '=' + (o.textContent || '').trim()).join(', '));
     if (t.oppTid && val(d, 'Team2DD') !== String(t.oppTid)) d = await post(d, { __EVENTTARGET: 'Team2DD', Team2DD: String(t.oppTid) }, null, tag + ' opponent');
     const fa = val(d, 'TopFreeAgentsDD'); if (fa != null && +fa < 50) d = await post(d, { __EVENTTARGET: 'TopFreeAgentsDD', TopFreeAgentsDD: '50' }, null, tag + ' free agents 50');
-    if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups');
-    d = await post(d, {}, null, tag + ' process');
+    if (!t.noImport) d = await fill(tag + ' import Yahoo lineups');
+    d = await score(d, tag + ' process');
     const teams = [...d.querySelectorAll('#Team1DD option')].map(o => ({ tid: o.getAttribute('value'), name: (o.textContent || '').trim() })).filter(x => x.tid);
     let m = root.MMPARSE(d), selections = t.noImport ? null : "yahoo";
     // a week that hasn't started can come back without the results table until games are ticked: tick all remaining games and process again
-    if (m && m.error && /Final/.test(m.error)) { try { trace(tag + ' empty page', true, pageText(d)); d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining games'); d = await post(d, {}, null, tag + ' process again'); m = root.MMPARSE(d); selections = "all"; } catch (e) { trace(tag + ' select all', false, e.message); } }
+    if (m && m.error && /Final/.test(m.error)) { try { trace(tag + ' empty page', true, pageText(d)); d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining games'); d = await score(d, tag + ' process again'); m = root.MMPARSE(d); selections = "all"; } catch (e) { trace(tag + ' select all', false, e.message); } }
     // still nothing: let BBM rebuild the week its own way (its week buttons instead of typed dates), then refresh the league's
     // rosters from Yahoo and try once more. Each attempt re-applies league, team, dates and opponent, ticks the remaining games and processes
     if (m && m.error && /Final/.test(m.error)) {
@@ -194,10 +231,12 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (wkBtn) { d = await post(d, {}, wkBtn, tag + ' this week button'); if (t.start !== mondayOf(usToday()) && val(d, 'StartDateTB') !== t.start) d = await post(d, {}, ['NextWeekButon', 'Next Week'], tag + ' next week button'); }
           if (val(d, 'StartDateTB') !== t.start || val(d, 'EndDateTB') !== t.end) d = await post(d, { StartDateTB: t.start, EndDateTB: t.end }, ['SetDatesButon', 'Update'], tag + ' dates (again)');
           if (t.oppTid && val(d, 'Team2DD') !== String(t.oppTid)) d = await post(d, { __EVENTTARGET: 'Team2DD', Team2DD: String(t.oppTid) }, null, tag + ' opponent (again)');
-          if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups (again)');
-          d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining (again)'); d = await post(d, {}, null, tag + ' process (' + how + ')');
+          if (!t.noImport) d = await fill(tag + ' import Yahoo lineups (again)');
+          if (!L) d = await post(d, {}, ['SelectAllRemainingButton', 'Select All Remaining'], tag + ' select all remaining (again)'); d = await score(d, tag + ' process (' + how + ')');
           const m2 = root.MMPARSE(d); trace(tag + ' retry: ' + how, !!(m2 && !m2.error), m2 && m2.error ? m2.error : m2 ? m2.players.length + ' rows' : 'parse failed'); return m2; } catch (e) { trace(tag + ' retry: ' + how, false, e.message); return null; } };
-      for (const how of ['week buttons', 'refresh']) { const m2 = await redo(how); if (m2 && !m2.error) { m = m2; selections = 'all'; break; } } }
+      for (const how of ['week buttons', 'refresh']) { const m2 = await redo(how); if (m2 && !m2.error) { m = m2; selections = L ? 'yahoo' : 'all'; break; } } }
+    // every remaining game ticked but none already played: part of the week passed off as all of it. Not used (the last good copy stays)
+    if (m && !m.error && selections === 'all') { const g = m.players.filter(p => p.type !== 'fa').flatMap(p => p.games).filter(x => x && x.fin && x.val != null); if (g.length && !g.some(x => x.on)) m = { error: 'No Final table for the whole week: games already played are missing.' }; }
     if (!m || m.error) {
       // what Basketball Monster showed, kept for the diagnostics report: the dropdowns' choices and how many game ticks and tables came back
       const opt = id => [...d.querySelectorAll('select[name="' + id + '"] option')].map(o => (o.hasAttribute('selected') ? '*' : '') + o.getAttribute('value') + '=' + (o.textContent || '').trim().slice(0, 24)).join(', ');
@@ -209,7 +248,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     // BBM can lag behind Yahoo pickups: if your Yahoo roster has players BBM doesn't, ask BBM to refresh rosters and read again
     if (t.yNames && t.yNames.length) { const bb = m.players.filter(p => p.side === 0 && p.type !== 'fa'); const miss = t.yNames.filter(n => !bb.some(p => NM.same(p.name, n)));
       if (miss.length) { trace(tag + ' roster check', false, 'BBM missing ' + miss.join(', ') + ': refreshing rosters');
-        try { d = await post(d, {}, ['pageTitleRowRefresh', ''], tag + ' refresh rosters'); if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups'); d = await post(d, {}, null, tag + ' process');
+        try { d = await post(d, {}, ['pageTitleRowRefresh', ''], tag + ' refresh rosters'); if (!t.noImport) d = await fill(tag + ' import Yahoo lineups'); d = await score(d, tag + ' process');
           const m2 = root.MMPARSE(d); if (m2 && !m2.error) { m = m2; selections = t.noImport ? null : 'yahoo'; } } catch (e) { trace(tag + ' refresh rosters', false, e.message); } }
       else trace(tag + ' roster check', true, 'BBM roster matches Yahoo'); }
     // the co-pilot's planned lineup (plan:<league>, under 12 hours old): tick your games for exactly the days and players it
@@ -222,7 +261,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (!n) m.planned = { ts: pl.ts, changed: 0 }; // Yahoo already has it
       if (n) {
         try {
-          d = await post(d, {}, null, tag + ' process your planned lineup');
+          d = await score(d, tag + ' process your planned lineup');
           const updated = root.MMPARSE(d);
           if (updated && !updated.error && matchupChecks(updated, t).every(([, ok]) => ok) && confirmsPlan(d, changes)) {
             m = updated;
@@ -242,8 +281,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
           if (val(d, 'StartDateTB') !== t.start || val(d, 'EndDateTB') !== t.end) d = await setDates(d, t, tag + ' (reopen)'); }
         if (t.myTid) d = await post(d, { __EVENTTARGET: 'Team1DD', Team1DD: String(t.myTid) }, null, tag + ' your team (forced)');
         await teamsRight(' (again)');
-        if (!t.noImport) d = await post(d, {}, ['ImportButton', 'Import Provider Selections'], tag + ' import Yahoo lineups (teams)');
-        d = await post(d, {}, null, tag + ' process (teams)'); const m2 = root.MMPARSE(d); if (m2 && !m2.error) { m = m2; selections = t.noImport ? null : 'yahoo'; } } catch (e) { trace(tag + ' wrong teams', false, e.message); } }
+        if (!t.noImport) d = await fill(tag + ' import Yahoo lineups (teams)');
+        d = await score(d, tag + ' process (teams)'); const m2 = root.MMPARSE(d); if (m2 && !m2.error) { m = m2; selections = t.noImport ? null : 'yahoo'; } } catch (e) { trace(tag + ' wrong teams', false, e.message); } }
     const bad = matchupChecks(m, t).filter(([, ok]) => !ok).map(([name]) => name);
     trace(tag + ' read', !bad.length, `${m.league} · ${m.me} vs ${m.opp} · ${m.start}→${m.end} · ${m.players.length} rows · ${m.cats.length} cats${bad.length ? ' · WRONG: ' + bad.join(', ') : ''}`);
     if (bad.length) throw new Error('Matchup Monster did not switch ' + bad.join(' / ') + ' (stayed on ' + m.start + ', ' + m.me + ' vs ' + m.opp + ')');
@@ -1323,7 +1362,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       // this week's Matchup Monster: if it fails (BBM down or showing no results), the Yahoo side of the sync still runs, and the
       // panel builds the week from BBM's projections instead
       log('this week'); let m; const wkPlan = root.AUTOLU && root.AUTOLU.weekPlan ? root.AUTOLU.weekPlan(await ST().get(null), y.lid, usToday()) : null;
-      try { m = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: y.oppTid, start, end, yNames: y.rows.map(r => r.name), planOf: k => (wkPlan || all['plan:' + k]) }, 'This week');
+      try { m = await bbmWeek({ lid: y.lid, league: y.league, myTid: y.tid, oppTid: y.oppTid, start, end, yNames: y.rows.map(r => r.name), planOf: k => (wkPlan || all['plan:' + k]) }, 'This week');
         await put({ ['mmw:' + m.league + ':' + m.start]: m, ['mm:' + m.league]: m }); st.mmOk = true; st.this = { opp: m.opp }; }
       catch (e) { if (e.auth) throw e; st.mmErr = e.message; m = { league: strip(y.league), start, end, teams: null, failed: true }; }
       const old = (k, h) => !all[k] || Date.now() - (all[k].ts || 0) > (h || 6) * 3600e3;
@@ -1332,7 +1371,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (y.week && (mode === 'full' || old(nextKey))) {
         log('next week'); const on = y.next ? y.next.oppTid : await yOpp(y.lid, y.tid, y.week + 1);
         if (on) await put({ ['ynext:' + y.lid]: { week: (y.week || 0) + 1, oppTid: String(on), start: nStart, end: nEnd, ts: Date.now() } });
-        if (on) { try { const n = await bbmWeek({ league: y.league, myTid: y.tid, oppTid: on, start: nStart, end: nEnd }, 'Next week'); await put({ [nextKey]: n }); st.next = { opp: n.opp }; } catch (e) { st.nextErr = e.message; } }
+        if (on) { try { const n = await bbmWeek({ lid: y.lid, league: y.league, myTid: y.tid, oppTid: on, start: nStart, end: nEnd }, 'Next week'); await put({ [nextKey]: n }); st.next = { opp: n.opp }; } catch (e) { st.nextErr = e.message; } }
         else st.nextErr = 'next opponent not found on Yahoo';
       }
       // the league's moves first: a new one means the rosters below are out of date
@@ -1699,5 +1738,5 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   // Settings → Notifications (uiprefs): sign-in and failed-read notices always show
   async function notifyOk(id) { const k = /^(auth-|selftest|pc-checks)|^autolu\|.*\|(failed|illegal)$/.test(id) ? null : /^opp\|/.test(id) ? 'opp' : id === 'perf-own-pick' ? 'pick' : 'lineup'; if (!k) return true;
     try { const u = (await ST().get('uiprefs')).uiprefs; return !(u && u.notify && u.notify[k] === false); } catch (e) { return true; } }
-  root.SYNC = { parseNews, parseNote, noteDate, yNotes, streamSpots, spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
+  root.SYNC = { tickLineups, dayStarters, weekLineups, parseNews, parseNote, noteDate, yNotes, streamSpots, spotOpen, plainIds, bbmPlain, _minutes: minuteTable, pairProj, yahooNext7, _projLog: projLog, _better: better, onBbm, deepBusy: () => !!deepRun, _each: each, _runDeep: runDeep, _stopDeep: () => { if (DEEP) DEEP.stop = true; }, _par: p => (p === undefined ? PAR : (PAR = p)), yTeam, yOffers, rangeTable, bbmRange, settled, settleDays, dayGaps, trackFix, finishedLineupDates, dailyResultDates, weekGaps, weekSpan: SYNC_weekSpan, parseLive, bbmWeek, rankRows, yrkDue, yrkCheck, yPeriodRanks, notifyOk, offerLog, offerEnd, txMerge, txHistory, RANGES, leagues, rosterSig, txSigOf, scanDue, listDue, markRoster, samePeriod, periodOf, tradesOn, tmPeriod, rosKept, poEndOf, bbmTrades, revSnap, tidy, selfTest, echoOk, parseTx, offerLinks, pendingTrades, parseOffer, bbmFAsRange, rosBox, rangeBoxes, dateWriter, tmxKey, parseTLS, nativeInputs, usToday, tickPlan, confirmsPlan, matchupChecks, completeRosterScan, unhide, parseTM, parseAnalyze, bbmAnalyze, parseFF, bbmFAs, bbmAnalyzeAdd, parseAM, parseRanks, teamPage, yAvail, parseStatus, parsePairs, parseTrend, parseSettings, bbmLogin, req, parseTx, parseLive, parseStand, txWhen, syncAll, syncLeague, serialize, mondayOf, nbaSchedule, auto, leagues, bbmNews, bx, FRESH, newsCheck };
 })(typeof window !== 'undefined' ? window : globalThis);

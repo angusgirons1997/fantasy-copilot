@@ -6,7 +6,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
   const num = s => { const v = parseFloat(String(s).replace(/[^\d.+-]/g, '')); return isNaN(v) ? null : v; };
   const STAT = { 'm/g': 'm', 'p/g': 'p', '3/g': '3', 'r/g': 'r', 'a/g': 'a', 's/g': 's', 'b/g': 'b', 'fg%': 'fgp', 'fga/g': 'fga', 'ft%': 'ftp', 'fta/g': 'fta', 'to/g': 'to', '2d/g': '2d', 'fg/g': 'fg', 'ft/g': 'ft',
     'm': 'm', 'p': 'p', '3': '3', 'r': 'r', 'a': 'a', 's': 's', 'b': 'b', 'fga': 'fga', 'fta': 'fta', 'to': 'to', '2d': '2d', 'fg': 'fg', 'ft': 'ft' };
-  function parse(doc) {
+  // rows: read the players and their game ticks even before there are results (the sync ticks games itself, then saves)
+  function parse(doc, rows) {
     const h = doc.querySelector('.page-header--compact, .page-header') || doc.body;
     const lm = txt(h).match(/Matchup Monster\s+(.+?)\s+\((Yahoo|ESPN|Fantrax|Sleeper)!?\)/i);
     const league = lm ? lm[1] : (txt(doc.querySelector('[name=pageTitleRowLeague] option[selected], #pageTitleRowLeague option:checked')) || 'League');
@@ -15,8 +16,8 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
     const t1 = sel('Team1DD'), t2 = sel('Team2DD');
     const start = (doc.getElementById('StartDateTB') || {}).value || null, end = (doc.getElementById('EndDateTB') || {}).value || null;
     const h3s = [...doc.querySelectorAll('h3')];
-    const finH = h3s.find(x => txt(x) === 'Final'); if (!finH) return { error: 'No Final table: press Process on Matchup Monster first.' };
-    const ft = finH.nextElementSibling && finH.nextElementSibling.tagName === 'TABLE' ? finH.nextElementSibling : finH.parentElement.querySelector('table');
+    const finH = h3s.find(x => txt(x) === 'Final'); if (!finH && !rows) return { error: 'No Final table: press Save Selections on Matchup Monster first.' };
+    const ft = !finH ? doc.createElement('table') : finH.nextElementSibling && finH.nextElementSibling.tagName === 'TABLE' ? finH.nextElementSibling : finH.parentElement.querySelector('table');
     const cats = [...ft.querySelectorAll('thead th')].map(txt).slice(2);
     const totals = {}, bbmWin = {};
     [...ft.querySelectorAll('tr')].forEach(tr => {
@@ -24,7 +25,7 @@ if (!globalThis.browser && globalThis.chrome) globalThis.browser = chrome;
       if (c[0] === 'Win Probability') { cats.forEach((k, i) => { const v = num(c[i + 2]); if (v != null) bbmWin[k] = v / 100; }); }
       else if (c[0] && c[0] !== 'Compare' && c[0] !== 'Select Targets' && c[0] !== 'Team' && c.length >= cats.length + 2) { totals[c[0]] = { g: num(c[1]) }; cats.forEach((k, i) => totals[c[0]][k] = num(c[i + 2])); }
     });
-    const teams = h3s.filter(x => x !== finH && totals[txt(x)] !== undefined).map(x => ({ name: txt(x), table: x.nextElementSibling && x.nextElementSibling.tagName === 'TABLE' ? x.nextElementSibling : x.parentElement.querySelector('table') }));
+    const teams = h3s.filter(x => x !== finH && (finH ? totals[txt(x)] !== undefined : x.nextElementSibling && x.nextElementSibling.querySelector('.matchup-game'))).map(x => ({ name: txt(x), table: x.nextElementSibling && x.nextElementSibling.tagName === 'TABLE' ? x.nextElementSibling : x.parentElement.querySelector('table') }));
     let days = null; const players = [];
     teams.forEach((tm, ti) => {
       const ths = [...tm.table.querySelectorAll('thead th')];

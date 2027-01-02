@@ -7,8 +7,9 @@ const assert = require('assert'); const { JSDOM } = require('jsdom');
 const w = new JSDOM('').window; global.DOMParser = w.DOMParser; global.window = global;
 global.browser = { storage: { local: { get: async () => ({}), set: async () => {} } } };
 require('../../firefox/names.js'); require('../../firefox/sync.js'); const S = global.SYNC;
-const today = S.usToday(); const [Y, M, D] = today.split('-'); const dm = iso => { const [a, b, c] = iso.split('-'); return c + '/' + b + '/' + a; };
-function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/2027', posts: 0 };
+const today = S.usToday(); const [Y, M, D] = today.split('-'); // 1 Jan, 2 Feb...: day and month can't be told apart, so those days use the format the real page sends (2027-01-01)
+const dm = iso => { if (D === M) return iso; const [a, b, c] = iso.split('-'); return c + '/' + b + '/' + a; };
+function server(opt) { const st = { ros: true, start: dm(today), end: dm('2027-04-11'), posts: 0 };
   const page = extra => `<html><body><a href="Logout.aspx">Logout</a><form id="form1"><select name="pageTitleRowLeague"><option value="1" selected>Mad dogs and friends (Yahoo!)</option></select>
     <input type="hidden" name="__VIEWSTATE" value="x"><select name="DD15361"><option value="">-</option></select><select name="DD16124"><option value="">-</option></select>
     <span><input type="checkbox" id="RepP" name="RepP"><label for="RepP">Replacement Players</label></span>
@@ -35,7 +36,7 @@ function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/202
   assert.equal(Object.keys(r2.by).length, 0, 'a page that kept its own dates gives no horizon numbers'); assert.ok(st.ros, 'ticked again after a failed read');
   console.log('✓ a page that keeps its own dates: no numbers filed under 14 days, and the box ticked again');
   // dates written the page's way
-  assert.equal(S.dateWriter(dm(today), today)('2026-12-20'), '20/12/2026'); assert.equal(S.dateWriter(today, today)('2026-12-20'), '2026-12-20');
+  assert.equal(S.dateWriter('03/12/2026', '2026-12-03')('2026-12-20'), '20/12/2026'); assert.equal(S.dateWriter(today, today)('2026-12-20'), '2026-12-20');
   console.log('✓ dates written the way the page writes them (day/month, or ISO)');
   // to the end of your fantasy playoffs (owner, 9 Dec): the end date from Yahoo's settings, its own period, never Rest of Season
   assert.equal(S.poEndOf({ poEndText: 'Sunday, Mar 21', poWeeks: [18, 19, 20] }, '2026-12-09'), '2027-03-21'); assert.equal(S.poEndOf({ poEndText: '', poWeeks: [] }, '2026-12-09'), null);
@@ -63,7 +64,7 @@ function server(opt) { const st = { ros: true, start: dm(today), end: '11/04/202
   global.browser.storage.local.get = async () => ({});
   console.log('✓ correction 2: date-range mode must be shown explicitly before asking and on every answer, or nothing is filed');
   // an open roster spot (owner, 28 Dec): plain adds over the range picked, nobody dropped, the dates kept, the box ticked again
-  { const sr = { ros: true, start: dm(today), end: '11/04/2027', bodies: [] }; const L = id => '<select name="' + id + '"><option value="">-</option><option value="To Team 1">x</option></select>';
+  { const sr = { ros: true, start: dm(today), end: dm('2027-04-11'), bodies: [] }; const L = id => '<select name="' + id + '"><option value="">-</option><option value="To Team 1">x</option></select>';
     const tbl = (h, v) => '<div class="q-heading">' + h + '</div><table><tr><th>Rank</th><th>Name</th><th>Win%</th></tr><tr><td>1</td><td>Me</td><td>' + v + '</td></tr></table>';
     global.fetch = async (url, o) => { let extra = ''; const b = o && o.method === 'POST' ? new URLSearchParams(String(o.body)) : null; if (b) { if (b.get('__EVENTTARGET') === 'RoS') sr.ros = b.has('RoS'); else { if (b.get('DStart')) sr.start = b.get('DStart'); if (b.get('DEnd')) sr.end = b.get('DEnd'); } if (b.get('DD01104') || b.get('DD01105')) { sr.bodies.push(b); extra = tbl('Projected Standings - Before', '0.500') + tbl('Projected Standings - After', b.get('DD01104') ? '0.560' : '0.520'); } }
       const sel = n => { let x = L(n); const v = b && b.get(n); return v ? x.replace('value="' + v + '"', 'value="' + v + '" selected') : x; };
